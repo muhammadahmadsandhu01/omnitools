@@ -370,6 +370,7 @@ export default function MortgageCalculator() {
       AED: 'AED',
       SAR: 'SAR',
       PKR: 'PKR',
+      NGN: '₦',
     };
     if (explicitSymbols[currency.code]) return explicitSymbols[currency.code];
     try {
@@ -402,6 +403,36 @@ export default function MortgageCalculator() {
     const dropYear = Math.ceil(dropPeriod / perYear);
     return { period: dropPeriod, year: dropYear, lastPmiPeriod };
   }, [result, frequency]);
+
+  const showInlinePmi = hasPrice && currentDownPct < 20;
+  const extraMonthlyNum = Math.max(0, toNumber(extra));
+
+  const pmiLtvComparison = useMemo(() => {
+    if (!isReady || !result || result.pmiTotal <= 0) return null;
+    const perYear = frequency === 'biweekly' ? 26 : 12;
+    const m80 = buildMortgageModel({ ...values, pmiLtv: 80 });
+    const m78 = buildMortgageModel({ ...values, pmiLtv: 78 });
+    const getDrop = (m: MortgageModelResult) => {
+      let last = 0;
+      for (let i = m.rows.length - 1; i >= 0; i -= 1) {
+        if (m.rows[i].pmi > 0) {
+          last = m.rows[i].period;
+          break;
+        }
+      }
+      if (last <= 0) return null;
+      const dropPeriod = last + 1;
+      return { period: dropPeriod, year: Math.ceil(dropPeriod / perYear), totalPmi: m.pmiTotal };
+    };
+    const d80 = getDrop(m80);
+    const d78 = getDrop(m78);
+    if (!d80 || !d78) return null;
+    return {
+      at80: d80,
+      at78: d78,
+      savingsAt80: Math.max(0, roundMinor(d78.totalPmi - d80.totalPmi, currency.minorUnit)),
+    };
+  }, [isReady, result, values, frequency, currency.minorUnit]);
 
   const activeAdvancedCount = useMemo(() => {
     return [hoa, pmiRate, pmiLtv, closingAmount, closingPct, points, lenderFees, prepay].filter(
@@ -620,7 +651,7 @@ export default function MortgageCalculator() {
               id="btn-reset"
               type="button"
               onClick={handleReset}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors focus:ring-2 focus:ring-red-400 focus:outline-none"
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors focus:ring-2 focus:ring-red-400 focus:outline-none"
               title="Reset all inputs to clean defaults"
               aria-label="Reset calculator to blank values"
             >
@@ -635,9 +666,9 @@ export default function MortgageCalculator() {
                 type="button"
                 onClick={() => loadPreset(preset)}
                 className="px-2.5 py-1.5 text-xs rounded-xl bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-300 text-slate-700 dark:text-slate-300 transition-all font-medium shadow-2xs text-left"
-                title={preset.description}
+                title={preset.description.replace(/\$/g, currencySymbol.length > 2 ? `${currencySymbol} ` : currencySymbol)}
               >
-                {preset.label}
+                {preset.label.replace(/\$/g, currencySymbol.length > 2 ? `${currencySymbol} ` : currencySymbol)}
               </button>
             ))}
           </div>
@@ -755,6 +786,99 @@ export default function MortgageCalculator() {
           </div>
         </div>
 
+        {/* Auto-Surfaced Conventional PMI Panel when Down Payment < 20% (LTV > 80%) */}
+        {showInlinePmi && (
+          <div className="p-4 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-rose-800 dark:text-rose-300">
+                Private Mortgage Insurance (PMI)
+              </span>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 tabular-nums">
+                Initial LTV: {(100 - currentDownPct).toFixed(1)}% (&gt;80%)
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Down payments under 20% typically require conventional PMI (often 0.3%&ndash;1.5%/yr). Enter a PMI rate below to calculate monthly PMI and your exact 80%/78% LTV drop-off date.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="flex flex-col justify-start min-w-0 w-full">
+                <label htmlFor={pmiRateId} className={labelClass}>Annual PMI Rate</label>
+                <div className="relative">
+                  <input
+                    id={pmiRateId}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="e.g. 0.5"
+                    value={pmiRate}
+                    style={percentPaddingStyle}
+                    onChange={(e) => setPmiRate(e.target.value)}
+                    className={`${inputBaseClass} pr-11 ${fieldErrors.pmiRate ? 'border-red-400 dark:border-red-600' : 'border-gray-200 dark:border-slate-700'
+                      }`}
+                    aria-label="Annual PMI rate"
+                    aria-invalid={!!fieldErrors.pmiRate}
+                    aria-describedby={fieldErrors.pmiRate ? `${pmiRateId}-error` : undefined}
+                  />
+                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold pointer-events-none select-none text-sm">%</span>
+                </div>
+                {fieldErrors.pmiRate && (
+                  <p id={`${pmiRateId}-error`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
+                    {fieldErrors.pmiRate}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col justify-start min-w-0 w-full">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <label htmlFor={pmiLtvId} className="block text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 leading-snug">
+                    PMI Drop-Off LTV
+                  </label>
+                  <div className="inline-flex items-center gap-1.5 shrink-0">
+                    {(['80', '78'] as const).map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setPmiLtv(pct)}
+                        className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${(pmiLtv || '80') === pct
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
+                          }`}
+                        title={pct === '80' ? '80% LTV borrower-requested cancellation (HPA)' : '78% LTV automatic statutory cancellation (CFPB HPA)'}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="relative">
+                  <input
+                    id={pmiLtvId}
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    placeholder="e.g. 80"
+                    value={pmiLtv}
+                    style={percentPaddingStyle}
+                    onChange={(e) => setPmiLtv(e.target.value)}
+                    className={`${inputBaseClass} pr-11 ${fieldErrors.pmiLtv ? 'border-red-400 dark:border-red-600' : 'border-gray-200 dark:border-slate-700'
+                      }`}
+                    aria-label="PMI cancellation LTV threshold"
+                    aria-invalid={!!fieldErrors.pmiLtv}
+                    aria-describedby={fieldErrors.pmiLtv ? `${pmiLtvId}-error` : undefined}
+                  />
+                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold pointer-events-none select-none text-sm">%</span>
+                </div>
+                {fieldErrors.pmiLtv && (
+                  <p id={`${pmiLtvId}-error`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
+                    {fieldErrors.pmiLtv}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Rate & Term */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="min-w-0 w-full">
@@ -819,8 +943,8 @@ export default function MortgageCalculator() {
                 type="button"
                 onClick={() => setFrequency(v)}
                 className={`px-4 py-3 rounded-xl border text-sm font-semibold transition-all text-center whitespace-nowrap ${frequency === v
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                    : 'bg-gray-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                  : 'bg-gray-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
                   }`}
               >
                 {v === 'monthly' ? 'Monthly (12/yr)' : 'Biweekly (26/yr)'}
@@ -985,82 +1109,89 @@ export default function MortgageCalculator() {
                 )}
               </div>
 
-              {/* Annual PMI Rate */}
-              <div className="flex flex-col justify-start min-w-0 w-full">
-                <label htmlFor={pmiRateId} className={labelClass}>Annual PMI Rate</label>
-                <div className="relative">
-                  <input
-                    id={pmiRateId}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="e.g. 0.5"
-                    value={pmiRate}
-                    style={percentPaddingStyle}
-                    onChange={(e) => setPmiRate(e.target.value)}
-                    className={`${inputBaseClass} pr-11 ${fieldErrors.pmiRate ? 'border-red-400 dark:border-red-600' : 'border-gray-200 dark:border-slate-700'
-                      }`}
-                    aria-label="Annual PMI rate"
-                    aria-invalid={!!fieldErrors.pmiRate}
-                    aria-describedby={fieldErrors.pmiRate ? `${pmiRateId}-error` : undefined}
-                  />
-                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold pointer-events-none select-none text-sm">%</span>
-                </div>
-                {fieldErrors.pmiRate && (
-                  <p id={`${pmiRateId}-error`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
-                    {fieldErrors.pmiRate}
-                  </p>
-                )}
-              </div>
-
-              {/* PMI Cancellation Threshold */}
-              <div className="flex flex-col justify-start min-w-0 w-full">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <label htmlFor={pmiLtvId} className="block text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 leading-snug">
-                    PMI Cancellation LTV
-                  </label>
-                  <div className="inline-flex items-center gap-1 shrink-0">
-                    {(['80', '78'] as const).map((pct) => (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => setPmiLtv(pct)}
-                        className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-md border transition-colors ${(pmiLtv || '80') === pct
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-gray-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
+              {/* Annual PMI Rate & Cancellation Threshold (shown here when Down Payment >= 20% or blank; surfaced inline above when LTV > 80%) */}
+              {!showInlinePmi ? (
+                <>
+                  <div className="flex flex-col justify-start min-w-0 w-full">
+                    <label htmlFor={pmiRateId} className={labelClass}>Annual PMI Rate</label>
+                    <div className="relative">
+                      <input
+                        id={pmiRateId}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="e.g. 0.5"
+                        value={pmiRate}
+                        style={percentPaddingStyle}
+                        onChange={(e) => setPmiRate(e.target.value)}
+                        className={`${inputBaseClass} pr-11 ${fieldErrors.pmiRate ? 'border-red-400 dark:border-red-600' : 'border-gray-200 dark:border-slate-700'
                           }`}
-                        title={pct === '80' ? '80% LTV borrower-requested cancellation (HPA)' : '78% LTV automatic statutory cancellation (CFPB HPA)'}
-                      >
-                        {pct}%
-                      </button>
-                    ))}
+                        aria-label="Annual PMI rate"
+                        aria-invalid={!!fieldErrors.pmiRate}
+                        aria-describedby={fieldErrors.pmiRate ? `${pmiRateId}-error` : undefined}
+                      />
+                      <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold pointer-events-none select-none text-sm">%</span>
+                    </div>
+                    {fieldErrors.pmiRate && (
+                      <p id={`${pmiRateId}-error`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
+                        {fieldErrors.pmiRate}
+                      </p>
+                    )}
                   </div>
+
+                  <div className="flex flex-col justify-start min-w-0 w-full">
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <label htmlFor={pmiLtvId} className="block text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 leading-snug">
+                        PMI Cancellation LTV
+                      </label>
+                      <div className="inline-flex items-center gap-1.5 shrink-0">
+                        {(['80', '78'] as const).map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => setPmiLtv(pct)}
+                            className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${(pmiLtv || '80') === pct
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-gray-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
+                              }`}
+                            title={pct === '80' ? '80% LTV borrower-requested cancellation (HPA)' : '78% LTV automatic statutory cancellation (CFPB HPA)'}
+                          >
+                            {pct}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="relative">
+                      <input
+                        id={pmiLtvId}
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="1"
+                        placeholder="e.g. 80"
+                        value={pmiLtv}
+                        style={percentPaddingStyle}
+                        onChange={(e) => setPmiLtv(e.target.value)}
+                        className={`${inputBaseClass} pr-11 ${fieldErrors.pmiLtv ? 'border-red-400 dark:border-red-600' : 'border-gray-200 dark:border-slate-700'
+                          }`}
+                        aria-label="PMI cancellation LTV threshold"
+                        aria-invalid={!!fieldErrors.pmiLtv}
+                        aria-describedby={fieldErrors.pmiLtv ? `${pmiLtvId}-error` : undefined}
+                      />
+                      <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold pointer-events-none select-none text-sm">%</span>
+                    </div>
+                    {fieldErrors.pmiLtv && (
+                      <p id={`${pmiLtvId}-error`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
+                        {fieldErrors.pmiLtv}
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="sm:col-span-2 rounded-xl border border-rose-200/70 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/20 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-400">
+                  PMI Rate &amp; 80%/78% LTV drop-off controls are surfaced directly below Down Payment above because your down payment is under 20%.
                 </div>
-                <div className="relative">
-                  <input
-                    id={pmiLtvId}
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="1"
-                    placeholder="e.g. 80"
-                    value={pmiLtv}
-                    style={percentPaddingStyle}
-                    onChange={(e) => setPmiLtv(e.target.value)}
-                    className={`${inputBaseClass} pr-11 ${fieldErrors.pmiLtv ? 'border-red-400 dark:border-red-600' : 'border-gray-200 dark:border-slate-700'
-                      }`}
-                    aria-label="PMI cancellation LTV threshold"
-                    aria-invalid={!!fieldErrors.pmiLtv}
-                    aria-describedby={fieldErrors.pmiLtv ? `${pmiLtvId}-error` : undefined}
-                  />
-                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold pointer-events-none select-none text-sm">%</span>
-                </div>
-                {fieldErrors.pmiLtv && (
-                  <p id={`${pmiLtvId}-error`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
-                    {fieldErrors.pmiLtv}
-                  </p>
-                )}
-              </div>
+              )}
 
               {/* Closing Costs Dual Input */}
               <div className="flex flex-col justify-start min-w-0 w-full">
@@ -1206,6 +1337,9 @@ export default function MortgageCalculator() {
                       aria-describedby={fieldErrors.prepay ? `${prepayId}-error` : undefined}
                     />
                   </div>
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    Enter an amount to choose Day-1 origination or a specific payment period #.
+                  </p>
                   {fieldErrors.prepay && (
                     <p id={`${prepayId}-error`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
                       {fieldErrors.prepay}
@@ -1265,7 +1399,7 @@ export default function MortgageCalculator() {
             role="alert"
             className="p-4 rounded-2xl border border-red-200 dark:border-red-800/40 bg-red-50 dark:bg-red-950/20 text-sm text-red-700 dark:text-red-300 space-y-1"
           >
-            <div className="font-bold flex items-center gap-1.5 text-red-800 dark:text-red-200 whitespace-nowrap">
+            <div className="font-bold flex items-center gap-1.5 text-red-800 dark:text-red-200">
               <AlertCircle className="w-4 h-4 shrink-0" />
               Please review your input values:
             </div>
@@ -1294,7 +1428,7 @@ export default function MortgageCalculator() {
             <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Calculator className="w-7 h-7" />
             </div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white whitespace-nowrap">
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
               Enter Loan Details to Calculate
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto mt-2 mb-6">
@@ -1344,9 +1478,19 @@ export default function MortgageCalculator() {
 
               <div className="mt-4 mb-6 pb-6 border-b border-blue-200/60 dark:border-slate-800">
                 {frequency === 'monthly' ? (
-                  <div className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-blue-900 dark:text-white tracking-tight whitespace-nowrap overflow-visible">
-                    {money(result.monthly)}
-                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400 ml-1.5 whitespace-nowrap">/ month</span>
+                  <div className="space-y-1.5">
+                    <div className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-blue-900 dark:text-white tracking-tight tabular-nums">
+                      {money(result.monthly)}
+                      <span className="text-sm font-medium text-slate-500 dark:text-slate-400 ml-1.5 whitespace-nowrap">/ month</span>
+                    </div>
+                    {extraMonthlyNum > 0 && (
+                      <div className="text-xs sm:text-sm font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        Total monthly cash outflow (incl. +{money(extraMonthlyNum)} extra principal):{' '}
+                        <strong className="font-bold">
+                          {money(roundMinor(result.monthly + extraMonthlyNum, currency.minorUnit))}/mo
+                        </strong>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-1">
@@ -1404,13 +1548,64 @@ export default function MortgageCalculator() {
                       <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
                       <span className="break-words">Initial PMI (monthly equivalent)</span>
                     </span>
-                    <span className="font-semibold text-slate-900 dark:text-white whitespace-nowrap ml-2 shrink-0">
+                    <span className="font-semibold text-slate-900 dark:text-white whitespace-nowrap ml-2 shrink-0 tabular-nums">
                       {money(result.initialPmiMonthly)}
+                    </span>
+                  </div>
+                )}
+                {extraMonthlyNum > 0 && (
+                  <div className="flex justify-between items-center text-emerald-700 dark:text-emerald-400 pt-2 border-t border-blue-200/50 dark:border-slate-800">
+                    <span className="flex items-center gap-1.5 min-w-0 pr-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0" />
+                      <span className="break-words font-medium">Extra Monthly Principal (Optional)</span>
+                    </span>
+                    <span className="font-semibold whitespace-nowrap ml-2 shrink-0 tabular-nums">
+                      +{money(extraMonthlyNum)}/mo
                     </span>
                   </div>
                 )}
               </div>
             </div>
+
+            {/* Side-by-Side 80% vs. 78% LTV PMI Cancellation Comparison (CFPB HPA) */}
+            {pmiLtvComparison && (
+              <div className="p-4 sm:p-5 rounded-2xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/20 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h4 className="font-bold text-rose-950 dark:text-rose-200 text-sm">
+                    PMI Removal Milestone (80% vs. 78% LTV)
+                  </h4>
+                  {pmiLtvComparison.savingsAt80 > 0 && (
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 tabular-nums">
+                      Save {money(pmiLtvComparison.savingsAt80)} by requesting at 80%
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-rose-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400 block font-medium">
+                      80% LTV (Borrower Request)
+                    </span>
+                    <div className="font-bold text-slate-900 dark:text-white text-sm mt-0.5 tabular-nums">
+                      {frequency === 'biweekly' ? `Period ${pmiLtvComparison.at80.period}` : `Month ${pmiLtvComparison.at80.period}`} (Year {pmiLtvComparison.at80.year})
+                    </div>
+                    <div className="text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
+                      Total PMI: <strong className="text-slate-900 dark:text-white">{money(pmiLtvComparison.at80.totalPmi)}</strong>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-rose-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400 block font-medium">
+                      78% LTV (Automatic HPA)
+                    </span>
+                    <div className="font-bold text-slate-900 dark:text-white text-sm mt-0.5 tabular-nums">
+                      {frequency === 'biweekly' ? `Period ${pmiLtvComparison.at78.period}` : `Month ${pmiLtvComparison.at78.period}`} (Year {pmiLtvComparison.at78.year})
+                    </div>
+                    <div className="text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
+                      Total PMI: <strong className="text-slate-900 dark:text-white">{money(pmiLtvComparison.at78.totalPmi)}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Quick Metrics Summary Cards (No wrapping, full value visibility) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1630,8 +1825,8 @@ export default function MortgageCalculator() {
                           setSchedulePage(1);
                         }}
                         className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${scheduleView === v
-                            ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-sm'
-                            : 'text-slate-600 dark:text-slate-400'
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400'
                           }`}
                       >
                         {v === 'yearly' ? 'Yearly' : frequency === 'biweekly' ? 'Biweekly' : 'Monthly'}
@@ -1652,6 +1847,9 @@ export default function MortgageCalculator() {
 
               {scheduleOpen && (
                 <div id={scheduleControlsId} className="space-y-3">
+                  <p className="sm:hidden text-[11px] text-slate-500 dark:text-slate-400">
+                    Scroll horizontally to view all schedule columns &rarr;
+                  </p>
                   <div className="overflow-x-auto max-h-[460px] rounded-xl border border-gray-200 dark:border-slate-800 [scrollbar-width:thin] overscroll-x-contain">
                     <table className="min-w-[680px] w-full text-xs tabular-nums" aria-label="Amortization Schedule">
                       <thead className="sticky top-0 bg-gray-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-b border-gray-200 dark:border-slate-800">
@@ -1699,7 +1897,7 @@ export default function MortgageCalculator() {
                           type="button"
                           disabled={currentPage <= 1}
                           onClick={() => setSchedulePage((p) => Math.max(1, p - 1))}
-                          className="px-2.5 py-1 rounded border border-gray-200 dark:border-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg border border-gray-200 dark:border-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-300 hover:border-blue-400 transition-colors whitespace-nowrap"
                         >
                           Prev
                         </button>
@@ -1707,7 +1905,7 @@ export default function MortgageCalculator() {
                           type="button"
                           disabled={currentPage >= totalPages}
                           onClick={() => setSchedulePage((p) => Math.min(totalPages, p + 1))}
-                          className="px-2.5 py-1 rounded border border-gray-200 dark:border-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg border border-gray-200 dark:border-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-300 hover:border-blue-400 transition-colors whitespace-nowrap"
                         >
                           Next
                         </button>
