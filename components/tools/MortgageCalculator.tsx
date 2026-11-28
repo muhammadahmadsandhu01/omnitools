@@ -684,7 +684,7 @@ export default function MortgageCalculator() {
               const c = WORLD_CURRENCIES.find((x) => x.code === e.target.value);
               if (c) setCurrency(c);
             }}
-            className={`${inputBaseClass} border-gray-200 dark:border-slate-700 cursor-pointer`}
+            className={`${inputBaseClass} pr-10 border-gray-200 dark:border-slate-700 cursor-pointer truncate max-w-full`}
           >
             {WORLD_CURRENCIES.map((c) => (
               <option key={c.code} value={c.code}>
@@ -829,27 +829,7 @@ export default function MortgageCalculator() {
               </div>
 
               <div className="flex flex-col justify-start min-w-0 w-full">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <label htmlFor={pmiLtvId} className="block text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 leading-snug">
-                    PMI Drop-Off LTV
-                  </label>
-                  <div className="inline-flex items-center gap-1.5 shrink-0">
-                    {(['80', '78'] as const).map((pct) => (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => setPmiLtv(pct)}
-                        className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${(pmiLtv || '80') === pct
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
-                          }`}
-                        title={pct === '80' ? '80% LTV borrower-requested cancellation (HPA)' : '78% LTV automatic statutory cancellation (CFPB HPA)'}
-                      >
-                        {pct}%
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <label htmlFor={pmiLtvId} className={labelClass}>PMI Drop-Off LTV</label>
                 <div className="relative">
                   <input
                     id={pmiLtvId}
@@ -868,6 +848,22 @@ export default function MortgageCalculator() {
                     aria-describedby={fieldErrors.pmiLtv ? `${pmiLtvId}-error` : undefined}
                   />
                   <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold pointer-events-none select-none text-sm">%</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  {(['80', '78'] as const).map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setPmiLtv(pct)}
+                      className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors ${(pmiLtv || '80') === pct
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
+                        }`}
+                      title={pct === '80' ? '80% LTV borrower-requested cancellation (HPA)' : '78% LTV automatic statutory cancellation (CFPB HPA)'}
+                    >
+                      {pct}% {pct === '80' ? 'Request' : 'Auto'}
+                    </button>
+                  ))}
                 </div>
                 {fieldErrors.pmiLtv && (
                   <p id={`${pmiLtvId}-error`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
@@ -1139,12 +1135,12 @@ export default function MortgageCalculator() {
                     )}
                   </div>
 
-                  <div className="flex flex-col justify-start min-w-0 w-full">
-                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="sm:col-span-2 flex flex-col justify-start min-w-0 w-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <label htmlFor={pmiLtvId} className="block text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 leading-snug">
-                        PMI Cancellation LTV
+                        PMI Cancellation LTV Threshold
                       </label>
-                      <div className="inline-flex items-center gap-1.5 shrink-0">
+                      <div className="inline-flex flex-wrap items-center gap-1.5">
                         {(['80', '78'] as const).map((pct) => (
                           <button
                             key={pct}
@@ -1156,7 +1152,7 @@ export default function MortgageCalculator() {
                               }`}
                             title={pct === '80' ? '80% LTV borrower-requested cancellation (HPA)' : '78% LTV automatic statutory cancellation (CFPB HPA)'}
                           >
-                            {pct}%
+                            {pct}% {pct === '80' ? '(Request)' : '(Auto HPA)'}
                           </button>
                         ))}
                       </div>
