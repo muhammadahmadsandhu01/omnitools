@@ -2042,7 +2042,7 @@ export const tools: Tool[] = [
       'Convert PDF to PPTX locally in your browser without uploading files. Choose 16:9 Widescreen or 4:3 Standard slides, 72–300 DPI visual or editable text mode, and custom page ranges.',
     isPopular: true,
     status: 'published',
-    seoTitle: 'PDF to PPTX Converter (No Upload) | KivaroTools',
+    seoTitle: 'PDF to PPTX Converter (No Upload)',
     seoDescription:
       'Convert PDF to PPTX online without uploading files. Choose 16:9 or 4:3 slides, 72–300 DPI visual or editable text mode, and custom page ranges.',
     keywords: [

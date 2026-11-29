@@ -675,7 +675,7 @@ async function run(): Promise<void> {
         assertTest(Boolean(tool), 'B9-EXISTS', 'pdf-to-ppt registered in config/toolsData.ts');
         assertTest(tool?.categoryId === 'document' && tool?.status === 'published', 'B9-CAT', 'Published under document category');
         assertTest(
-            tool?.seoTitle === 'PDF to PPTX Converter (No Upload) | KivaroTools',
+            tool?.seoTitle === 'PDF to PPTX Converter (No Upload)',
             'B9-SEOTITLE',
             `Upgraded seoTitle="${tool?.seoTitle}"`,
         );
