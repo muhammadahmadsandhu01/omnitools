@@ -2438,20 +2438,22 @@ export const tools: Tool[] = [
     categoryId: 'seo',
     status: 'published',
     description:
-      'Build, validate, and auto-fix llms.txt, free llms-full.txt, llms-ctx.txt, and RFC 9309 AI crawler robots.txt files for 45 AI & web search bots locally in your browser from pasted or uploaded sitemap.xml, RSS, HTML, or existing drafts.',
-    seoTitle: 'llms.txt Generator & Validator — AI robots.txt', // 46 chars (≤50c target)
+      'Build, validate, and auto-fix llms.txt (v2.1), free llms-full.txt, llms-ctx.txt, and RFC 9309 AI crawler robots.txt files for 45 AI & web search bots locally in your browser from pasted or uploaded sitemap.xml, RSS, HTML, or existing drafts.',
+    seoTitle: 'llms.txt Generator & Validator', // Renders as "llms.txt Generator & Validator | KivaroTools" (44 chars)
     seoDescription:
-      'Free llms.txt generator, 12-point validator & checker with 1-click auto-fix, llms-full.txt compiler, 45-bot AI robots.txt rules, and 10 dev exports.', // 148 chars
+      'Build, validate, and auto-fix llms.txt, free llms-full.txt, llms-ctx.txt, and 45-bot AI robots.txt from pasted sitemaps or HTML. Free, no signup.', // 145 chars
     isPopular: true,
     keywords: [
       'llms.txt generator',
       'llms txt generator',
       'llms.txt validator',
+      'validate llms.txt',
       'llms.txt checker',
       'llms-full.txt generator',
       'llms-ctx.txt generator',
       'ai crawler robots.txt generator',
       'ai robots.txt generator',
+      'robots.txt ai bots generator',
       'block ai crawlers robots.txt',
       'robots.txt generator',
       'robots.txt validator',
@@ -2461,20 +2463,23 @@ export const tools: Tool[] = [
       'sitemap to llms.txt',
       'rfc 9309 robots.txt',
       'llmstxt.org v2',
+      'llmstxt.org v2.1',
+      'llms.txt token counter',
+      'oai-searchbot robots.txt',
       'ietf aipref content-usage',
       'nextjs llms.txt route.ts',
-      'nextjs robots.ts'
+      'nextjs robots.ts',
     ],
     featureList: [
-      'Browser-Local Processing (Paste or Upload sitemap.xml, RSS, HTML, or Existing Drafts — Ideal for Localhost & Private Staging Docs)',
+      'Local Input Processing — No File Uploads (Paste or Upload sitemap.xml, RSS, HTML, or Existing Drafts — Ideal for Localhost & Private Staging Docs)',
       '45-Bot AI & Web Search Crawler Matrix Across 5 Taxonomic Roles (11 Search Citation + 6 Live Fetchers vs. 2 Opt-Out Tokens + 12 Model Training + 14 Bulk Scrapers)',
       '6 1-Click Governance Presets (GEO Max Visibility, Open-Source Reach, Strict Copyright Shield, E-Commerce Funnel Guard, EU DSM & IETF AIPREF Signals, Total AI Lockdown)',
-      'Local Sitemap XML / RSS Parser (Up to 5,000 URLs), HTML-to-Markdown llms-full.txt Compiler, and Existing llms.txt / robots.txt Importers',
-      '12-Point llmstxt.org v2 & RFC 9309 Cross-File Validator/Checker with 1-Click Deterministic Auto-Fix',
+      'Local Sitemap XML / RSS Parser (Up to 5,000 URLs), Custom H2 Section Builder, HTML-to-Markdown llms-full.txt Compiler, and Existing llms.txt / robots.txt Importers',
+      '12-Point llmstxt.org v2.1 (Base URL: Support) & RFC 9309 Cross-File Validator/Checker with 1-Click Deterministic Auto-Fix',
       'Multi-Model BPE Token Budget Estimator (GPT-4o / o3-mini 128K, Claude 4 / 3.7 Sonnet 200K, Gemini 2.5 Pro 1M, DeepSeek R1 / V3 128K)',
       'Synchronized IETF AIPREF Content-Usage Directives & W3C /.well-known/tdmrep.json Technical Signal Generator (Not Legal Advice)',
-      '10-Format Export Studio: llms.txt, llms-full.txt, llms-ctx.txt, robots.txt, ai.txt, tdmrep.json, Next.js route.ts/robots.ts, Cloudflare/Nginx Headers, CWE-1236 Guarded .xlsx/.csv & SHA-256 Certificate .json',
-      '3 Instant 1-Click Sample Workspaces (AcmeCloud Developer Docs, LuxeCart E-Commerce Linter Demo, QuantumDigest Research Publisher)'
+      '10-Format Export Studio: llms.txt, llms-full.txt, llms-ctx.txt, robots.txt, ai.txt, tdmrep.json, Next.js route.ts/robots.ts, Cloudflare/Nginx v2.1 Link Headers, CWE-1236 Guarded .xlsx/.csv & SHA-256 Certificate .json',
+      '3 Instant 1-Click Sample Workspaces (AcmeCloud Developer Docs, LuxeCart E-Commerce Linter Demo, QuantumDigest Research Publisher)',
     ],
     relatedToolSlugs: [
       'meta-generator',
@@ -2482,8 +2487,8 @@ export const tools: Tool[] = [
       'text-case-converter',
       'json-formatter',
       'regex-tester',
-      'qr-generator'
-    ]
+      'qr-generator',
+    ],
   },
 
   {

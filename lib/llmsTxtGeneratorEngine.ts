@@ -1,9 +1,9 @@
 /**
  * KivaroTools — Client-Side llms.txt, llms-full.txt & AI Crawler (robots.txt / IETF AIPREF / W3C TDMRep) Engine
  * File: lib/llmsTxtGeneratorEngine.ts
- * Version: 2.0
+ * Version: 2.1
  *
- * 100% Local Browser Execution • Zero External Dependencies • RFC 9309 & llmstxt.org v2 Compliant
+ * Local Browser Execution • Zero External Dependencies • RFC 9309 & llmstxt.org v2.1 Compliant
  */
 
 export type AiCrawlerRole =
@@ -141,6 +141,8 @@ export interface TokenBudgetReport {
 export interface GeoWorkspaceState {
     projectName: string;
     siteUrl: string;
+    /** Optional llmstxt.org v2.1 Base URL: header (allows root-relative /paths in llms.txt) */
+    includeBaseUrlHeader?: boolean;
     summaryBlockquote: string;
     overviewParagraphs: string[];
     sitemapUrl: string;
@@ -175,7 +177,7 @@ export interface GeoCompiledDeliverables {
     robotsTxtSha256: string;
 }
 
-export const LLMS_ENGINE_VERSION = '2.0';
+export const LLMS_ENGINE_VERSION = '2.1';
 export const MAX_SITEMAP_URLS = 5_000;
 
 const textEncoder = new TextEncoder();
@@ -948,7 +950,7 @@ export function humanizeUrlSlugToTitleAndDescription(
         .split(/[-_]+/)
         .filter(Boolean)
         .map((w) => {
-            const upperAcronyms = new Set(['api', 'sdk', 'cli', 'sso', 'saml', 'jwt', 'oauth', 'sql', 'csv', 'pdf', 'har', 'json', 'xml', 'html', 'css', 'llm', 'llms', 'ai', 'seo', 'geo', 'faq', 'rbac', ' webhooks']);
+            const upperAcronyms = new Set(['api', 'sdk', 'cli', 'sso', 'saml', 'jwt', 'oauth', 'sql', 'csv', 'pdf', 'har', 'json', 'xml', 'html', 'css', 'llm', 'llms', 'ai', 'seo', 'geo', 'faq', 'rbac']);
             if (upperAcronyms.has(w.toLowerCase())) return w.toUpperCase();
             return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
         });
@@ -1203,12 +1205,14 @@ export function convertHtmlToCleanMarkdown(
 
 export function parseExistingLlmsTxt(rawMarkdown: string, fallbackSiteUrl = 'https://example.com'): {
     projectName: string;
+    baseUrl?: string;
     summaryBlockquote: string;
     overviewParagraphs: string[];
     links: LlmsLinkItem[];
 } {
     const lines = rawMarkdown.replace(/^\uFEFF/, '').split(/\r?\n/);
     let projectName = '';
+    let baseUrl: string | undefined;
     const blockquoteLines: string[] = [];
     const overviewParagraphs: string[] = [];
     const links: LlmsLinkItem[] = [];
@@ -1221,6 +1225,12 @@ export function parseExistingLlmsTxt(rawMarkdown: string, fallbackSiteUrl = 'htt
 
         if (line.startsWith('# ') && !projectName) {
             projectName = line.slice(2).trim();
+            continue;
+        }
+
+        const baseUrlMatch = line.match(/^Base\s+URL:\s*(https?:\/\/\S+)$/i);
+        if (baseUrlMatch && !baseUrl) {
+            baseUrl = baseUrlMatch[1].trim().replace(/\/+$/, '');
             continue;
         }
 
@@ -1275,6 +1285,7 @@ export function parseExistingLlmsTxt(rawMarkdown: string, fallbackSiteUrl = 'htt
 
     return {
         projectName: projectName || 'Untitled Project',
+        ...(baseUrl ? { baseUrl } : {}),
         summaryBlockquote: blockquoteLines.join(' '),
         overviewParagraphs,
         links,
@@ -1565,8 +1576,13 @@ export function validateGeoWorkspace(workspace: GeoWorkspaceState): {
         });
     }
 
-    // Rule 4: Relative or Malformed URLs in llms.txt (and Canonical Base Site URL)
-    const invalidOrRelativeLinks = activeLinks.filter((l) => !isValidHttpUrl(l.url));
+    // Rule 4: Relative or Malformed URLs in llms.txt (llmstxt.org v2.1: root-relative /paths allowed when Base URL: header is set)
+    const hasValidBaseUrlHeader = Boolean(workspace.includeBaseUrlHeader) && isValidHttpUrl(workspace.siteUrl);
+    const isAllowedV21Relative = (raw: string): boolean => {
+        const t = (raw || '').trim();
+        return hasValidBaseUrlHeader && t.startsWith('/') && !/\s/.test(t);
+    };
+    const invalidOrRelativeLinks = activeLinks.filter((l) => !isValidHttpUrl(l.url) && !isAllowedV21Relative(l.url));
     const hasInvalidSiteUrl = Boolean(workspace.siteUrl.trim()) && !isValidHttpUrl(workspace.siteUrl);
     if (invalidOrRelativeLinks.length > 0 || hasInvalidSiteUrl) {
         penalty += 12;
@@ -1582,11 +1598,11 @@ export function validateGeoWorkspace(workspace: GeoWorkspaceState): {
             targetFile: 'llms.txt',
             title: hasMalformed
                 ? `${invalidOrRelativeLinks.length + (hasInvalidSiteUrl ? 1 : 0)} Relative or Malformed URL(s) Detected in llms.txt`
-                : `${invalidOrRelativeLinks.length} Relative URL(s) Detected in llms.txt`,
-            explanation: `Found non-canonical or malformed URL(s) (${sampleBad.join(', ')}). Every link in llms.txt must be a valid absolute https:// URL without spaces so AI assistants can resolve it outside your origin.`,
+                : `${invalidOrRelativeLinks.length} Relative URL(s) Detected in llms.txt (No Base URL: Header)`,
+            explanation: `Found non-canonical or malformed URL(s) (${sampleBad.join(', ')}). Under llmstxt.org v2.1, links must be valid absolute https:// URLs unless a valid "Base URL:" header is declared at the top of llms.txt.`,
             remediation: hasMalformed
                 ? 'Fix malformed URL syntax in Tab 1 or click Auto-Fix to resolve relative paths against a valid canonical Site URL.'
-                : 'Click Auto-Fix to prepend your canonical Site URL to all relative link paths.',
+                : 'Click Auto-Fix to prepend your canonical Site URL to relative paths, or enable the v2.1 "Base URL:" header in Tab 1.',
             autoFixable: true,
         });
     }
@@ -1803,7 +1819,7 @@ export function autoFixGeoWorkspace(workspace: GeoWorkspaceState): GeoWorkspaceS
         return { ...b };
     });
 
-    const cleanDisallows = workspace.globalDisallowPaths.filter((p) => p.trim() !== '/llms.txt');
+    const cleanDisallows = workspace.globalDisallowPaths.filter((p) => p.trim() !== '/llms.txt' && p.trim() !== '/llms-full.txt');
 
     return {
         ...workspace,
@@ -1828,6 +1844,11 @@ export function compileLlmsTxt(workspace: GeoWorkspaceState): string {
     const title = workspace.projectName.trim() || 'Website Documentation';
     lines.push(`# ${title}`);
     lines.push('');
+
+    if (workspace.includeBaseUrlHeader && isValidHttpUrl(workspace.siteUrl)) {
+        lines.push(`Base URL: ${workspace.siteUrl.trim().replace(/\/+$/, '')}`);
+        lines.push('');
+    }
 
     if (workspace.summaryBlockquote.trim()) {
         lines.push(`> ${workspace.summaryBlockquote.trim()}`);
@@ -2184,6 +2205,8 @@ export function compileEdgeHeadersConfig(workspace: GeoWorkspaceState): string {
         `  Access-Control-Allow-Origin: *`,
         ``,
         `/*`,
+        `  Link: </llms.txt>; rel="describedby"; type="text/plain"`,
+        `  # Subfolder example (llmstxt.org v2.1): Link: </docs/llms.txt>; rel="alternate"; type="text/plain"`,
         `  X-Robots-Tag: ${xRobotsTag}`,
         `  Content-Usage: search=y, ai=${aiFlag}, train-ai=${trainFlag}`,
         `  TDM-Reservation: ${workspace.w3cTdmRep.reservation}`,
@@ -2196,6 +2219,8 @@ export function compileEdgeHeadersConfig(workspace: GeoWorkspaceState): string {
         `    add_header Access-Control-Allow-Origin "*";`,
         `    add_header Cache-Control "public, max-age=3600";`,
         `}`,
+        `add_header Link '</llms.txt>; rel="describedby"; type="text/plain"' always;`,
+        `# Subfolder example (llmstxt.org v2.1): add_header Link '</docs/llms.txt>; rel="alternate"; type="text/plain"' always;`,
         `add_header X-Robots-Tag "${xRobotsTag}" always;`,
         `add_header Content-Usage "search=y, ai=${aiFlag}, train-ai=${trainFlag}" always;`,
     ].join('\n');
@@ -2493,9 +2518,9 @@ export function compileAllGeoDeliverables(workspace: GeoWorkspaceState): GeoComp
 
     const complianceCertificateJson = JSON.stringify(
         {
-            certificateVersion: '2.0',
+            certificateVersion: '2.1',
             issuedBy: 'KivaroTools Client-Side llms.txt & AI Crawler (robots.txt) Studio',
-            processingMode: '100% Local Browser Memory (Zero Server Upload)',
+            processingMode: 'Local Browser Processing (No File Uploads)',
             verifiedAt: new Date().toISOString(),
             project: {
                 projectName: workspace.projectName,
