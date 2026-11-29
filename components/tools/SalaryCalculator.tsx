@@ -14,6 +14,11 @@ import {
   Building2,
   ShieldCheck,
   ChevronRight,
+  ChevronDown,
+  ArrowLeftRight,
+  Download,
+  Calculator,
+  TrendingUp,
 } from 'lucide-react';
 
 /* =========================================================================
@@ -498,7 +503,7 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
     ],
     "hasRegions": false,
     "rulesetId": "PK-SALARY-2026.1",
-    "ruleVersion": "FBR Salaried Slabs (Finance Act 2024 / Ordinance 2001)",
+    "ruleVersion": "FBR Salaried Slabs (Finance Act 2026 / 2025 — 1% First Slab)",
     "lastVerifiedDate": "2026-10-10",
     "sourceAuthority": "Federal Board of Revenue (FBR) Pakistan",
     "sources": [
@@ -521,13 +526,13 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
         "lastVerifiedDate": "2026-10-10"
       }
     ],
-    "calculationScope": "Statutory projection based on FBR First Schedule Part I Division I salaried slabs (0% to 35%) enacted under Finance Act 2024 and mandatory EOBI contributions. Tax Year 2026-27 is a forward projection applying the unamended Finance Act 2024 regime; official Finance Act 2026 has not yet been promulgated into primary legislation.",
+    "calculationScope": "Models FBR First Schedule Part I Division I salaried slabs for Tax Year 2026-27 (0% up to PKR 600,000; 1%, 11%, 20%, 25%, 29%, 32%, and 35% above PKR 7,000,000) and Tax Year 2025-26 (1% first slab + 9% surcharge above PKR 10,000,000), plus mandatory EOBI contributions (PKR 370/mo employee; PKR 1,850/mo employer).",
     "knownExclusions": [
       "Provincial professional taxes (e.g. Sindh/Punjab professional tax)",
       "Tax credits under Section 61 (charitable donations)",
       "Advance withholding tax on banking transactions"
     ],
-    "disclaimerNote": "Tax Year 2026-27 is a statutory forward projection applying the unamended Finance Act 2024 slabs. Finance Act 2026 has not yet been enacted into primary legislation.",
+    "disclaimerNote": "Models FBR salaried slabs implemented for Tax Year 2026-27 (starting at 1% on PKR 600,001–1,200,000) and Tax Year 2025-26, plus EOBI. Verify final payroll withholding against current FBR notifications.",
     "popular": true
   },
   "US": {
@@ -9563,70 +9568,70 @@ export function calculateUsTax(
   if (filingStatus === 'mfj') {
     brackets = is2026Us
       ? [
-          // 2026 MFJ — Rev. Proc. 2025-32
-          { min: 0, max: 24800, rate: 0.10, baseTax: 0 },
-          { min: 24800, max: 100800, rate: 0.12, baseTax: 2480 },
-          { min: 100800, max: 211400, rate: 0.22, baseTax: 11600 },
-          { min: 211400, max: 403550, rate: 0.24, baseTax: 35932 },
-          { min: 403550, max: 512450, rate: 0.32, baseTax: 82048 },
-          { min: 512450, max: 768700, rate: 0.35, baseTax: 116896 },
-          { min: 768700, max: null, rate: 0.37, baseTax: 206583.5 },
-        ]
+        // 2026 MFJ — Rev. Proc. 2025-32
+        { min: 0, max: 24800, rate: 0.10, baseTax: 0 },
+        { min: 24800, max: 100800, rate: 0.12, baseTax: 2480 },
+        { min: 100800, max: 211400, rate: 0.22, baseTax: 11600 },
+        { min: 211400, max: 403550, rate: 0.24, baseTax: 35932 },
+        { min: 403550, max: 512450, rate: 0.32, baseTax: 82048 },
+        { min: 512450, max: 768700, rate: 0.35, baseTax: 116896 },
+        { min: 768700, max: null, rate: 0.37, baseTax: 206583.5 },
+      ]
       : [
-          // 2025 MFJ — Rev. Proc. 2024-40
-          { min: 0, max: 23850, rate: 0.10, baseTax: 0 },
-          { min: 23850, max: 96950, rate: 0.12, baseTax: 2385 },
-          { min: 96950, max: 206700, rate: 0.22, baseTax: 11157 },
-          { min: 206700, max: 394600, rate: 0.24, baseTax: 35302 },
-          { min: 394600, max: 501050, rate: 0.32, baseTax: 80398 },
-          { min: 501050, max: 751600, rate: 0.35, baseTax: 114462 },
-          { min: 751600, max: null, rate: 0.37, baseTax: 202154.5 },
-        ];
+        // 2025 MFJ — Rev. Proc. 2024-40
+        { min: 0, max: 23850, rate: 0.10, baseTax: 0 },
+        { min: 23850, max: 96950, rate: 0.12, baseTax: 2385 },
+        { min: 96950, max: 206700, rate: 0.22, baseTax: 11157 },
+        { min: 206700, max: 394600, rate: 0.24, baseTax: 35302 },
+        { min: 394600, max: 501050, rate: 0.32, baseTax: 80398 },
+        { min: 501050, max: 751600, rate: 0.35, baseTax: 114462 },
+        { min: 751600, max: null, rate: 0.37, baseTax: 202154.5 },
+      ];
   } else if (filingStatus === 'hoh') {
     brackets = is2026Us
       ? [
-          // 2026 HOH — Rev. Proc. 2025-32
-          { min: 0, max: 17700, rate: 0.10, baseTax: 0 },
-          { min: 17700, max: 67450, rate: 0.12, baseTax: 1770 },
-          { min: 67450, max: 105700, rate: 0.22, baseTax: 7740 },
-          { min: 105700, max: 201775, rate: 0.24, baseTax: 16155 },
-          { min: 201775, max: 256225, rate: 0.32, baseTax: 39213 },
-          { min: 256225, max: 640600, rate: 0.35, baseTax: 56637 },
-          { min: 640600, max: null, rate: 0.37, baseTax: 191168.25 },
-        ]
+        // 2026 HOH — Rev. Proc. 2025-32
+        { min: 0, max: 17700, rate: 0.10, baseTax: 0 },
+        { min: 17700, max: 67450, rate: 0.12, baseTax: 1770 },
+        { min: 67450, max: 105700, rate: 0.22, baseTax: 7740 },
+        { min: 105700, max: 201775, rate: 0.24, baseTax: 16155 },
+        { min: 201775, max: 256225, rate: 0.32, baseTax: 39213 },
+        { min: 256225, max: 640600, rate: 0.35, baseTax: 56637 },
+        { min: 640600, max: null, rate: 0.37, baseTax: 191168.25 },
+      ]
       : [
-          // 2025 HOH — Rev. Proc. 2024-40
-          { min: 0, max: 17000, rate: 0.10, baseTax: 0 },
-          { min: 17000, max: 64850, rate: 0.12, baseTax: 1700 },
-          { min: 64850, max: 103350, rate: 0.22, baseTax: 7442 },
-          { min: 103350, max: 197300, rate: 0.24, baseTax: 15912 },
-          { min: 197300, max: 250500, rate: 0.32, baseTax: 38460 },
-          { min: 250500, max: 626350, rate: 0.35, baseTax: 55484 },
-          { min: 626350, max: null, rate: 0.37, baseTax: 187031.5 },
-        ];
+        // 2025 HOH — Rev. Proc. 2024-40
+        { min: 0, max: 17000, rate: 0.10, baseTax: 0 },
+        { min: 17000, max: 64850, rate: 0.12, baseTax: 1700 },
+        { min: 64850, max: 103350, rate: 0.22, baseTax: 7442 },
+        { min: 103350, max: 197300, rate: 0.24, baseTax: 15912 },
+        { min: 197300, max: 250500, rate: 0.32, baseTax: 38460 },
+        { min: 250500, max: 626350, rate: 0.35, baseTax: 55484 },
+        { min: 626350, max: null, rate: 0.37, baseTax: 187031.5 },
+      ];
   } else {
     // Single and MFS use same brackets
     brackets = is2026Us
       ? [
-          // 2026 Single/MFS — Rev. Proc. 2025-32
-          { min: 0, max: 12400, rate: 0.10, baseTax: 0 },
-          { min: 12400, max: 50400, rate: 0.12, baseTax: 1240 },
-          { min: 50400, max: 105700, rate: 0.22, baseTax: 5800 },
-          { min: 105700, max: 201775, rate: 0.24, baseTax: 17966 },
-          { min: 201775, max: 256225, rate: 0.32, baseTax: 41024 },
-          { min: 256225, max: 640600, rate: 0.35, baseTax: 58448 },
-          { min: 640600, max: null, rate: 0.37, baseTax: 192979.25 },
-        ]
+        // 2026 Single/MFS — Rev. Proc. 2025-32
+        { min: 0, max: 12400, rate: 0.10, baseTax: 0 },
+        { min: 12400, max: 50400, rate: 0.12, baseTax: 1240 },
+        { min: 50400, max: 105700, rate: 0.22, baseTax: 5800 },
+        { min: 105700, max: 201775, rate: 0.24, baseTax: 17966 },
+        { min: 201775, max: 256225, rate: 0.32, baseTax: 41024 },
+        { min: 256225, max: 640600, rate: 0.35, baseTax: 58448 },
+        { min: 640600, max: null, rate: 0.37, baseTax: 192979.25 },
+      ]
       : [
-          // 2025 Single/MFS — Rev. Proc. 2024-40
-          { min: 0, max: 11925, rate: 0.10, baseTax: 0 },
-          { min: 11925, max: 48475, rate: 0.12, baseTax: 1192.5 },
-          { min: 48475, max: 103350, rate: 0.22, baseTax: 5578.5 },
-          { min: 103350, max: 197300, rate: 0.24, baseTax: 17651 },
-          { min: 197300, max: 250525, rate: 0.32, baseTax: 40199 },
-          { min: 250525, max: 626350, rate: 0.35, baseTax: 57231 },
-          { min: 626350, max: null, rate: 0.37, baseTax: 188769.75 },
-        ];
+        // 2025 Single/MFS — Rev. Proc. 2024-40
+        { min: 0, max: 11925, rate: 0.10, baseTax: 0 },
+        { min: 11925, max: 48475, rate: 0.12, baseTax: 1192.5 },
+        { min: 48475, max: 103350, rate: 0.22, baseTax: 5578.5 },
+        { min: 103350, max: 197300, rate: 0.24, baseTax: 17651 },
+        { min: 197300, max: 250525, rate: 0.32, baseTax: 40199 },
+        { min: 250525, max: 626350, rate: 0.35, baseTax: 57231 },
+        { min: 626350, max: null, rate: 0.37, baseTax: 188769.75 },
+      ];
   }
 
   const incomeAfterStdDeduction = Math.max(0, taxableIncomeAnnual - standardDeduction);
@@ -9652,54 +9657,54 @@ export function calculateUsTax(
     const caTaxable = Math.max(0, taxableIncomeAnnual - caStdDed);
     const caBrackets: TaxBracket[] = filingStatus === 'mfj'
       ? [
-          { min: 0, max: 21512, rate: 0.01, baseTax: 0 },
-          { min: 21512, max: 50998, rate: 0.02, baseTax: 215.12 },
-          { min: 50998, max: 80490, rate: 0.04, baseTax: 804.84 },
-          { min: 80490, max: 111732, rate: 0.06, baseTax: 1984.52 },
-          { min: 111732, max: 141212, rate: 0.08, baseTax: 3859.04 },
-          { min: 141212, max: 721318, rate: 0.093, baseTax: 6217.44 },
-          { min: 721318, max: 865574, rate: 0.103, baseTax: 60167.3 },
-          { min: 865574, max: 1442628, rate: 0.113, baseTax: 75025.66 },
-          { min: 1442628, max: 2000000, rate: 0.123, baseTax: 140232.76 },
-          { min: 2000000, max: null, rate: 0.133, baseTax: 208789.52 },
-        ]
+        { min: 0, max: 21512, rate: 0.01, baseTax: 0 },
+        { min: 21512, max: 50998, rate: 0.02, baseTax: 215.12 },
+        { min: 50998, max: 80490, rate: 0.04, baseTax: 804.84 },
+        { min: 80490, max: 111732, rate: 0.06, baseTax: 1984.52 },
+        { min: 111732, max: 141212, rate: 0.08, baseTax: 3859.04 },
+        { min: 141212, max: 721318, rate: 0.093, baseTax: 6217.44 },
+        { min: 721318, max: 865574, rate: 0.103, baseTax: 60167.3 },
+        { min: 865574, max: 1442628, rate: 0.113, baseTax: 75025.66 },
+        { min: 1442628, max: 2000000, rate: 0.123, baseTax: 140232.76 },
+        { min: 2000000, max: null, rate: 0.133, baseTax: 208789.52 },
+      ]
       : [
-          { min: 0, max: 10756, rate: 0.01, baseTax: 0 },
-          { min: 10756, max: 25499, rate: 0.02, baseTax: 107.56 },
-          { min: 25499, max: 40245, rate: 0.04, baseTax: 402.42 },
-          { min: 40245, max: 55866, rate: 0.06, baseTax: 992.26 },
-          { min: 55866, max: 70606, rate: 0.08, baseTax: 1929.52 },
-          { min: 70606, max: 360659, rate: 0.093, baseTax: 3108.72 },
-          { min: 360659, max: 432787, rate: 0.103, baseTax: 30083.65 },
-          { min: 432787, max: 721314, rate: 0.113, baseTax: 37512.83 },
-          { min: 721314, max: 1000000, rate: 0.123, baseTax: 70116.38 },
-          { min: 1000000, max: null, rate: 0.133, baseTax: 104394.86 },
-        ];
+        { min: 0, max: 10756, rate: 0.01, baseTax: 0 },
+        { min: 10756, max: 25499, rate: 0.02, baseTax: 107.56 },
+        { min: 25499, max: 40245, rate: 0.04, baseTax: 402.42 },
+        { min: 40245, max: 55866, rate: 0.06, baseTax: 992.26 },
+        { min: 55866, max: 70606, rate: 0.08, baseTax: 1929.52 },
+        { min: 70606, max: 360659, rate: 0.093, baseTax: 3108.72 },
+        { min: 360659, max: 432787, rate: 0.103, baseTax: 30083.65 },
+        { min: 432787, max: 721314, rate: 0.113, baseTax: 37512.83 },
+        { min: 721314, max: 1000000, rate: 0.123, baseTax: 70116.38 },
+        { min: 1000000, max: null, rate: 0.133, baseTax: 104394.86 },
+      ];
     stateIncomeTax = calculateProgressiveTax(caTaxable, caBrackets).totalTax;
   } else if (stateCode === 'NY') {
     const nyStdDed = filingStatus === 'mfj' ? 16050 : 8000;
     const nyTaxable = Math.max(0, taxableIncomeAnnual - nyStdDed);
     const nyBrackets: TaxBracket[] = filingStatus === 'mfj'
       ? [
-          { min: 0, max: 17150, rate: 0.04, baseTax: 0 },
-          { min: 17150, max: 23600, rate: 0.045, baseTax: 686 },
-          { min: 23600, max: 27900, rate: 0.0525, baseTax: 976.25 },
-          { min: 27900, max: 161550, rate: 0.055, baseTax: 1202 },
-          { min: 161550, max: 323200, rate: 0.06, baseTax: 8552.75 },
-          { min: 323200, max: 2155350, rate: 0.0685, baseTax: 18251.75 },
-          { min: 2155350, max: 5000000, rate: 0.0965, baseTax: 143754.02 },
-          { min: 5000000, max: null, rate: 0.109, baseTax: 418262.89 },
-        ]
+        { min: 0, max: 17150, rate: 0.04, baseTax: 0 },
+        { min: 17150, max: 23600, rate: 0.045, baseTax: 686 },
+        { min: 23600, max: 27900, rate: 0.0525, baseTax: 976.25 },
+        { min: 27900, max: 161550, rate: 0.055, baseTax: 1202 },
+        { min: 161550, max: 323200, rate: 0.06, baseTax: 8552.75 },
+        { min: 323200, max: 2155350, rate: 0.0685, baseTax: 18251.75 },
+        { min: 2155350, max: 5000000, rate: 0.0965, baseTax: 143754.02 },
+        { min: 5000000, max: null, rate: 0.109, baseTax: 418262.89 },
+      ]
       : [
-          { min: 0, max: 8500, rate: 0.04, baseTax: 0 },
-          { min: 8500, max: 11700, rate: 0.045, baseTax: 340 },
-          { min: 11700, max: 13900, rate: 0.0525, baseTax: 484 },
-          { min: 13900, max: 80650, rate: 0.055, baseTax: 599.5 },
-          { min: 80650, max: 215400, rate: 0.06, baseTax: 4270.75 },
-          { min: 215400, max: 1077550, rate: 0.0685, baseTax: 12355.75 },
-          { min: 1077550, max: 5000000, rate: 0.0965, baseTax: 71418.03 },
-          { min: 5000000, max: null, rate: 0.109, baseTax: 449934.45 },
-        ];
+        { min: 0, max: 8500, rate: 0.04, baseTax: 0 },
+        { min: 8500, max: 11700, rate: 0.045, baseTax: 340 },
+        { min: 11700, max: 13900, rate: 0.0525, baseTax: 484 },
+        { min: 13900, max: 80650, rate: 0.055, baseTax: 599.5 },
+        { min: 80650, max: 215400, rate: 0.06, baseTax: 4270.75 },
+        { min: 215400, max: 1077550, rate: 0.0685, baseTax: 12355.75 },
+        { min: 1077550, max: 5000000, rate: 0.0965, baseTax: 71418.03 },
+        { min: 5000000, max: null, rate: 0.109, baseTax: 449934.45 },
+      ];
     stateIncomeTax = calculateProgressiveTax(nyTaxable, nyBrackets).totalTax;
   } else {
     const stateMeta = US_STATES.find((s) => s.code === stateCode);
@@ -9977,21 +9982,21 @@ export function calculateCanadaTax(grossTaxableAnnual: number, provinceCode = 'O
 
   const caBrackets: TaxBracket[] = is2026
     ? [
-        // 2026 federal brackets — indexed 2.0% per CRA; bottom rate 14% for full year
-        { min: 0, max: 58523, rate: 0.14, baseTax: 0 },
-        { min: 58523, max: 117045, rate: 0.205, baseTax: 8193.22 },
-        { min: 117045, max: 181440, rate: 0.26, baseTax: 20190.23 },
-        { min: 181440, max: 258482, rate: 0.29, baseTax: 36932.93 },
-        { min: 258482, max: null, rate: 0.33, baseTax: 59275.11 },
-      ]
+      // 2026 federal brackets — indexed 2.0% per CRA; bottom rate 14% for full year
+      { min: 0, max: 58523, rate: 0.14, baseTax: 0 },
+      { min: 58523, max: 117045, rate: 0.205, baseTax: 8193.22 },
+      { min: 117045, max: 181440, rate: 0.26, baseTax: 20190.23 },
+      { min: 181440, max: 258482, rate: 0.29, baseTax: 36932.93 },
+      { min: 258482, max: null, rate: 0.33, baseTax: 59275.11 },
+    ]
     : [
-        // 2025 federal brackets — CRA T4032 Payroll Deductions Tables
-        { min: 0, max: 55867, rate: 0.15, baseTax: 0 },
-        { min: 55867, max: 111733, rate: 0.205, baseTax: 8380.05 },
-        { min: 111733, max: 173205, rate: 0.26, baseTax: 19832.58 },
-        { min: 173205, max: 246752, rate: 0.29, baseTax: 35815.3 },
-        { min: 246752, max: null, rate: 0.33, baseTax: 57143.93 },
-      ];
+      // 2025 federal brackets — CRA T4032 Payroll Deductions Tables
+      { min: 0, max: 55867, rate: 0.15, baseTax: 0 },
+      { min: 55867, max: 111733, rate: 0.205, baseTax: 8380.05 },
+      { min: 111733, max: 173205, rate: 0.26, baseTax: 19832.58 },
+      { min: 173205, max: 246752, rate: 0.29, baseTax: 35815.3 },
+      { min: 246752, max: null, rate: 0.33, baseTax: 57143.93 },
+    ];
 
   const { totalTax: grossTax, audits, marginalRate } = calculateProgressiveTax(grossTaxableAnnual, caBrackets);
   // BPA credit rate = bottom bracket rate (non-refundable federal tax credit)
@@ -11725,21 +11730,107 @@ export default function SalaryCalculator() {
   const [selectedCountryModal, setSelectedCountryModal] = useState<CountryDefinition | null>(null);
   const [catalogDisplayLimit, setCatalogDisplayLimit] = useState<number>(24);
 
-  // Instant Hub Quick-Calculator State
+  // Instant Hub Quick-Calculator State (Gross-to-Net + Reverse Net-to-Gross)
   const [quickCountryCode, setQuickCountryCode] = useState<string>('PK');
+  const [quickMode, setQuickMode] = useState<'gross-to-net' | 'net-to-gross'>('gross-to-net');
   const [quickSalaryInput, setQuickSalaryInput] = useState<string>('');
-  const [quickFreq, setQuickFreq] = useState<PayFrequency>('monthly');
+  const [quickFreq, setQuickFreq] = useState<'monthly' | 'annual'>('monthly');
+  const [showQuickDetails, setShowQuickDetails] = useState<boolean>(false);
 
   const quickCountryDef = GLOBAL_COUNTRIES[quickCountryCode] || GLOBAL_COUNTRIES['PK'];
-  const quickParsedGross = useMemo(() => parseNumericInput(quickSalaryInput), [quickSalaryInput]);
+
+  // Smart sample quick-try presets (zero prefill on load; 1-tap optional try)
+  const quickPresets = useMemo(() => {
+    const highUnitCurrencies = new Set(['PKR', 'INR', 'JPY', 'KRW', 'MXN', 'ZAR', 'BRL']);
+    const isHighUnit = highUnitCurrencies.has(quickCountryDef.currency);
+    if (quickFreq === 'monthly') {
+      return isHighUnit ? [150000, 300000, 500000] : [5000, 8000, 12000];
+    }
+    return isHighUnit ? [1800000, 3600000, 6000000] : [60000, 100000, 150000];
+  }, [quickCountryDef.currency, quickFreq]);
+
+  // Explicit validation for negative or invalid non-numeric input
+  const quickInputError = useMemo(() => {
+    const trimmed = quickSalaryInput.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('-') || trimmed.startsWith('(') || trimmed.includes(' -')) {
+      return 'Please enter a positive salary amount greater than 0.';
+    }
+    const parsed = parseNumericInput(trimmed);
+    if (parsed <= 0) {
+      return 'Enter a valid numeric amount greater than 0.';
+    }
+    return null;
+  }, [quickSalaryInput]);
+
+  const quickParsedAmount = useMemo(() => {
+    if (quickInputError) return 0;
+    return parseNumericInput(quickSalaryInput);
+  }, [quickSalaryInput, quickInputError]);
+
+  const defaultZeroDeductions: DeductionsState = useMemo(
+    () => ({
+      retirementPreTax: 0,
+      retirementPreTaxType: 'fixed',
+      healthInsurancePreTax: 0,
+      hsaFsaPreTax: 0,
+      otherPreTax: 0,
+      unionDuesPostTax: 0,
+      postTaxInsurance: 0,
+      loanRepaymentPostTax: 0,
+      otherPostTax: 0,
+    }),
+    []
+  );
+
+  const defaultQuickProfile = useMemo(
+    () => ({
+      region: quickCountryDef.defaultRegion,
+      filingStatus: 'single' as UsFilingStatus,
+      germanTaxClass: 'I' as GermanTaxClass,
+      indiaRegime: 'new' as IndiaTaxRegime,
+      singaporeResidency: 'citizen' as SingaporeResidency,
+      gulfResidency: 'expat' as GulfResidency,
+    }),
+    [quickCountryDef.defaultRegion]
+  );
+
+  const quickReverseResult = useMemo(() => {
+    if (quickMode !== 'net-to-gross' || quickParsedAmount <= 0) return null;
+    return solveRequiredGrossSalary(
+      quickParsedAmount,
+      quickFreq,
+      quickCountryCode,
+      quickCountryDef.defaultTaxYear,
+      defaultZeroDeductions,
+      defaultQuickProfile
+    );
+  }, [
+    quickMode,
+    quickParsedAmount,
+    quickFreq,
+    quickCountryCode,
+    quickCountryDef.defaultTaxYear,
+    defaultZeroDeductions,
+    defaultQuickProfile,
+  ]);
+
   const quickResult = useMemo(() => {
-    if (quickParsedGross <= 0) return null;
+    if (quickParsedAmount <= 0) return null;
+    const effectiveGross =
+      quickMode === 'net-to-gross'
+        ? quickReverseResult?.requiredGrossAnnual ?? 0
+        : quickParsedAmount;
+    if (effectiveGross <= 0) return null;
+
+    const effectiveFreq: PayFrequency = quickMode === 'net-to-gross' ? 'annual' : quickFreq;
+
     return calculateSalaryTakeHome(
       quickCountryCode,
       quickCountryDef.defaultTaxYear,
-      quickFreq,
+      effectiveFreq,
       {
-        baseSalary: quickParsedGross,
+        baseSalary: effectiveGross,
         bonus: 0,
         commission: 0,
         overtime: 0,
@@ -11748,27 +11839,64 @@ export default function SalaryCalculator() {
         nonTaxableBenefits: 0,
         otherIncome: 0,
       },
-      {
-        retirementPreTax: 0,
-        retirementPreTaxType: 'fixed',
-        healthInsurancePreTax: 0,
-        hsaFsaPreTax: 0,
-        otherPreTax: 0,
-        unionDuesPostTax: 0,
-        postTaxInsurance: 0,
-        loanRepaymentPostTax: 0,
-        otherPostTax: 0,
-      },
-      {
-        region: quickCountryDef.defaultRegion,
-        filingStatus: 'single',
-        germanTaxClass: 'I',
-        indiaRegime: 'new',
-        singaporeResidency: 'citizen',
-        gulfResidency: 'expat',
-      }
+      defaultZeroDeductions,
+      defaultQuickProfile
     );
-  }, [quickCountryCode, quickCountryDef, quickFreq, quickParsedGross]);
+  }, [
+    quickParsedAmount,
+    quickMode,
+    quickReverseResult,
+    quickFreq,
+    quickCountryCode,
+    quickCountryDef.defaultTaxYear,
+    defaultZeroDeductions,
+    defaultQuickProfile,
+  ]);
+
+  // Visual allocation percentages for stacked bar
+  const allocationBar = useMemo(() => {
+    if (!quickResult || quickResult.annualGrossCompensation <= 0) {
+      return { netPct: 0, taxPct: 0, socialPct: 0 };
+    }
+    const gross = quickResult.annualGrossCompensation;
+    const taxPct = Math.min(100, Math.max(0, ((quickResult.annualIncomeTax + quickResult.annualStateTax) / gross) * 100));
+    const socialPct = Math.min(100 - taxPct, Math.max(0, (quickResult.annualEmployeeSocialContributions / gross) * 100));
+    const netPct = Math.max(0, 100 - taxPct - socialPct);
+    return { netPct, taxPct, socialPct };
+  }, [quickResult]);
+
+  // Build dedicated spoke href with optional query state pass-through when a valid amount is entered
+  const quickSpokeHref = useMemo(() => {
+    const base = `/finance/salary-calculator/${getCountrySlug(quickCountryDef)}`;
+    if (quickParsedAmount <= 0) return base;
+    const params = new URLSearchParams();
+    if (quickMode === 'net-to-gross') {
+      params.set('targetNet', String(quickParsedAmount));
+      params.set('mode', 'reverse');
+    } else {
+      params.set('gross', String(quickParsedAmount));
+    }
+    params.set('cycle', quickFreq);
+    return `${base}?${params.toString()}`;
+  }, [quickCountryDef, quickParsedAmount, quickMode, quickFreq]);
+
+  // Client-side formula-safe CSV export for Hub Quick Calculator
+  const handleQuickCsvExport = useCallback(() => {
+    if (!quickResult) return;
+    const csvContent = generateSalaryCsvExport(quickResult);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute(
+      'download',
+      `${getCountrySlug(quickCountryDef)}-salary-${quickResult.taxYear.replace(/\s+/g, '-')}.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }, [quickResult, quickCountryDef]);
 
   // Close modal on Escape key
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
@@ -11795,7 +11923,7 @@ export default function SalaryCalculator() {
     return Object.values(GLOBAL_COUNTRIES);
   }, []);
 
-  // Country counts
+  // Country counts (100% dynamic)
   const stats = useMemo(() => {
     let verified = 0;
     let limited = 0;
@@ -11827,47 +11955,50 @@ export default function SalaryCalculator() {
   const filteredCountries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-    return allCountries.filter((c) => {
-      // Status filter check
-      if (statusFilter === 'VERIFIED' && c.status !== 'VERIFIED') return false;
-      if (statusFilter === 'LIMITED' && c.status !== 'LIMITED') return false;
-      if (statusFilter === 'CUSTOM_ESTIMATE' && c.status !== 'CUSTOM_ESTIMATE' && c.status !== 'CUSTOM') return false;
+    return allCountries
+      .filter((c) => {
+        if (statusFilter === 'VERIFIED' && c.status !== 'VERIFIED') return false;
+        if (statusFilter === 'LIMITED' && c.status !== 'LIMITED') return false;
+        if (statusFilter === 'CUSTOM_ESTIMATE' && c.status !== 'CUSTOM_ESTIMATE' && c.status !== 'CUSTOM') return false;
 
-      // Search query check
-      if (!q) return true;
+        if (!q) return true;
 
-      const nameNorm = c.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const commonNameNorm = (c.commonName || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const code = c.code.toLowerCase();
-      const iso3 = c.iso3.toLowerCase();
-      const currency = c.currency.toLowerCase();
+        const nameNorm = c.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const commonNameNorm = (c.commonName || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const code = c.code.toLowerCase();
+        const iso3 = c.iso3.toLowerCase();
+        const currency = c.currency.toLowerCase();
 
-      return (
-        nameNorm.includes(q) ||
-        commonNameNorm.includes(q) ||
-        code.includes(q) ||
-        iso3.includes(q) ||
-        currency.includes(q)
-      );
-    }).sort((a, b) => {
-      // Sort priority: featured first, then verified, then alphabetical
-      const aFeatured = FEATURED_COUNTRY_CODES.includes(a.code);
-      const bFeatured = FEATURED_COUNTRY_CODES.includes(b.code);
-      if (aFeatured && !bFeatured) return -1;
-      if (!aFeatured && bFeatured) return 1;
+        return (
+          nameNorm.includes(q) ||
+          commonNameNorm.includes(q) ||
+          code.includes(q) ||
+          iso3.includes(q) ||
+          currency.includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aFeatured = FEATURED_COUNTRY_CODES.includes(a.code);
+        const bFeatured = FEATURED_COUNTRY_CODES.includes(b.code);
+        if (aFeatured && !bFeatured) return -1;
+        if (!aFeatured && bFeatured) return 1;
 
-      if (a.status === 'VERIFIED' && b.status !== 'VERIFIED') return -1;
-      if (a.status !== 'VERIFIED' && b.status === 'VERIFIED') return 1;
+        if (a.status === 'VERIFIED' && b.status !== 'VERIFIED') return -1;
+        if (a.status !== 'VERIFIED' && b.status === 'VERIFIED') return 1;
 
-      return a.name.localeCompare(b.name);
-    });
+        return a.name.localeCompare(b.name);
+      });
   }, [allCountries, searchQuery, statusFilter]);
 
-  // Reset search
   const handleResetSearch = () => {
     setSearchQuery('');
     setStatusFilter('ALL');
     setCatalogDisplayLimit(24);
+  };
+
+  const handleResetQuickCalc = () => {
+    setQuickSalaryInput('');
+    setShowQuickDetails(false);
   };
 
   const renderCountryCard = (country: CountryDefinition) => {
@@ -11879,47 +12010,51 @@ export default function SalaryCalculator() {
       <div
         key={country.code}
         data-country-code={country.code}
-        className="flex flex-col justify-between bg-white dark:bg-[#0f172a] rounded-2xl p-5 border border-gray-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-800 hover:shadow-md transition-all group"
+        className="flex flex-col justify-between bg-white dark:bg-[#0f172a] rounded-2xl p-5 border border-slate-200/90 dark:border-slate-800 hover:border-blue-400/80 dark:hover:border-blue-700 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-900/5 dark:hover:shadow-black/30 transition-all duration-200 group"
       >
         <div className="space-y-3">
-          {/* Flag & Header */}
+          {/* Flag & Status Pill */}
           <div className="flex items-start justify-between gap-3">
-            <span className="text-3xl select-none" role="img" aria-label={`${country.name} flag`}>
+            <span
+              className="text-3xl leading-none select-none drop-shadow-xs"
+              role="img"
+              aria-label={`${country.name} flag`}
+            >
               {country.flag}
             </span>
             {isVerified ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 whitespace-nowrap">
-                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80 whitespace-nowrap">
+                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <span>Verified</span>
               </span>
             ) : isLimited ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800 whitespace-nowrap">
-                <Info className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200/90 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/80 whitespace-nowrap">
+                <Info className="w-3 h-3 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                 <span>Limited</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700 whitespace-nowrap">
-                <Sliders className="w-3 h-3 text-slate-500 dark:text-slate-400" />
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700 whitespace-nowrap">
+                <Sliders className="w-3 h-3 text-slate-500 dark:text-slate-400" aria-hidden="true" />
                 <span>Custom</span>
               </span>
             )}
           </div>
 
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+            <h3 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
               {country.name}
             </h3>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-              Salary & Net Take-Home
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+              Salary &amp; Net Take-Home
             </p>
           </div>
 
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-            <span className="px-2 py-0.5 rounded bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-700">
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 font-mono text-[11px]">
               {country.currency} {country.symbol !== country.currency ? `(${country.symbol})` : ''}
             </span>
-            <span className="text-slate-400">·</span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
               {country.defaultTaxYear}
             </span>
           </div>
@@ -11929,24 +12064,23 @@ export default function SalaryCalculator() {
           </p>
         </div>
 
-        <div className="pt-4 mt-3 border-t border-gray-100 dark:border-slate-800/80 space-y-2">
+        <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
           {!isCustom ? (
             <>
               <Link
                 href={`/finance/salary-calculator/${getCountrySlug(country)}`}
-                className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm ${
-                  isVerified
+                className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs ${isVerified
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     : 'bg-blue-600 hover:bg-blue-700 text-white'
-                }`}
+                  }`}
               >
                 <span>Calculate {country.name} Salary</span>
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
               </Link>
               <button
                 type="button"
                 onClick={() => setSelectedCountryModal(country)}
-                className="w-full text-center text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 transition-colors"
+                className="w-full py-1 text-center text-[11px] font-semibold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition-colors"
               >
                 View coverage &amp; methodology
               </button>
@@ -11955,10 +12089,10 @@ export default function SalaryCalculator() {
             <button
               type="button"
               onClick={() => setSelectedCountryModal(country)}
-              className="w-full py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-gray-200 dark:border-slate-700"
+              className="w-full py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
             >
               <span>View Status</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -11967,68 +12101,114 @@ export default function SalaryCalculator() {
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto space-y-8 py-4 sm:py-6">
-      {/* 1. HERO HEADER */}
-      <div className="text-center space-y-4 max-w-3xl mx-auto">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-semibold tracking-wide shadow-sm">
-          <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-          <span>Country &amp; Territory Directory · 212 Jurisdictions</span>
+    <div className="w-full max-w-7xl mx-auto space-y-8 py-1 sm:py-3">
+      {/* 1. ENTERPRISE HERO HEADER & TRUST STRIP */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-slate-50 via-white to-blue-50/40 dark:from-slate-900/90 dark:via-[#0b1220] dark:to-blue-950/20 border border-slate-200/90 dark:border-slate-800 px-5 py-7 sm:px-8 sm:py-9 text-center space-y-4">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-blue-200/80 dark:border-blue-900/70 text-blue-700 dark:text-blue-300 text-xs font-semibold tracking-wide shadow-xs">
+          <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+          <span>{featuredCountries.length} Statutory Payroll Engines · {stats.total} Jurisdictions · No Signup Required</span>
         </div>
 
-        <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
-          Salary & Net Take-Home by Country
+        <h2 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white max-w-3xl mx-auto">
+          Global Salary, Take-Home Pay &amp; Employer Cost by Country
         </h2>
 
-        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
-          Choose a country to calculate estimated take-home pay using the applicable payroll and tax assumptions. Select a jurisdiction below to inspect verified statutory rulesets, deductions, and coverage limitations.
+        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl mx-auto">
+          Estimate net take-home pay, solve reverse net-to-gross salary targets, and calculate total employer payroll cost instantly in your browser—or launch any of the {featuredCountries.length} dedicated country calculators for full tax brackets and regional options.
         </p>
 
-        {/* Trust Chips */}
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-2 text-xs text-slate-600 dark:text-slate-400">
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-[#0f172a] rounded-lg border border-gray-200 dark:border-slate-800 shadow-sm font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+        {/* Compact Enterprise Trust Metrics Strip */}
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 pt-1 text-xs text-slate-700 dark:text-slate-300">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs font-semibold">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
             <span>{stats.verified} Verified Statutory</span>
           </div>
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-[#0f172a] rounded-lg border border-gray-200 dark:border-slate-800 shadow-sm font-medium">
-            <span className="w-2 h-2 rounded-full bg-blue-500" />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs font-semibold">
+            <span className="w-2 h-2 rounded-full bg-blue-500" aria-hidden="true" />
             <span>{stats.limited} Limited Statutory</span>
           </div>
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-[#0f172a] rounded-lg border border-gray-200 dark:border-slate-800 shadow-sm font-medium">
-            <span className="w-2 h-2 rounded-full bg-slate-400" />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs font-semibold">
+            <span className="w-2 h-2 rounded-full bg-slate-400" aria-hidden="true" />
             <span>{stats.custom} Custom Estimate</span>
           </div>
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-[#0f172a] rounded-lg border border-gray-200 dark:border-slate-800 shadow-sm font-medium">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>Privacy Standard · No salary data stored or transmitted</span>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50/70 dark:bg-emerald-950/30 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-semibold">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>100% Client-Side Privacy</span>
           </div>
         </div>
       </div>
 
-      {/* 1.5 INSTANT GLOBAL SALARY CALCULATOR BAR */}
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl sm:rounded-3xl p-5 sm:p-6 border-2 border-blue-200 dark:border-blue-900/60 shadow-md space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              Instant 1-Step Calculation
-            </span>
-            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-              Quick Take-Home Pay Calculator (22 Statutory Countries)
-            </h3>
+      {/* 1.5 ENTERPRISE QUICK SALARY, REVERSE SOLVER & EMPLOYER COST STUDIO */}
+      <div className="bg-white dark:bg-[#0f172a] rounded-3xl p-5 sm:p-7 border border-slate-200 dark:border-slate-800 shadow-lg shadow-slate-900/5 dark:shadow-black/30 ring-1 ring-blue-600/10 dark:ring-blue-500/20 space-y-6">
+        {/* Studio Header + Mode Switcher */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="flex items-start gap-3">
+            <div className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-600/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-200/60 dark:border-blue-800/60">
+              <Calculator className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                  Instant Payroll Studio
+                </span>
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60">
+                  Free &amp; Ungated
+                </span>
+              </div>
+              <h3 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-0.5">
+                Quick Take-Home Pay, Reverse Solver &amp; Employer Cost ({featuredCountries.length} Countries)
+              </h3>
+            </div>
           </div>
-          <Link
-            href={`/finance/salary-calculator/${getCountrySlug(quickCountryDef)}`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-xs"
-          >
-            <span>Open Full {quickCountryDef.name} Calculator</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </Link>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Segmented Mode Control */}
+            <div
+              role="group"
+              aria-label="Calculation mode"
+              className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800/90 p-1 border border-slate-200/80 dark:border-slate-700"
+            >
+              <button
+                type="button"
+                aria-pressed={quickMode === 'gross-to-net'}
+                onClick={() => setQuickMode('gross-to-net')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${quickMode === 'gross-to-net'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+              >
+                Gross &rarr; Net
+              </button>
+              <button
+                type="button"
+                aria-pressed={quickMode === 'net-to-gross'}
+                onClick={() => setQuickMode('net-to-gross')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${quickMode === 'net-to-gross'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reverse: Net &rarr; Gross</span>
+              </button>
+            </div>
+
+            <Link
+              href={quickSpokeHref}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-bold transition-colors shadow-xs"
+            >
+              <span>Full {quickCountryDef.name} Calculator</span>
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Input Controls Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
           {/* Select Country */}
-          <div className="space-y-1.5">
+          <div className="md:col-span-4 space-y-1.5">
             <label htmlFor={`${formId}-quick-country`} className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              1. Select Country
+              1. Country &amp; Tax Year
             </label>
             <select
               id={`${formId}-quick-country`}
@@ -12036,15 +12216,15 @@ export default function SalaryCalculator() {
               onChange={(e) => {
                 const nextCode = e.target.value;
                 const monthlySet = new Set(['PK', 'SG', 'AE', 'SA', 'BR', 'MX', 'ZA']);
-                const nextFreq: PayFrequency = monthlySet.has(nextCode) ? 'monthly' : 'annual';
-                if (nextFreq !== quickFreq && quickParsedGross > 0) {
-                  const converted = nextFreq === 'annual' ? quickParsedGross * 12 : quickParsedGross / 12;
+                const nextFreq: 'monthly' | 'annual' = monthlySet.has(nextCode) ? 'monthly' : 'annual';
+                if (nextFreq !== quickFreq && quickParsedAmount > 0) {
+                  const converted = nextFreq === 'annual' ? quickParsedAmount * 12 : quickParsedAmount / 12;
                   setQuickSalaryInput(String(Math.round(converted * 100) / 100));
                 }
                 setQuickCountryCode(nextCode);
                 setQuickFreq(nextFreq);
               }}
-              className="w-full py-3 px-3 bg-gray-50 dark:bg-[#0a0f1a] border border-gray-200 dark:border-slate-800 rounded-xl text-sm font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full py-3 px-3.5 bg-slate-50 dark:bg-[#0a0f1a] border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
             >
               {featuredCountries.map((fc) => (
                 <option key={fc.code} value={fc.code}>
@@ -12054,51 +12234,95 @@ export default function SalaryCalculator() {
             </select>
           </div>
 
-          {/* Enter Gross Salary */}
-          <div className="space-y-1.5">
+          {/* Enter Gross or Target Net Salary */}
+          <div className="md:col-span-5 space-y-1.5">
             <label htmlFor={`${formId}-quick-salary`} className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              2. Enter Gross Salary ({quickCountryDef.currency})
+              {quickMode === 'net-to-gross'
+                ? `2. Target Net Take-Home (${quickCountryDef.currency})`
+                : `2. Enter Gross Salary (${quickCountryDef.currency})`}
             </label>
             <div className="relative flex items-center">
-              <span className="absolute left-3.5 font-bold text-slate-400 select-none">
+              <span className="absolute left-3.5 font-bold text-slate-400 select-none" aria-hidden="true">
                 {quickCountryDef.symbol}
               </span>
               <input
                 id={`${formId}-quick-salary`}
                 type="text"
-                inputMode="numeric"
+                inputMode="decimal"
                 value={quickSalaryInput}
                 onChange={(e) => setQuickSalaryInput(e.target.value)}
-                placeholder={quickFreq === 'monthly' ? 'e.g. 150,000' : 'e.g. 85,000'}
-                className={`w-full ${quickCountryDef.symbol.length > 2 ? 'pl-14' : 'pl-10'} pr-4 py-3 bg-gray-50 dark:bg-[#0a0f1a] border border-gray-200 dark:border-slate-800 rounded-xl text-sm font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 tabular-nums`}
+                aria-invalid={Boolean(quickInputError)}
+                aria-describedby={quickInputError ? `${formId}-quick-error` : undefined}
+                placeholder={quickFreq === 'monthly' ? 'e.g. 150,000' : 'e.g. 100,000'}
+                className={`w-full ${quickCountryDef.symbol.length > 2 ? 'pl-14' : 'pl-10'} ${quickSalaryInput ? 'pr-9' : 'pr-4'
+                  } py-3 bg-slate-50 dark:bg-[#0a0f1a] border rounded-xl text-sm font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 tabular-nums transition-shadow ${quickInputError
+                    ? 'border-red-400 dark:border-red-600 focus:ring-red-500'
+                    : 'border-slate-200 dark:border-slate-700/80 focus:ring-blue-500'
+                  }`}
               />
+              {quickSalaryInput && (
+                <button
+                  type="button"
+                  onClick={handleResetQuickCalc}
+                  aria-label="Clear salary input"
+                  className="absolute right-2.5 p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
+
+            {/* Optional 1-Tap Sample Presets */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">Quick try:</span>
+              {quickPresets.map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setQuickSalaryInput(String(amt))}
+                  className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 dark:bg-slate-800/80 dark:hover:bg-blue-950/50 dark:text-slate-300 dark:hover:text-blue-300 border border-slate-200/70 dark:border-slate-700/70 transition-colors tabular-nums"
+                >
+                  {formatCurrency(amt, quickCountryDef.currency, quickCountryDef.symbol, 0)}
+                </button>
+              ))}
+            </div>
+
+            {quickInputError && (
+              <p
+                id={`${formId}-quick-error`}
+                role="alert"
+                className="text-xs font-medium text-red-600 dark:text-red-400 flex items-center gap-1 pt-0.5"
+              >
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{quickInputError}</span>
+              </p>
+            )}
           </div>
 
-          {/* Select Frequency */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+          {/* Select Pay Cycle */}
+          <div className="md:col-span-3 space-y-1.5">
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
               3. Pay Cycle
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              {(['monthly', 'annual'] as PayFrequency[]).map((f) => (
+            </span>
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Pay cycle">
+              {(['monthly', 'annual'] as const).map((f) => (
                 <button
                   key={f}
                   type="button"
+                  aria-pressed={quickFreq === f}
                   onClick={() => {
                     if (f !== quickFreq) {
-                      if (quickParsedGross > 0) {
-                        const converted = f === 'annual' ? quickParsedGross * 12 : quickParsedGross / 12;
+                      if (quickParsedAmount > 0) {
+                        const converted = f === 'annual' ? quickParsedAmount * 12 : quickParsedAmount / 12;
                         setQuickSalaryInput(String(Math.round(converted * 100) / 100));
                       }
                       setQuickFreq(f);
                     }
                   }}
-                  className={`py-3 px-3 rounded-xl text-xs font-bold capitalize border transition-all ${
-                    quickFreq === f
+                  className={`py-3 px-3 rounded-xl text-xs font-bold capitalize border transition-all ${quickFreq === f
                       ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                      : 'bg-gray-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700'
-                  }`}
+                      : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
                 >
                   {f}
                 </button>
@@ -12107,126 +12331,346 @@ export default function SalaryCalculator() {
           </div>
         </div>
 
-        {/* Instant Result Strip */}
-        {quickResult && (
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white grid grid-cols-2 sm:grid-cols-4 gap-4 items-center">
-            <div>
-              <span className="text-[11px] uppercase tracking-wider text-emerald-100 block">
-                Net Monthly Take-Home
-              </span>
-              <span className="text-xl sm:text-2xl font-extrabold tabular-nums">
-                {formatCurrency(quickResult.monthlyNetTakeHome, quickResult.currency, quickResult.currencySymbol, quickResult.currencyDecimals)}
-              </span>
+        {/* Executive Result Dashboard Panel */}
+        <div aria-live="polite">
+          {quickResult && (
+            <div className="space-y-3.5">
+              <div className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 text-white p-5 sm:p-6 shadow-xl border border-slate-800 space-y-5">
+                {/* Top KPI Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+                  {quickMode === 'net-to-gross' && quickReverseResult ? (
+                    <>
+                      <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex flex-col justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                          Required Monthly Gross
+                        </span>
+                        <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white tabular-nums mt-1">
+                          {formatCurrency(
+                            quickReverseResult.requiredGrossMonthly,
+                            quickResult.currency,
+                            quickResult.currencySymbol,
+                            quickResult.currencyDecimals
+                          )}
+                        </span>
+                        <span className="text-[11px] text-emerald-200/90 mt-1 tabular-nums">
+                          Annual: {formatCurrency(
+                            quickReverseResult.requiredGrossAnnual,
+                            quickResult.currency,
+                            quickResult.currencySymbol,
+                            quickResult.currencyDecimals
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex flex-col justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                          Target Net Take-Home
+                        </span>
+                        <span className="text-xl sm:text-2xl font-bold text-white tabular-nums mt-1">
+                          {formatCurrency(
+                            quickResult.monthlyNetTakeHome,
+                            quickResult.currency,
+                            quickResult.currencySymbol,
+                            quickResult.currencyDecimals
+                          )}
+                          <span className="text-xs font-medium text-slate-400">/mo</span>
+                        </span>
+                        <span className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                          {formatCurrency(
+                            quickResult.annualNetTakeHome,
+                            quickResult.currency,
+                            quickResult.currencySymbol,
+                            quickResult.currencyDecimals
+                          )}/yr
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex flex-col justify-between">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                            Net Monthly Take-Home
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 tabular-nums">
+                            {formatPercent(quickResult.netTakeHomeRate, 1)} net
+                          </span>
+                        </div>
+                        <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white tabular-nums mt-1">
+                          {formatCurrency(
+                            quickResult.monthlyNetTakeHome,
+                            quickResult.currency,
+                            quickResult.currencySymbol,
+                            quickResult.currencyDecimals
+                          )}
+                        </span>
+                        <span className="text-[11px] text-emerald-200/90 mt-1 tabular-nums">
+                          {quickCountryDef.flag} {quickCountryDef.name} · {quickResult.taxYear}
+                        </span>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex flex-col justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                          Net Annual Take-Home
+                        </span>
+                        <span className="text-xl sm:text-2xl font-bold text-white tabular-nums mt-1">
+                          {formatCurrency(
+                            quickResult.annualNetTakeHome,
+                            quickResult.currency,
+                            quickResult.currencySymbol,
+                            quickResult.currencyDecimals
+                          )}
+                        </span>
+                        <span className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                          Gross: {formatCurrency(
+                            quickResult.annualGrossCompensation,
+                            quickResult.currency,
+                            quickResult.currencySymbol,
+                            quickResult.currencyDecimals
+                          )}/yr
+                        </span>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex flex-col justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                      Annual Tax + Social
+                    </span>
+                    <span className="text-xl sm:text-2xl font-bold text-amber-300 tabular-nums mt-1">
+                      &minus;{formatCurrency(
+                        quickResult.annualTotalEmployeeDeductions,
+                        quickResult.currency,
+                        quickResult.currencySymbol,
+                        quickResult.currencyDecimals
+                      )}
+                    </span>
+                    <span className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                      Effective deduction: {formatPercent(quickResult.totalDeductionRate, 1)}
+                    </span>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-blue-500/15 border border-blue-400/30 flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                        Total Employer Cost
+                      </span>
+                      <TrendingUp className="w-3.5 h-3.5 text-blue-300" aria-hidden="true" />
+                    </div>
+                    <span className="text-xl sm:text-2xl font-bold text-white tabular-nums mt-1">
+                      {formatCurrency(
+                        quickResult.annualTotalEmployerCost,
+                        quickResult.currency,
+                        quickResult.currencySymbol,
+                        quickResult.currencyDecimals
+                      )}
+                      <span className="text-xs font-medium text-blue-200">/yr</span>
+                    </span>
+                    <span className="text-[11px] text-blue-200/90 mt-1 tabular-nums">
+                      {formatCurrency(
+                        quickResult.monthlyEmployerCost,
+                        quickResult.currency,
+                        quickResult.currencySymbol,
+                        quickResult.currencyDecimals
+                      )}/mo incl. employer taxes
+                    </span>
+                  </div>
+                </div>
+
+                {/* Visual Gross Allocation Bar */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+                    <span className="font-semibold">Gross Salary Distribution</span>
+                    <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
+                        Net Pay {formatPercent(allocationBar.netPct, 1)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-blue-400" aria-hidden="true" />
+                        Income Tax {formatPercent(allocationBar.taxPct, 1)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />
+                        Social {formatPercent(allocationBar.socialPct, 1)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden flex">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-300"
+                      style={{ width: `${allocationBar.netPct}%` }}
+                    />
+                    <div
+                      className="h-full bg-blue-400 transition-all duration-300"
+                      style={{ width: `${allocationBar.taxPct}%` }}
+                    />
+                    <div
+                      className="h-full bg-amber-400 transition-all duration-300"
+                      style={{ width: `${allocationBar.socialPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Result Action Toolbar */}
+                <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    aria-expanded={showQuickDetails}
+                    onClick={() => setShowQuickDetails((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white transition-colors"
+                  >
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform ${showQuickDetails ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>{showQuickDetails ? 'Hide breakdown & ruleset' : 'Show breakdown & ruleset'}</span>
+                  </button>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleQuickCsvExport}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition-colors border border-white/15"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Export CSV</span>
+                    </button>
+                    <Link
+                      href={quickSpokeHref}
+                      className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition-colors shadow-xs"
+                    >
+                      <span>Full Breakdown &amp; Slabs</span>
+                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              </div>
+
+              {/* Progressive Disclosure: Detailed Breakdown & Statutory Scope */}
+              {showQuickDetails && (
+                <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-[#0a0f1a] border border-slate-200 dark:border-slate-800 text-xs space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400 block">Annual Gross</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums text-sm">
+                        {formatCurrency(quickResult.annualGrossCompensation, quickResult.currency, quickResult.currencySymbol, quickResult.currencyDecimals)}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400 block">Annual Income Tax</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums text-sm">
+                        {formatCurrency(quickResult.annualIncomeTax + quickResult.annualStateTax, quickResult.currency, quickResult.currencySymbol, quickResult.currencyDecimals)}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400 block">Employee Social</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums text-sm">
+                        {formatCurrency(quickResult.annualEmployeeSocialContributions, quickResult.currency, quickResult.currencySymbol, quickResult.currencyDecimals)}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400 block">Effective / Marginal Tax</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums text-sm">
+                        {formatPercent(quickResult.effectiveTaxRate, 2)} / {formatPercent(quickResult.marginalTaxRate, 1)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                    <span>
+                      <strong>Ruleset:</strong> <span className="font-mono">{quickResult.rulesetId}</span> · {quickResult.sourceAuthority} ({quickResult.taxYear})
+                    </span>
+                    <span>
+                      Planning estimate only — open the full {quickCountryDef.name} calculator for filing status, regional rates, and pre-tax deductions.
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
-            <div>
-              <span className="text-[11px] uppercase tracking-wider text-emerald-100 block">
-                Net Annual Take-Home
-              </span>
-              <span className="text-lg sm:text-xl font-bold tabular-nums">
-                {formatCurrency(quickResult.annualNetTakeHome, quickResult.currency, quickResult.currencySymbol, quickResult.currencyDecimals)}
-              </span>
-            </div>
-            <div>
-              <span className="text-[11px] uppercase tracking-wider text-emerald-100 block">
-                Annual Income Tax + Social
-              </span>
-              <span className="text-sm sm:text-base font-bold tabular-nums">
-                −{formatCurrency(quickResult.annualTotalEmployeeDeductions, quickResult.currency, quickResult.currencySymbol, quickResult.currencyDecimals)} ({formatPercent(quickResult.totalDeductionRate, 1)})
-              </span>
-            </div>
-            <div className="sm:text-right">
-              <Link
-                href={`/finance/salary-calculator/${getCountrySlug(quickCountryDef)}`}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white text-emerald-800 font-bold text-xs hover:bg-emerald-50 transition-colors shadow-xs"
-              >
-                <span>Full Breakdown &amp; Slabs</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* 2. SEARCH & FILTER SECTION */}
-      <div className="bg-white dark:bg-[#0f172a] rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-gray-200 dark:border-slate-800 shadow-sm space-y-4">
+      <div className="bg-white dark:bg-[#0f172a] rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
         <div className="relative">
           <label htmlFor={`${formId}-search`} className="sr-only">
             Search countries by name, ISO code, or currency
           </label>
           <div className="relative flex items-center">
-            <Search className="w-5 h-5 text-slate-400 absolute left-4 pointer-events-none" />
+            <Search className="w-5 h-5 text-slate-400 absolute left-4 pointer-events-none" aria-hidden="true" />
             <input
               id={`${formId}-search`}
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search countries by name, code (e.g. PK, US, GB), or currency (e.g. PKR, USD, EUR)..."
-              className="w-full pl-11 pr-10 py-3 sm:py-3.5 bg-gray-50/70 dark:bg-[#0a0f1a] border border-gray-200 dark:border-slate-800 rounded-xl text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all shadow-inner"
+              className="w-full pl-11 pr-10 py-3 sm:py-3.5 bg-slate-50/80 dark:bg-[#0a0f1a] border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search query"
-                className="absolute right-3 p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-gray-200 dark:hover:bg-slate-800 transition-colors"
+                className="absolute right-3 p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
         </div>
 
         {/* Filter Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-slate-800/80">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2" role="group" aria-label="Filter jurisdictions by statutory coverage">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1 hidden sm:inline">
               Filter by:
             </span>
             <button
               type="button"
+              aria-pressed={statusFilter === 'ALL'}
               onClick={() => setStatusFilter('ALL')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-                statusFilter === 'ALL'
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${statusFilter === 'ALL'
                   ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-gray-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
-              }`}
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
             >
               All Jurisdictions ({stats.total})
             </button>
             <button
               type="button"
+              aria-pressed={statusFilter === 'VERIFIED'}
               onClick={() => setStatusFilter('VERIFIED')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${
-                statusFilter === 'VERIFIED'
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${statusFilter === 'VERIFIED'
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800/60'
-              }`}
+                }`}
             >
-              <CheckCircle2 className="w-3 h-3" />
+              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
               <span>Verified ({stats.verified})</span>
             </button>
             <button
               type="button"
+              aria-pressed={statusFilter === 'LIMITED'}
               onClick={() => setStatusFilter('LIMITED')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${
-                statusFilter === 'LIMITED'
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${statusFilter === 'LIMITED'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 border border-blue-200 dark:border-blue-800/60'
-              }`}
+                }`}
             >
-              <Info className="w-3 h-3" />
+              <Info className="w-3 h-3" aria-hidden="true" />
               <span>Limited ({stats.limited})</span>
             </button>
             <button
               type="button"
+              aria-pressed={statusFilter === 'CUSTOM_ESTIMATE'}
               onClick={() => setStatusFilter('CUSTOM_ESTIMATE')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${
-                statusFilter === 'CUSTOM_ESTIMATE'
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${statusFilter === 'CUSTOM_ESTIMATE'
                   ? 'bg-slate-700 text-white shadow-sm'
-                  : 'bg-gray-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
-              }`}
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
             >
-              <Sliders className="w-3 h-3" />
+              <Sliders className="w-3 h-3" aria-hidden="true" />
               <span>Custom Estimate ({stats.custom})</span>
             </button>
           </div>
@@ -12237,7 +12681,7 @@ export default function SalaryCalculator() {
               onClick={handleResetSearch}
               className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Reset filter</span>
             </button>
           )}
@@ -12246,7 +12690,7 @@ export default function SalaryCalculator() {
 
       {/* 3. DIRECTORY GRID DISPLAY */}
       {isSearchOrFilterActive ? (
-        <div className="space-y-4">
+        <div className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
               Search Results ({filteredCountries.length} jurisdictions found)
@@ -12263,8 +12707,8 @@ export default function SalaryCalculator() {
               {filteredCountries.map((c) => renderCountryCard(c))}
             </div>
           ) : (
-            <div className="text-center py-12 px-4 bg-white dark:bg-[#0f172a] rounded-3xl border border-gray-200 dark:border-slate-800 space-y-3">
-              <AlertCircle className="w-10 h-10 text-slate-400 mx-auto" />
+            <div className="text-center py-12 px-4 bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 space-y-3">
+              <AlertCircle className="w-10 h-10 text-slate-400 mx-auto" aria-hidden="true" />
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 No countries match your search
               </h3>
@@ -12287,8 +12731,8 @@ export default function SalaryCalculator() {
           <div className="space-y-4">
             <div>
               <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                <span>Featured Statutory Calculators</span>
+                <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                <span>Featured Statutory Calculators ({featuredCountries.length} Countries)</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Jurisdictions with codified statutory payroll engines, progressive tax slabs, and mandatory social insurance contributions.
@@ -12300,15 +12744,15 @@ export default function SalaryCalculator() {
           </div>
 
           {/* Section B: Country Catalogue */}
-          <div className="space-y-4 pt-6 border-t border-gray-200 dark:border-slate-800">
+          <div className="space-y-4 pt-6 border-t border-slate-200 dark:border-slate-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <Globe className="w-5 h-5 text-slate-500 dark:text-slate-400" />
+                  <Globe className="w-5 h-5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
                   <span>Country Catalogue ({remainingCatalogCountries.length} Jurisdictions)</span>
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Comprehensive global directory of sovereign territories with user-defined benchmark estimation models.
+                  Global directory of additional territories catalogued under user-defined custom estimation models (without claiming statutory compliance).
                 </p>
               </div>
             </div>
@@ -12322,7 +12766,7 @@ export default function SalaryCalculator() {
                 <button
                   type="button"
                   onClick={() => setCatalogDisplayLimit((prev) => Math.min(prev + 24, remainingCatalogCountries.length))}
-                  className="px-6 py-2.5 bg-white dark:bg-[#0f172a] hover:bg-gray-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm transition-colors"
+                  className="px-6 py-2.5 bg-white dark:bg-[#0f172a] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm transition-colors"
                 >
                   Show More Countries (Showing {Math.min(catalogDisplayLimit, remainingCatalogCountries.length)} of {remainingCatalogCountries.length})
                 </button>
@@ -12333,57 +12777,53 @@ export default function SalaryCalculator() {
       )}
 
       {/* 4. COVERAGE & METHODOLOGY TRUST SECTION */}
-      <div className="bg-gradient-to-br from-slate-50 to-blue-50/30 dark:from-[#0d1424] dark:to-slate-900/60 rounded-3xl p-6 sm:p-8 border border-gray-200 dark:border-slate-800 space-y-6">
+      <div className="bg-gradient-to-br from-slate-50 to-blue-50/30 dark:from-[#0d1424] dark:to-slate-900/60 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 space-y-6">
         <div className="space-y-1.5">
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            <span>About Country Coverage & Statutory Methodology</span>
+            <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>About Country Coverage &amp; Statutory Methodology</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-3xl">
-            Salary and payroll rules vary significantly by country. This directory transparently separates verified and limited calculator coverage so you can see what statutory rules are currently implemented before calculating.
+            Salary and payroll rules vary significantly by country. This directory transparently separates verified statutory engines, limited statutory engines, and custom-estimate territories so you can see what is modeled before calculating.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Verified */}
-          <div className="p-5 bg-white dark:bg-[#0f172a] rounded-2xl border border-emerald-100 dark:border-emerald-950/60 shadow-sm space-y-2">
+          <div className="p-5 bg-white dark:bg-[#0f172a] rounded-2xl border border-emerald-200/70 dark:border-emerald-900/60 border-t-4 border-t-emerald-500 shadow-sm space-y-2">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Verified Statutory</span>
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>Verified Statutory ({stats.verified})</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Country-specific rules have been implemented and verified against current official tax authority schedules. All progressive brackets, standard deductions, and employee contributions pass automated boundary testing.
+              Country-specific national progressive brackets, standard allowances/rebates, and mandatory employee and employer social contributions implemented against published tax authority schedules.
             </p>
           </div>
 
-          {/* Limited */}
-          <div className="p-5 bg-white dark:bg-[#0f172a] rounded-2xl border border-blue-100 dark:border-blue-950/60 shadow-sm space-y-2">
+          <div className="p-5 bg-white dark:bg-[#0f172a] rounded-2xl border border-blue-200/70 dark:border-blue-900/60 border-t-4 border-t-blue-500 shadow-sm space-y-2">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800">
-              <Info className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Limited Statutory</span>
+              <Info className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              <span>Limited Statutory ({stats.limited})</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Core federal or national income tax and social insurance are implemented, but material statutory limitations remain (e.g. municipal surtaxes, specific provincial scales, or sector exemptions are simplified).
+              Core federal or national income tax and social insurance are implemented, while localized municipal surtaxes, specific state/provincial scales, or sector-specific exemptions are simplified.
             </p>
           </div>
 
-          {/* Custom Estimate */}
-          <div className="p-5 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
+          <div className="p-5 bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200 dark:border-slate-800 border-t-4 border-t-slate-400 shadow-sm space-y-2">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
-              <Sliders className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-              <span>Custom Estimate</span>
+              <Sliders className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+              <span>Custom Estimate ({stats.custom})</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              The jurisdiction is present in the global directory, but an independently verified statutory calculator is not currently available. Uses customizable benchmark estimation without claiming statutory authority.
+              The territory is catalogued in the global directory, but a dedicated statutory tax engine is not currently implemented. Uses user-defined estimation without claiming statutory authority.
             </p>
           </div>
         </div>
 
-        {/* Privacy Standard */}
-        <div className="pt-4 border-t border-gray-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-slate-700 dark:text-slate-300">Privacy Standard:</span>
-            <span>100% client-side evaluation. No salary data stored or transmitted. Zero salary inputs, searches, or calculations are ever stored in cookies, local storage, or sent across the network.</span>
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-start sm:items-center gap-2">
+            <span className="font-bold text-slate-700 dark:text-slate-300 shrink-0">Privacy &amp; Estimation Note:</span>
+            <span>All salary calculations and CSV exports execute locally in your browser via client-side TypeScript without storing salary inputs in cookies or local storage. Outputs are planning estimates only and not formal tax or legal advice.</span>
           </div>
         </div>
       </div>
@@ -12394,14 +12834,14 @@ export default function SalaryCalculator() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="country-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedCountryModal(null);
           }}
         >
-          <div className="bg-white dark:bg-[#0f172a] rounded-3xl max-w-lg w-full border border-gray-200 dark:border-slate-800 shadow-2xl p-6 sm:p-7 space-y-5 my-8">
+          <div className="bg-white dark:bg-[#0f172a] rounded-3xl max-w-lg w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-7 space-y-5 my-8">
             {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 pb-4 border-b border-gray-100 dark:border-slate-800">
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3">
                 <span className="text-4xl select-none" role="img" aria-label={`${selectedCountryModal.name} flag`}>
                   {selectedCountryModal.flag}
@@ -12419,9 +12859,9 @@ export default function SalaryCalculator() {
                 type="button"
                 onClick={() => setSelectedCountryModal(null)}
                 aria-label="Close dialog"
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
@@ -12429,29 +12869,29 @@ export default function SalaryCalculator() {
             <div className="flex flex-wrap items-center gap-2">
               {selectedCountryModal.status === 'VERIFIED' ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                   <span>Verified Statutory Model</span>
                 </span>
               ) : selectedCountryModal.status === 'LIMITED' ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800">
-                  <Info className="w-3.5 h-3.5 text-blue-600" />
+                  <Info className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
                   <span>Limited Statutory Model</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
-                  <Sliders className="w-3.5 h-3.5 text-slate-500" />
+                  <Sliders className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                   <span>User-Defined Custom Estimate</span>
                 </span>
               )}
-              <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-gray-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+              <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
                 Tax Year {selectedCountryModal.defaultTaxYear}
               </span>
             </div>
 
             {/* Metadata Details */}
             <div className="space-y-3 text-xs">
-              <div className="p-3 bg-gray-50 dark:bg-[#0a0f1a] rounded-xl border border-gray-100 dark:border-slate-800/80 space-y-1">
-                <span className="font-bold text-slate-700 dark:text-slate-300">Ruleset & Authority:</span>
+              <div className="p-3 bg-slate-50 dark:bg-[#0a0f1a] rounded-xl border border-slate-100 dark:border-slate-800/80 space-y-1">
+                <span className="font-bold text-slate-700 dark:text-slate-300">Ruleset &amp; Authority:</span>
                 <p className="text-slate-600 dark:text-slate-400">
                   {selectedCountryModal.sourceAuthority} — <span className="font-mono">{selectedCountryModal.rulesetId}</span>
                 </p>
@@ -12460,7 +12900,7 @@ export default function SalaryCalculator() {
                 </p>
               </div>
 
-              <div className="p-3 bg-gray-50 dark:bg-[#0a0f1a] rounded-xl border border-gray-100 dark:border-slate-800/80 space-y-1">
+              <div className="p-3 bg-slate-50 dark:bg-[#0a0f1a] rounded-xl border border-slate-100 dark:border-slate-800/80 space-y-1">
                 <span className="font-bold text-slate-700 dark:text-slate-300">Statutory Calculation Scope:</span>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
                   {selectedCountryModal.calculationScope}
@@ -12480,10 +12920,10 @@ export default function SalaryCalculator() {
             </div>
 
             {/* Dedicated Statutory Route or Custom Estimate Action */}
-            {selectedCountryModal.status === "VERIFIED" || selectedCountryModal.status === "LIMITED" ? (
+            {selectedCountryModal.status === 'VERIFIED' || selectedCountryModal.status === 'LIMITED' ? (
               <div className="p-3.5 bg-emerald-50/60 dark:bg-emerald-950/30 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 text-xs text-emerald-900 dark:text-emerald-300 space-y-2">
                 <div className="font-bold flex items-center gap-1.5">
-                  <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                   <span>Dedicated Statutory Calculator Active</span>
                 </div>
                 <p className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90 leading-relaxed">
@@ -12494,27 +12934,27 @@ export default function SalaryCalculator() {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors shadow-xs"
                 >
                   <span>Open {selectedCountryModal.name} Salary Calculator</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </Link>
               </div>
             ) : (
               <div className="p-3.5 bg-blue-50/60 dark:bg-blue-950/30 rounded-2xl border border-blue-200 dark:border-blue-900/50 text-xs text-blue-900 dark:text-blue-300 space-y-1">
                 <div className="font-bold flex items-center gap-1.5">
-                  <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                   <span>Custom Benchmark Estimation Model</span>
                 </div>
                 <p className="text-[11px] text-blue-800/90 dark:text-blue-300/90 leading-relaxed">
-                  {selectedCountryModal.name} ({selectedCountryModal.currency}) is catalogued in our 212-jurisdiction directory under user-defined custom estimation rules. Select any of the 22 featured statutory calculators above for codified government tax schedules.
+                  {selectedCountryModal.name} ({selectedCountryModal.currency}) is catalogued in our {stats.total}-jurisdiction directory under user-defined custom estimation rules. Select any of the {featuredCountries.length} featured statutory calculators above for codified government tax schedules.
                 </p>
               </div>
             )}
 
             {/* Modal Footer */}
-            <div className="pt-3 border-t border-gray-100 dark:border-slate-800 flex justify-end">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
               <button
                 type="button"
                 onClick={() => setSelectedCountryModal(null)}
-                className="px-5 py-2.5 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl transition-colors"
+                className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl transition-colors"
               >
                 Close
               </button>
@@ -12525,4 +12965,3 @@ export default function SalaryCalculator() {
     </div>
   );
 }
-

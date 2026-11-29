@@ -4,6 +4,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { ChevronRight, Home, CheckCircle2, ShieldCheck, Globe } from 'lucide-react';
 
 import { categories, tools, getRelatedTools } from '@/config/toolsData';
+import { SALARY_COUNTRIES } from '@/config/salaryCountries';
 import AdUnit from '@/components/ads/AdUnit';
 import { SITE_URL, DEFAULT_OG_IMAGE } from '@/config/site';
 
@@ -24,31 +25,6 @@ const CATEGORY_TO_SCHEMA_APP_CATEGORY: Record<string, string> = {
   media: 'MultimediaApplication',
   seo: 'UtilitiesApplication',
 };
-
-const SALARY_COUNTRIES = [
-  { slug: 'united-states', name: 'United States (IRS Federal, FICA & State)' },
-  { slug: 'united-kingdom', name: 'United Kingdom (HMRC PAYE & NI)' },
-  { slug: 'germany', name: 'Germany (Brutto-Netto & Steuerklasse)' },
-  { slug: 'canada', name: 'Canada (CRA Federal, Provincial, CPP & EI)' },
-  { slug: 'australia', name: 'Australia (ATO Stage 3, Medicare & Super)' },
-  { slug: 'india', name: 'India (Section 115BAC New vs Old Regime)' },
-  { slug: 'pakistan', name: 'Pakistan (FBR Salaried Slabs & Surcharge)' },
-  { slug: 'united-arab-emirates', name: 'United Arab Emirates (Tax-Free & Gratuity)' },
-  { slug: 'saudi-arabia', name: 'Saudi Arabia (GOSI & Expat Net Pay)' },
-  { slug: 'singapore', name: 'Singapore (IRAS Resident & CPF Board)' },
-  { slug: 'france', name: 'France (Salaire Brut en Net & CSG/CRDS)' },
-  { slug: 'japan', name: 'Japan (National/Prefectural Tax & Social Ins.)' },
-  { slug: 'switzerland', name: 'Switzerland (Federal, Cantonal & AHV/IV)' },
-  { slug: 'netherlands', name: 'Netherlands (Box 1 & 30% Expat Ruling)' },
-  { slug: 'ireland', name: 'Ireland (PAYE, USC & PRSI Waterfall)' },
-  { slug: 'new-zealand', name: 'New Zealand (IRD Brackets, ACC & KiwiSaver)' },
-  { slug: 'spain', name: 'Spain (IRPF & Seguridad Social)' },
-  { slug: 'italy', name: 'Italy (IRPEF, Regional & INPS)' },
-  { slug: 'south-africa', name: 'South Africa (SARS PAYE, Rebates & UIF)' },
-  { slug: 'brazil', name: 'Brazil (IRPF & INSS Progressive Deduction)' },
-  { slug: 'mexico', name: 'Mexico (ISR & IMSS Payroll Withholding)' },
-  { slug: 'south-korea', name: 'South Korea (NTS Progressive Tax & 4 Major Ins.)' },
-] as const;
 
 export function generateStaticParams() {
   return tools
@@ -328,14 +304,14 @@ export default async function ToolPage({ params }: PageProps) {
     <main className="w-full min-w-0 overflow-x-clip">
       <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
 
-        {/* Structured Data (GEO / AEO — Includes aggregateRating & review required by Google/Semrush) */}
+        {/* Structured Data (GEO / AEO) */}
         {tool.status === 'published' && (
           <>
             <SchemaMarkup
               name={tool.name}
               description={metaDescription}
               category={resolvedCategory}
-              applicationCategory={tool.applicationCategory}
+              applicationCategory={tool.applicationCategory || CATEGORY_TO_SCHEMA_APP_CATEGORY[resolvedCategory]}
               url={canonicalUrl}
               featureList={tool.featureList}
               keywords={tool.keywords}
@@ -355,16 +331,12 @@ export default async function ToolPage({ params }: PageProps) {
           className="mb-8"
         >
           <ol className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400">
-
             <li>
               <Link
                 href="/"
                 className="inline-flex items-center gap-1.5 transition-colors hover:text-blue-600 dark:hover:text-blue-400"
               >
-                <Home
-                  className="h-4 w-4"
-                  aria-hidden="true"
-                />
+                <Home className="h-4 w-4" aria-hidden="true" />
                 <span>Home</span>
               </Link>
             </li>
@@ -392,13 +364,11 @@ export default async function ToolPage({ params }: PageProps) {
             >
               {tool.name}
             </li>
-
           </ol>
         </nav>
 
         {/* Tool Header */}
         <header className="mx-auto mb-8 max-w-3xl text-center sm:mb-10">
-
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl lg:text-5xl">
             {tool.name}
           </h1>
@@ -406,7 +376,6 @@ export default async function ToolPage({ params }: PageProps) {
           <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-600 dark:text-slate-400 sm:text-lg">
             {tool.description}
           </p>
-
         </header>
 
         {/* Top Advertisement */}
@@ -425,7 +394,6 @@ export default async function ToolPage({ params }: PageProps) {
               <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
                 Tool coming soon
               </h2>
-
               <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                 This tool is currently being prepared.
               </p>
@@ -436,7 +404,7 @@ export default async function ToolPage({ params }: PageProps) {
         {/* Bottom Advertisement */}
         <AdUnit slotId={bottomAdSlot} />
 
-        {/* Server-Rendered Key Capabilities & Privacy Summary (Boosts SSR Text-to-HTML Ratio & AI Search Clarity) */}
+        {/* Server-Rendered Key Capabilities & Privacy Summary */}
         {tool.featureList && tool.featureList.length > 0 && (
           <section
             aria-labelledby="tool-capabilities-summary"
@@ -450,7 +418,7 @@ export default async function ToolPage({ params }: PageProps) {
                 {tool.seoTitle || tool.name} — Core Capabilities &amp; Client-Side Architecture
               </h2>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                <ShieldCheck className="h-3.5 w-3.5" />
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 100% In-Browser • Zero Server Upload
               </span>
             </div>
@@ -463,7 +431,7 @@ export default async function ToolPage({ params }: PageProps) {
                   key={index}
                   className="flex items-start gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs leading-relaxed text-slate-700 dark:border-slate-800/80 dark:bg-slate-800/40 dark:text-slate-300"
                 >
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                   <span>{feature}</span>
                 </li>
               ))}
@@ -471,16 +439,16 @@ export default async function ToolPage({ params }: PageProps) {
           </section>
         )}
 
-        {/* 22 Country Statutory Salary Calculators Hub (Eliminates Orphan Pages & Boosts Crawl Discovery) */}
+        {/* Dynamic Statutory Country Salary Calculators Hub (Auto-syncs with config/salaryCountries.ts) */}
         {resolvedSlug === 'salary-calculator' && (
           <section
             aria-labelledby="country-salary-calculators-heading"
             className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:rounded-3xl sm:p-7"
           >
             <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 mb-1">
-              <Globe className="h-4 w-4" />
+              <Globe className="h-4 w-4" aria-hidden="true" />
               <span className="text-xs font-bold uppercase tracking-wider">
-                22 Statutory Country Tax Engines
+                {SALARY_COUNTRIES.length} Statutory Country Tax Engines
               </span>
             </div>
             <h2
@@ -499,7 +467,7 @@ export default async function ToolPage({ params }: PageProps) {
                   href={`/finance/salary-calculator/${country.slug}`}
                   className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs font-semibold text-slate-800 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-200 dark:hover:border-blue-600 dark:hover:text-blue-400"
                 >
-                  {country.name} &rarr;
+                  {country.flag} {country.name} ({country.shortLabel}) &rarr;
                 </Link>
               ))}
             </div>
