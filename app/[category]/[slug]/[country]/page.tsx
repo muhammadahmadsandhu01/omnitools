@@ -83,8 +83,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'USD',
     symbol: '$',
     defaultTaxYear: '2026',
-    rulesetId: 'US-FED-2026.2',
-    sourceAuthority: 'Internal Revenue Service (IRS)',
+    rulesetId: 'US-FED-2026.3',
+    sourceAuthority: 'Internal Revenue Service (IRS), SSA & State Revenue Agencies',
   },
   GB: {
     code: 'GB',
@@ -123,8 +123,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'CAD',
     symbol: '$',
     defaultTaxYear: '2026',
-    rulesetId: 'CA-CRA-2026.2',
-    sourceAuthority: 'Canada Revenue Agency (CRA)',
+    rulesetId: 'CA-CRA-2026.3',
+    sourceAuthority: 'Canada Revenue Agency (CRA) & Revenu Québec',
   },
   AU: {
     code: 'AU',
@@ -151,10 +151,10 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     name: 'United Arab Emirates',
     flag: '🇦🇪',
     currency: 'AED',
-    symbol: 'د.إ',
+    symbol: 'AED',
     defaultTaxYear: '2026',
-    rulesetId: 'AE-FTA-2026.2',
-    sourceAuthority: 'Federal Tax Authority (FTA) / GPSSA',
+    rulesetId: 'AE-MOHRE-2026.1',
+    sourceAuthority: 'Ministry of Human Resources & Emiratisation (MOHRE) & GPSSA',
   },
   SA: {
     code: 'SA',
@@ -194,7 +194,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: 'CHF',
     defaultTaxYear: '2026',
     rulesetId: 'CH-ESTV-2026.2',
-    sourceAuthority: 'Federal Tax Administration (ESTV)',
+    sourceAuthority: 'Federal Tax Administration (ESTV) & Federal Social Insurance Office (BSV)',
   },
   NL: {
     code: 'NL',
@@ -253,7 +253,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'ZAR',
     symbol: 'R',
     defaultTaxYear: '2026-2027',
-    rulesetId: 'ZA-SARS-2026.2',
+    rulesetId: 'ZA-SARS-2027.1',
     sourceAuthority: 'South African Revenue Service (SARS)',
   },
   BR: {
@@ -284,7 +284,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '₩',
     defaultTaxYear: '2026',
     rulesetId: 'KR-NTS-2026.2',
-    sourceAuthority: 'National Tax Service (NTS)',
+    sourceAuthority: 'National Tax Service (NTS), NPS & NHIS',
   },
 };
 
@@ -563,36 +563,36 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
     description: 'Calculate monthly in-hand salary and FBR income tax in Pakistan (PKR) for FY 2026-2027. Includes latest FBR salaried tax slabs, surcharge, and EOBI net pay.',
   },
   'united-states': {
-    title: 'US Salary Paycheck Calculator 2026 — Net Pay',
-    description: 'Calculate US take-home pay in USD across all 50 states and DC for 2026. Includes IRS federal tax brackets, standard deduction, state tax, FICA, and Medicare.',
+    title: 'US Salary Calculator 2026 — Net Pay, FICA & State',
+    description: 'Calculate 2026 US take-home pay across 50 states + DC with IRS brackets, $184,500 Social Security cap, 401(k)/HSA, reverse solver, and CSV export.',
   },
   'united-kingdom': {
-    title: 'UK Salary Calculator 2026/27 — Take-Home Pay',
-    description: 'Calculate UK net take-home pay in GBP for 2026/27. Includes HMRC PAYE bands (England, Wales, NI & Scotland), £12,570 allowance taper, and Class 1 NI rates.',
+    title: 'UK Salary Calculator 2026/27',
+    description: 'Calculate 2026/27 UK take-home pay, reverse net-to-gross salary, 15% Employer NI (>£5k), Scottish bands, Student Loans, and £100k taper. CSV export.',
   },
   'germany': {
-    title: 'Germany Salary Calculator 2026 (Brutto Netto)',
-    description: 'Calculate German net salary (Brutto Netto Rechner) in EUR for 2026 across Tax Classes I–VI. Includes Lohnsteuer, church tax, Soli, and social insurance.',
+    title: 'Germany Salary Calculator 2026',
+    description: 'Calculate 2026 Germany net salary (Brutto-Netto), reverse net-to-gross pay, Steuerklasse I–VI, 2026 BBG caps, employer cost & CSV export. Free.',
   },
   'india': {
     title: 'India In-Hand Salary Calculator FY 2026-27',
     description: 'Calculate monthly in-hand salary from CTC in India (INR) for FY 2025-26 / AY 2026-27. Compare New vs Old Tax Regime slabs, Section 87A rebate, EPF, and cess.',
   },
   'canada': {
-    title: 'Canada Salary Calculator 2026 — After-Tax Pay',
-    description: 'Calculate Canadian take-home pay in CAD for 2026. Includes CRA federal tax brackets (14%–33%), basic personal amount, provincial tax, CPP, and EI premiums.',
+    title: 'Canada Net to Gross & Salary Calculator 2026',
+    description: 'Calculate 2026 Canada take-home pay & reverse net-to-gross salary across all 13 provinces with CRA 14% tax brackets, CPP2 ($85k), EI, QPP, QPIP & CSV.',
   },
   'australia': {
-    title: 'Australia Pay Calculator 2026-27 — Take-Home',
-    description: 'Calculate Australian take-home pay in AUD for FY 2026-27. Includes ATO Stage 3 resident tax brackets, LITO offset, 2% Medicare levy, and Superannuation.',
+    title: 'Australia Salary Calculator 2026–27',
+    description: 'Calculate 2026-27 Australian take-home pay, ATO income tax, LITO, 2% Medicare levy, and 12% super. Includes net-to-gross solver and CSV export.',
   },
   'singapore': {
     title: 'Singapore Salary & CPF Calculator 2026 (SGD)',
     description: 'Calculate Singapore net take-home pay in SGD for YA 2026. Includes IRAS progressive resident tax (2%–24%) and Citizen/PR CPF (20% employee, 17% employer).',
   },
   'united-arab-emirates': {
-    title: 'UAE Salary Calculator 2026 — Net Pay in AED',
-    description: 'Calculate UAE monthly and annual take-home salary in AED for expats and UAE/GCC nationals. Includes 0% income tax, GPSSA pension, and end-of-service gratuity.',
+    title: 'UAE & Dubai Salary Calculator 2026',
+    description: 'Calculate 2026 UAE and Dubai net take-home pay in AED with 0% income tax, GPSSA pension toggle, 9 pay periods, reverse solver, and CSV export.',
   },
   'saudi-arabia': {
     title: 'Saudi Arabia Salary & GOSI Calculator 2026',
@@ -607,8 +607,8 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
     description: 'Calculate Japan net salary in JPY for 2026. Includes employment income deduction, NTA national income tax, 10% resident tax, and Shakai Hoken social insurance.',
   },
   'switzerland': {
-    title: 'Switzerland Net Salary Calculator 2026 (CHF)',
-    description: 'Calculate Swiss gross-to-net salary in CHF for 2026. Includes federal & cantonal tax benchmarks, AHV/IV/EO, ALV unemployment, and BVG pension deductions.',
+    title: 'Switzerland Salary Calculator 2026',
+    description: 'Calculate 2026 Swiss net salary, reverse net-to-gross, and employer cost in CHF across 7 cantons (Zurich, Zug, Geneva) with AHV/BVG & CSV export.',
   },
   'netherlands': {
     title: 'Netherlands Net Salary Calculator 2026 (EUR)',
@@ -619,8 +619,8 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
     description: 'Calculate Irish net take-home pay in EUR for 2026. Includes Revenue PAYE 20% and 40% tax bands, Universal Social Charge (USC), PRSI, and €4,000 tax credits.',
   },
   'new-zealand': {
-    title: 'New Zealand PAYE Salary Calculator 2026-27',
-    description: 'Calculate NZ take-home pay in NZD for 2026-27. Includes IRD progressive PAYE income tax brackets (10.5%–39%), ACC Earners Levy, and KiwiSaver (0%–10%).',
+    title: 'NZ PAYE Salary Calculator 2026/27',
+    description: 'Calculate New Zealand 2026/27 take-home pay in NZD with IRD PAYE brackets, 1.75% ACC levy, 3.5% KiwiSaver, reverse net-to-gross, and CSV export.',
   },
   'spain': {
     title: 'Spain Salary Calculator 2026 (Sueldo Neto)',
@@ -631,8 +631,8 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
     description: 'Calculate Italian net take-home pay (Calcolo Stipendio Netto) in EUR for 2026. Includes 3-band IRPEF income tax, INPS social contributions, and surcharges.',
   },
   'south-africa': {
-    title: 'South Africa Tax & Salary Calculator 2026',
-    description: 'Calculate South African net take-home pay in ZAR for 2026/27. Includes SARS 7-bracket PAYE income tax, Primary Tax Rebate (R 17,235), 1% UIF, and 1% SDL.',
+    title: 'South Africa Salary & PAYE Calculator 2026/27',
+    description: 'Calculate South Africa take-home pay, SARS 2026/2027 PAYE brackets, UIF, 1% SDL employer cost, and reverse net-to-gross salary with CSV export.',
   },
   'brazil': {
     title: 'Brazil CLT Net Salary Calculator 2026 (BRL)',
@@ -643,8 +643,8 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
     description: 'Calculate Mexican net take-home salary (Sueldo Neto) in MXN for 2026. Includes SAT 11-bracket ISR income tax tariff, IMSS employee quotas, and employer cost.',
   },
   'south-korea': {
-    title: 'South Korea Net Salary Calculator 2026 (KRW)',
-    description: 'Calculate South Korean take-home pay in KRW for 2026. Includes NTS 8-bracket income tax, 10% local tax, National Pension, and health/employment insurance.',
+    title: 'South Korea Salary Calculator 2026',
+    description: 'Calculate 2026 South Korea take-home pay in KRW with NTS brackets, 9.5% NPS, 4 Major Insurances, reverse net-to-gross, employer cost, and CSV.',
   },
 };
 
@@ -910,8 +910,8 @@ export default async function CountrySalaryCalculatorPage({ params }: PageProps)
                   key={item.slug}
                   href={`/finance/salary-calculator/${item.slug}`}
                   className={`flex items-center gap-2 rounded-xl border p-2.5 text-xs font-medium transition-all ${item.slug === entry.slug
-                      ? 'border-blue-600 bg-blue-50/50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/30 dark:text-blue-400 font-semibold shadow-xs'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:border-blue-500 dark:hover:text-blue-400'
+                    ? 'border-blue-600 bg-blue-50/50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/30 dark:text-blue-400 font-semibold shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:border-blue-500 dark:hover:text-blue-400'
                     }`}
                 >
                   <span className="text-base leading-none">{item.meta.flag}</span>

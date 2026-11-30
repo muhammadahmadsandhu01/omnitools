@@ -41,6 +41,7 @@
     "test:cron": "tsx scripts/test-cron-generator-1000-suite.ts",
     "test:pdf-to-ppt": "tsx scripts/test-pdf-to-ppt-1000-suite.ts",
     "test:crypto": "tsx scripts/test-crypto-converter-1000-suite.ts",
+    "test:salary": "tsx scripts/test-salary-upgrade-1000-suite.ts",
     "typescript": "tsc --noEmit"
   },
   "dependencies": {

@@ -12,15 +12,15 @@ const STATUTORY_COUNTRY_LINKS: Array<{
   currency: string;
   tier: 'Verified' | 'Limited';
 }> = [
-    { slug: 'united-states', name: 'United States', code: 'IRS Federal + FICA + 50 States', currency: 'USD', tier: 'Limited' },
+    { slug: 'united-states', name: 'United States', code: 'IRS Federal + FICA + CA SDI + 50 States', currency: 'USD', tier: 'Verified' },
     { slug: 'united-kingdom', name: 'United Kingdom', code: 'HMRC PAYE + Class 1 NI', currency: 'GBP', tier: 'Verified' },
     { slug: 'germany', name: 'Germany', code: 'BMF EStG + Soli + Sozial', currency: 'EUR', tier: 'Verified' },
     { slug: 'india', name: 'India', code: 'CBDT Sec 115BAC + 87A', currency: 'INR', tier: 'Verified' },
     { slug: 'pakistan', name: 'Pakistan', code: 'FBR Salaried Slabs + EOBI', currency: 'PKR', tier: 'Verified' },
-    { slug: 'canada', name: 'Canada', code: 'CRA Federal + CPP + EI', currency: 'CAD', tier: 'Limited' },
+    { slug: 'canada', name: 'Canada', code: 'CRA Federal + 13 Provinces + CPP2/QPP/EI', currency: 'CAD', tier: 'Verified' },
     { slug: 'australia', name: 'Australia', code: 'ATO Stage 3 + Medicare + Super', currency: 'AUD', tier: 'Verified' },
     { slug: 'singapore', name: 'Singapore', code: 'IRAS Resident + CPF OW Cap', currency: 'SGD', tier: 'Limited' },
-    { slug: 'united-arab-emirates', name: 'United Arab Emirates', code: '0% PIT + GPSSA / Gratuity', currency: 'AED', tier: 'Limited' },
+    { slug: 'united-arab-emirates', name: 'United Arab Emirates', code: '0% PIT + GPSSA (1999 & 2023) / Gratuity', currency: 'AED', tier: 'Verified' },
     { slug: 'saudi-arabia', name: 'Saudi Arabia', code: '0% PIT + GOSI & SANED', currency: 'SAR', tier: 'Limited' },
     { slug: 'france', name: 'France', code: 'DGFiP Barème IR + URSSAF', currency: 'EUR', tier: 'Limited' },
     { slug: 'japan', name: 'Japan', code: 'NTA Shotokuzei + Juminzei', currency: 'JPY', tier: 'Limited' },
@@ -278,8 +278,8 @@ export default function SalaryCalculatorSeo() {
                 <span className="text-xs text-slate-500 dark:text-slate-400">{item.code}</span>
                 <span
                   className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${item.tier === 'Verified'
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                      : 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                    : 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
                     }`}
                 >
                   {item.tier}

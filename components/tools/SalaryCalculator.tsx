@@ -543,47 +543,66 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
     "currency": "USD",
     "symbol": "$",
     "decimals": 2,
-    "status": "LIMITED",
-    "statusLabel": "Federal Statutory (State Configurable)",
+    "status": "VERIFIED",
+    "statusLabel": "Verified Federal + 50 States",
     "freshness": "CURRENT",
     "defaultTaxYear": "2026",
     "supportedTaxYears": [
-      "2026",
-      "2025"
+      "2026"
     ],
     "hasRegions": true,
     "defaultRegion": "TX",
-    "rulesetId": "US-FED-2026.2",
-    "ruleVersion": "IRS Rev. Proc. 2025-32 (2026 Brackets/Std Deductions) & IRS Rev. Proc. 2024-40 (2025) & SSA 2026 Wage Base Notice",
-    "lastVerifiedDate": "2026-10-01",
-    "sourceAuthority": "Internal Revenue Service (IRS) & SSA",
+    "rulesetId": "US-FED-2026.3",
+    "ruleVersion": "IRS Rev. Proc. 2025-32 (2026 Federal Brackets & Standard Deductions), IRS Notice 2025-67 (2026 401(k) $24,500), SSA 2026 Wage Base ($184,500), CA EDD 2026 SDI (1.3% uncapped)",
+    "lastVerifiedDate": "2026-11-30",
+    "sourceAuthority": "Internal Revenue Service (IRS), SSA & State Revenue Agencies",
     "sources": [
       {
         "authority": "Internal Revenue Service (IRS)",
-        "title": "Revenue Procedure 2025-32 (2026 Inflation-Adjusted Tax Items) & Rev. Proc. 2024-40 (2025)",
+        "title": "Revenue Procedure 2025-32 (2026 Federal Tax Brackets & Standard Deductions)",
         "url": "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
         "sourceType": "GOVERNMENT",
-        "publicationDate": "2025-10-22",
+        "publicationDate": "2025-10-09",
         "effectiveDate": "2026-01-01",
-        "lastVerifiedDate": "2026-10-01"
+        "lastVerifiedDate": "2026-11-30"
       },
       {
         "authority": "Social Security Administration (SSA)",
-        "title": "Social Security Wage Base 2026: $184,500 (ssa.gov/oact/cola/cbb.html)",
-        "url": "https://www.ssa.gov/oact/cola/cbb.html",
+        "title": "2026 Contribution and Benefit Base ($184,500 OASDI Wage Cap)",
+        "url": "https://www.ssa.gov/faqs/en/questions/KA-02387.html",
         "sourceType": "GOVERNMENT",
         "publicationDate": "2025-10-10",
         "effectiveDate": "2026-01-01",
-        "lastVerifiedDate": "2026-10-01"
+        "lastVerifiedDate": "2026-11-30"
+      },
+      {
+        "authority": "Internal Revenue Service (IRS)",
+        "title": "Notice 2025-67 (2026 Retirement Plan & 401(k) $24,500 Deferral Limit)",
+        "url": "https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+        "sourceType": "GOVERNMENT",
+        "publicationDate": "2025-11-13",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-11-30"
+      },
+      {
+        "authority": "California Employment Development Department (EDD)",
+        "title": "2026 Payroll Tax Rates & Withholding (1.3% Uncapped CA SDI)",
+        "url": "https://edd.ca.gov/en/payroll_taxes/rates_and_withholding/",
+        "sourceType": "GOVERNMENT",
+        "publicationDate": "2025-11-01",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-11-30"
       }
     ],
-    "calculationScope": "Models Federal Income Tax by filing status using year-specific brackets (Rev. Proc. 2025-32 for 2026, Rev. Proc. 2024-40 for 2025): standard deductions $16,100/$32,200 (2026) or $15,000/$30,000 (2025); Social Security 6.2% up to $184,500 (2026)/$176,100 (2025) wage base; Medicare 1.45% + 0.9% Additional Medicare over $200k/$250k MFJ; and state income tax (CA/NY progressive brackets; statutory flat rates for other states).",
+    "calculationScope": "Models 2026 Federal Income Tax across all 4 filing statuses (IRS Rev. Proc. 2025-32: $16,100 Single/MFS, $32,200 MFJ, $24,150 HOH); Social Security 6.2% up to $184,500 ($11,439 max); Medicare 1.45% uncapped + 0.9% Additional Medicare over $200k Single/HOH, $250k MFJ, or $125k MFS; California 1.3% uncapped SDI; and all 50 states + DC (10-bracket CA, 8-bracket NY, 9 zero-tax states, and statutory flat/median rates for other states).",
     "knownExclusions": [
-      "Local/municipal income taxes (e.g. New York City resident tax, Yonkers)",
-      "Child Tax Credit and Earned Income Tax Credit phaseouts",
-      "Alternative Minimum Tax (AMT)"
+      "Local and municipal income taxes (e.g., New York City resident tax, Yonkers, Philadelphia, Ohio RITA/localities)",
+      "Form W-4 Steps 2–4 adjustments (multiple jobs, dependent credits, extra withholding)",
+      "Employer FUTA ($42 net / CA credit reduction), SUTA, workers’ compensation, and non-CA state disability/PFML levies (e.g., NY PFL, NJ/WA/MA PFML)",
+      "Itemized deductions (Schedule A), Alternative Minimum Tax (AMT), and Child Tax Credit / EITC phaseouts",
+      "Non-CA/NY progressive states (such as OR, NJ, MN, VA, DC) use single statutory flat or median rates rather than multi-bracket schedules"
     ],
-    "disclaimerNote": "2026 brackets from IRS Rev. Proc. 2025-32; 2025 brackets from Rev. Proc. 2024-40. State income tax where selected. Local/city taxes excluded. Estimated annualized take-home — not official payroll withholding.",
+    "disclaimerNote": "2026 federal brackets from IRS Rev. Proc. 2025-32, SSA $184,500 wage base, and CA EDD 1.3% uncapped SDI. Local/city taxes, W-4 adjustments, and itemized schedules are excluded. For planning and estimation only — not formal tax or payroll advice.",
     "popular": true
   },
   "GB": {
@@ -788,40 +807,56 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
     "currency": "CAD",
     "symbol": "$",
     "decimals": 2,
-    "status": "LIMITED",
-    "statusLabel": "Federal Statutory + Provincial Benchmark",
+    "status": "VERIFIED",
+    "statusLabel": "Full Federal & 13-Jurisdiction Statutory Model",
     "freshness": "CURRENT",
     "defaultTaxYear": "2026",
     "supportedTaxYears": [
-      "2026",
-      "2025"
+      "2026"
     ],
     "hasRegions": true,
     "defaultRegion": "ON",
-    "rulesetId": "CA-CRA-2026.2",
-    "ruleVersion": "CRA T4032 Payroll Deductions Tables 2025/2026; CPP/EI Contribution Notices (canada.ca)",
-    "lastVerifiedDate": "2026-10-01",
-    "sourceAuthority": "Canada Revenue Agency (CRA)",
+    "rulesetId": "CA-CRA-2026.3",
+    "ruleVersion": "CRA 2026 Tax Rates & T4032 Payroll Tables (14% Bottom Bracket); Revenu Québec 2026 QPP/QPIP Schedule",
+    "lastVerifiedDate": "2026-11-30",
+    "sourceAuthority": "Canada Revenue Agency (CRA) & Revenu Québec",
     "sources": [
       {
         "authority": "Canada Revenue Agency (CRA)",
-        "title": "Payroll Deductions Tables T4032 2025 & 2026 + CPP/EI Annual Maximums Notice",
-        "url": "https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4032-payroll-deductions-tables.html",
+        "title": "Current Year Tax Rates and Income Brackets (2026)",
+        "url": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html",
         "sourceType": "GOVERNMENT",
-        "publicationDate": "2025-11-15",
+        "publicationDate": "2026-06-25",
         "effectiveDate": "2026-01-01",
-        "lastVerifiedDate": "2026-10-01"
+        "lastVerifiedDate": "2026-11-30"
+      },
+      {
+        "authority": "Canada Revenue Agency (CRA)",
+        "title": "Payroll Deductions Tables T4032-ON (January 2026) & CPP/CPP2/EI Maximums",
+        "url": "https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4032-payroll-deductions-tables/t4032on-jan/t4032on-january-general-information.html",
+        "sourceType": "GOVERNMENT",
+        "publicationDate": "2025-12-17",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-11-30"
+      },
+      {
+        "authority": "Revenu Québec",
+        "title": "Employers: Principal Changes for 2026 (QPP 6.30%, QPP2, QPIP 0.430%)",
+        "url": "https://www.revenuquebec.ca/en/businesses/source-deductions-and-employer-contributions/employers-principal-changes-for-2026/",
+        "sourceType": "GOVERNMENT",
+        "publicationDate": "2025-11-25",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-11-30"
       }
     ],
-    "calculationScope": "2026: Federal brackets at 14%/20.5%/26%/29%/33% (indexed 2.0%) with BPA $16,452; CPP1 5.95% on $3,500–$74,600 YMPE (max $4,230.45 each); EI 1.63% up to $68,900 MIE (max employee $1,123.07); employer EI at 1.4× employee. 2025: 15% bottom bracket, BPA $15,705, CPP YMPE $71,300, EI 1.64%/$65,700. Provincial flat-rate approximation applies.",
+    "calculationScope": "2026: CRA federal brackets at 14%/20.5%/26%/29%/33% with income-tested Federal BPA ($16,452 to $14,829) and $1,501 Canada Employment Amount; full multi-tier 2026 provincial/territorial tax brackets & BPAs for all 13 jurisdictions (including Ontario 20%/36% Surtax & Ontario Health Premium, and Quebec 16.5% Federal Abatement); CPP1 (5.95% on $3,500–$74,600) & CPP2 (4.00% on $74,600–$85,000); QPP1 (6.30%) & QPP2 (4.00%) + QPIP (0.430% employee / 0.602% employer to $103,000) for Quebec; EI (1.63% non-QC / 1.30% QC to $68,900; employer 1.4×). Enhanced CPP/QPP & CPP2/QPP2 portions are deducted from taxable income.",
     "knownExclusions": [
-      "Provincial Income Tax Benchmark: Provincial tax is modeled using a representative baseline rate (e.g., Ontario standard 5.05% baseline) rather than full multi-tier provincial brackets and local surtaxes",
-      "CPP2 Second Additional Contribution (4% on earnings between YMPE $74,600 and YAMPE $85,000 for 2026; $71,300–$81,900 for 2025)",
-      "Quebec Parental Insurance Plan (QPIP) — replaces EI for Quebec residents",
-      "Ontario Health Premium graduated surtax",
-      "Child Care Expense deductions"
+      "Employer-specific provincial payroll health & workers compensation levies (Ontario EHT, WSIB, Quebec HSF/CNESST, BC EHT, Manitoba HE Levy)",
+      "Optional personal TD1 credits beyond Basic Personal Amount and Canada Employment Amount (spousal, dependant, disability, tuition, medical, or charitable credits)",
+      "Low-income provincial tax reductions (e.g., Ontario LIFT / Basic Tax Reduction) and dividend or capital gains tax rates",
+      "Self-employed dual-side CPP/QPP contributions (model covers salaried/hourly T4 employment)"
     ],
-    "disclaimerNote": "2026: Federal 14%/20.5%/26%/29%/33% brackets, BPA $16,452, CPP1 5.95% to YMPE $74,600, EI 1.63% to $68,900. Employer EI = 1.4× employee. CPP2 above YMPE and QPIP are known exclusions. Estimated annualized take-home only.",
+    "disclaimerNote": "2026 CRA & Revenu Québec annualized T4 employment estimate. RRSP/FHSA/RPP deductions reduce federal and provincial taxable income without reducing CPP/QPP, EI, or QPIP ceilings. Not formal tax or accounting advice.",
     "popular": true
   },
   "SG": {
@@ -883,47 +918,56 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
     "currency": "AED",
     "symbol": "AED",
     "decimals": 2,
-    "status": "LIMITED",
-    "statusLabel": "0% PIT + GPSSA / Gratuity Scope",
+    "status": "VERIFIED",
+    "statusLabel": "2026 Verified (0% PIT · GPSSA · MOHRE)",
     "freshness": "CURRENT",
     "defaultTaxYear": "2026",
     "supportedTaxYears": [
-      "2026",
-      "2025"
+      "2026"
     ],
     "hasRegions": false,
     "rulesetId": "AE-MOHRE-2026.1",
-    "ruleVersion": "UAE Federal Decree-Law No. (33) of 2021 & GPSSA Law",
-    "lastVerifiedDate": "2026-10-10",
+    "ruleVersion": "Federal Decree-Law No. 33/2021 (MOHRE), Law No. 7/1999 & Decree-Law No. 57/2023 (GPSSA)",
+    "lastVerifiedDate": "2026-11-30",
     "sourceAuthority": "Ministry of Human Resources & Emiratisation (MOHRE) & GPSSA",
     "sources": [
       {
-        "authority": "Federal Tax Authority (FTA)",
-        "title": "UAE Federal Tax Legislation (0% PIT on Employment Income)",
-        "url": "https://tax.gov.ae/en/legislation.aspx",
+        "authority": "UAE Government Portal (u.ae) & Federal Tax Authority (FTA)",
+        "title": "UAE Federal Taxation — 0% Personal Income Tax on Employment Wages",
+        "url": "https://u.ae/en/information-and-services/finance-and-investment/taxation",
         "sourceType": "TAX_AUTHORITY",
         "publicationDate": "2022-12-09",
         "effectiveDate": "2023-01-01",
-        "lastVerifiedDate": "2026-10-10"
+        "lastVerifiedDate": "2026-11-30"
       },
       {
         "authority": "General Pension and Social Security Authority (GPSSA)",
-        "title": "Federal Law No. 7 of 1999 on Pension & Social Security (5% Employee / AED 50k Cap Baseline)",
-        "url": "https://www.gpssa.gov.ae",
+        "title": "Federal Law No. 7 of 1999 (Pre-31 Oct 2023) & Federal Decree-Law No. 57 of 2023 (Post-31 Oct 2023)",
+        "url": "https://uaelegislation.gov.ae/en/legislations/2254/download",
         "sourceType": "STATUTORY_INSTITUTION",
-        "publicationDate": "1999-01-01",
-        "effectiveDate": "1999-01-01",
-        "lastVerifiedDate": "2026-10-10"
+        "publicationDate": "2023-10-02",
+        "effectiveDate": "2023-10-31",
+        "lastVerifiedDate": "2026-11-30"
+      },
+      {
+        "authority": "Ministry of Human Resources & Emiratisation (MOHRE)",
+        "title": "Federal Decree-Law No. 33 of 2021 — Article 51 End-of-Service Gratuity (21/365 Basic Salary)",
+        "url": "https://mohre.gov.ae/assets/download/8cd7cf08/Federal%20Decree-Law%20No.%2033%20of%202021%20Regarding%20the%20Regulation%20of%20Employment%20Relationship%20and%20its%20amendments.pdf.aspx",
+        "sourceType": "STATUTORY_INSTITUTION",
+        "publicationDate": "2021-09-20",
+        "effectiveDate": "2022-02-02",
+        "lastVerifiedDate": "2026-11-30"
       }
     ],
-    "calculationScope": "0% personal income tax. GPSSA social security for UAE/GCC nationals (5% employee, 12.5% employer, capped at AED 50,000/mo under Federal Law No. 7 of 1999). Expatriate end-of-service gratuity provision (~5.75% of basic salary) modeled on employer side, never reducing employee net pay.",
+    "calculationScope": "0% personal income tax on employment income. Models Expatriate MOHRE Article 51 End-of-Service Gratuity accrual (21/365 of Basic Salary, default 60% of package, employer-funded) and UAE National federal GPSSA pension under both Pre-31 Oct 2023 Law No. 7/1999 (5% employee / 12.5% employer, AED 50,000/mo cap) and Post-31 Oct 2023 Decree-Law No. 57/2023 (11% employee / 15% employer with 2.5% government subsidy below AED 20,000/mo, AED 70,000/mo cap).",
     "knownExclusions": [
-      "Federal Decree-Law No. 57/2023 new entrant scheme for post-November 2023 joiners (11% employee contribution, AED 70,000/mo cap)",
-      "Voluntary savings schemes (DIFC Workplace Savings Scheme)",
-      "Corporate tax obligations for sole proprietorships > AED 375,000",
-      "Housing fee deductions for Dubai residents"
+      "ILOE mandatory unemployment insurance (AED 5/month for basic salary <= AED 16,000 or AED 10/month above AED 16,000, plus 5% VAT; AED 400 non-enrollment fine) — paid directly by employees.",
+      "Abu Dhabi Pension Fund (ADPF, AED 100,000/mo new-entrant cap) and Sharjah Social Security Fund (SSF), which operate separately from federal GPSSA.",
+      "Non-UAE GCC nationals working in the UAE, who contribute at home-country pension rates under the GCC Insurance Protection Extension Program.",
+      "Dubai 5% municipal housing fee (billed via DEWA utility statements, not payroll withholding), 5% VAT, and 9% Corporate Tax on business profits above AED 375,000.",
+      "Employer onboarding overheads (employment visa, Emirates ID, medical insurance, flights) and multi-year gratuity payout totalizers (years 6+ at 30 days/year)."
     ],
-    "disclaimerNote": "0% Personal Income Tax. Models GPSSA for UAE Nationals, and Employer End-of-Service gratuity provision for Expatriates.",
+    "disclaimerNote": "0% Personal Income Tax. Models Expat MOHRE Basic-Salary Gratuity accrual (employer side) and UAE National GPSSA pension (Law 7/1999 & Decree-Law 57/2023).",
     "popular": true
   },
   "SA": {
@@ -12070,8 +12114,8 @@ export default function SalaryCalculator() {
               <Link
                 href={`/finance/salary-calculator/${getCountrySlug(country)}`}
                 className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs ${isVerified
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'bg-blue-600 hover:bg-blue-700 text-white'
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-blue-600 hover:bg-blue-700 text-white'
                   }`}
               >
                 <span>Calculate {country.name} Salary</span>
@@ -12173,8 +12217,8 @@ export default function SalaryCalculator() {
                 aria-pressed={quickMode === 'gross-to-net'}
                 onClick={() => setQuickMode('gross-to-net')}
                 className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${quickMode === 'gross-to-net'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
               >
                 Gross &rarr; Net
@@ -12184,8 +12228,8 @@ export default function SalaryCalculator() {
                 aria-pressed={quickMode === 'net-to-gross'}
                 onClick={() => setQuickMode('net-to-gross')}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${quickMode === 'net-to-gross'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
               >
                 <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -12320,8 +12364,8 @@ export default function SalaryCalculator() {
                     }
                   }}
                   className={`py-3 px-3 rounded-xl text-xs font-bold capitalize border transition-all ${quickFreq === f
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                      : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                 >
                   {f}
@@ -12631,8 +12675,8 @@ export default function SalaryCalculator() {
               aria-pressed={statusFilter === 'ALL'}
               onClick={() => setStatusFilter('ALL')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${statusFilter === 'ALL'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
             >
               All Jurisdictions ({stats.total})
@@ -12642,8 +12686,8 @@ export default function SalaryCalculator() {
               aria-pressed={statusFilter === 'VERIFIED'}
               onClick={() => setStatusFilter('VERIFIED')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${statusFilter === 'VERIFIED'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800/60'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800/60'
                 }`}
             >
               <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
@@ -12654,8 +12698,8 @@ export default function SalaryCalculator() {
               aria-pressed={statusFilter === 'LIMITED'}
               onClick={() => setStatusFilter('LIMITED')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${statusFilter === 'LIMITED'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 border border-blue-200 dark:border-blue-800/60'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 border border-blue-200 dark:border-blue-800/60'
                 }`}
             >
               <Info className="w-3 h-3" aria-hidden="true" />
@@ -12666,8 +12710,8 @@ export default function SalaryCalculator() {
               aria-pressed={statusFilter === 'CUSTOM_ESTIMATE'}
               onClick={() => setStatusFilter('CUSTOM_ESTIMATE')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${statusFilter === 'CUSTOM_ESTIMATE'
-                  ? 'bg-slate-700 text-white shadow-sm'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                ? 'bg-slate-700 text-white shadow-sm'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
             >
               <Sliders className="w-3 h-3" aria-hidden="true" />

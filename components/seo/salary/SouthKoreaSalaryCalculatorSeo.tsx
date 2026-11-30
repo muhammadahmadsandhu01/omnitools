@@ -7,54 +7,59 @@ export interface FaqItem {
 
 export const SOUTH_KOREA_SALARY_FAQS: FaqItem[] = [
   {
-    question: 'What are the 4 Major Social Insurances (4대보험) deducted from Korean salaries?',
+    question: 'What are the 2026 South Korea 4 Major Insurances (4대보험) rates and National Pension cap?',
     answer:
-      'Every regular employee in South Korea contributes to four mandatory social insurances: (1) National Pension (국민연금): 4.5% employee / 4.5% employer, capped at a monthly income ceiling of ₩6,170,000 (max ₩277,650/mo); (2) National Health Insurance (건강보험): 3.545% each; (3) Long-Term Care Insurance (장기요양보험): 12.95% of the health insurance premium (~0.459% of salary); and (4) Employment Insurance (고용보험): 0.90% employee.',
+      'For the 2026 tax year (post-July 2026 ceiling), salaried employees contribute four mandatory social insurances totaling roughly 9.72% of taxable pay below the pension cap: (1) National Pension (국민연금): 4.75% employee / 4.75% employer (9.5% total), capped at a standard monthly income ceiling of ₩6,590,000 (₩79,080,000/yr; max ₩313,025/mo or ₩3,756,300/yr); (2) National Health Insurance (건강보험): 3.595% each; (3) Long-Term Care Insurance (장기요양보험): 13.14% of the NHI premium (~0.4724% each); and (4) Employment Insurance (고용보험): 0.90% employee and 1.15%–1.75% employer.',
   },
   {
-    question: 'What are the South Korean National Income Tax brackets for 2026?',
+    question: 'When does South Korea National Pension rise from 9.5% to 10.0%?',
     answer:
-      'After subtracting the Earned Income Deduction and personal exemptions, the 8 NTS brackets are: 6% up to ₩14M; 15% from ₩14M to ₩50M; 24% from ₩50M to ₩88M; 35% from ₩88M to ₩150M; 38% from ₩150M to ₩300M; 40% from ₩300M to ₩500M; 42% from ₩500M to ₩1B; and 45% above ₩1B.',
+      'Under South Korea’s phased National Pension reform, the combined contribution rate rose from 9.0% (2025) to 9.5% (4.75% each) on 1 January 2026, and is scheduled to increase by another 0.5 percentage points to 10.0% (5.00% employee / 5.00% employer) on 1 January 2027. The standard monthly income ceiling also resets annually every 1 July.',
   },
   {
-    question: 'How does Local Income Tax (지방소득세) work in South Korea?',
+    question: 'What are the 2026 South Korea NTS income tax brackets and Local Income Tax rate?',
     answer:
-      'Local Income Tax is a municipal surtax equal to exactly 10% of your final National Income Tax liability (after applying the Earned Income Tax Credit). For example, if your national income tax is ₩2,000,000, your local income tax is ₩200,000.',
+      'After deducting the Earned Income Deduction, ₩1,500,000 Basic Personal Deduction, and all four employee social insurances, South Korea’s 8 progressive National Tax Service (NTS) brackets are: 6% up to ₩14M; 15% from ₩14M to ₩50M; 24% from ₩50M to ₩88M; 35% from ₩88M to ₩150M; 38% from ₩150M to ₩300M; 40% from ₩300M to ₩500M; 42% from ₩500M to ₩1B; and 45% above ₩1B. A mandatory 10% Local Income Tax (지방소득세) surtax is added to net National Income Tax, bringing the top combined marginal rate to 49.5%.',
   },
   {
-    question: 'How do the Earned Income Deduction (근로소득공제) and Earned Income Tax Credit (근로소득세액공제) differ?',
+    question: 'How do the Earned Income Deduction (근로소득공제) and Article 59 Earned Income Tax Credit work?',
     answer:
-      'South Korea provides dual relief for wage earners: first, the Earned Income Deduction subtracts a large portion of gross salary (up to ₩20,000,000) before tax brackets apply; second, the Earned Income Tax Credit directly reduces the calculated tax bill by up to 55% on the first ₩1.3M of tax (subject to salary-tiered caps between ₩500k and ₩740k).',
+      'Salaried workers receive two layers of statutory relief. First, the 5-tier Earned Income Deduction (Art. 47) subtracts up to ₩20,000,000 from taxable gross salary before brackets apply. Second, the Earned Income Tax Credit (Art. 59) directly reduces calculated National Income Tax by 55% on the first ₩1,300,000 of tax plus 30% on the remainder, subject to salary-tiered caps ranging from ₩740,000 (≤₩33M gross) down to ₩660,000 (≤₩70M), ₩500,000 (≤₩120M), and ₩200,000 (above ₩120M).',
   },
   {
-    question: 'Are employer 4대보험 contributions deducted from my paycheck?',
+    question: 'How does the non-taxable meal allowance (비과세 식대) affect Korean take-home pay?',
     answer:
-      'No. Your employer matches your National Pension (4.5%), Health Insurance (3.545%), and Long-Term Care (0.459%), and pays Employment Insurance (~1.15%+) and Industrial Accident Insurance on top of your gross salary.',
+      'If your employer does not provide free meals, up to ₩200,000 per month (₩2,400,000 per year) of your contractual salary can be designated as non-taxable meal allowance. That portion is exempt from both NTS income tax and all 4 Major Insurances while staying in your take-home cash—on a ₩60,000,000 salary, claiming the full ₩2,400,000 allowance increases annual net pay by roughly ₩570,936.',
   },
   {
-    question: 'How does the South Korea calculator normalize Annual, Monthly, Biweekly, Weekly, Daily, and Hourly pay periods?',
+    question: 'How do I calculate reverse net-to-gross salary in South Korea?',
     answer:
-      'All statutory tax brackets and social security ceilings in South Korea are evaluated on an annualized basis and then normalized across 6 standard payroll frequencies: Annual (1 period), Monthly (12 periods), Biweekly (26 periods), Weekly (52 periods), Daily (260 working days), and Hourly (2,080 standard working hours).',
+      'Enter any starting salary above to open the Reverse Net-to-Gross Solver inside the insights panel, type your target monthly or annual take-home pay in KRW, and the solver runs a 60-iteration bisection search over the 2026 NTS and 4대보험 engine. For example, taking home ₩4,000,000/month (₩48,000,000/year) as a single resident requires an annual gross salary of ₩57,776,120 (₩4,814,677/month) with zero meal allowance.',
   },
   {
-    question: 'Does this South Korea salary calculator compute Total Employer Cost of Employment (CTC)?',
+    question: 'What is included in Total Employer Cost (CTC) in South Korea, and what is excluded?',
     answer:
-      'Yes. Alongside your employee net take-home pay, the Statutory Reconciliation Ledger calculates mandatory employer-side social insurance and payroll contributions on top of contractual gross pay so HR teams and founders can budget true Total Cost of Employment.',
+      'Our base Employer Cost (CTC) adds mandatory employer-side 4 Major Insurances on top of contractual gross pay: 4.75% National Pension (capped at ₩6,590,000/mo), 3.595% Health Insurance, 0.4724% Long-Term Care, and 1.15% baseline Employment Insurance (~9.97% below the NPS cap). Employers must budget separately for industry-specific Industrial Accident Compensation Insurance (산재보험 / IACI, 0.6%–18.6%), higher EI tiers for companies with 150+ employees (1.35%–1.75%), and statutory Severance Pay accrual (퇴직금, ~8.33% or one month per year after 1 year of service).',
   },
   {
-    question: 'What is the difference between my marginal tax rate and effective tax rate in South Korea?',
+    question: 'Should foreign workers in South Korea choose progressive tax or the 19% flat tax?',
     answer:
-      'Your marginal tax rate is the statutory percentage applied only to the next unit of income earned in your highest active tax bracket. Your effective tax rate is your total annual income tax divided by your total annual gross salary, which is always lower than your top marginal slab due to tax-free allowances and lower progressive bands.',
+      'Eligible foreign employees starting work in Korea by 31 December 2026 can elect a 19% flat income tax rate (20.9% including 10% local income tax) for up to 20 years, but electing it forfeits all income deductions, non-taxable meal allowances, and tax credits. Because progressive deductions are generous at lower and mid incomes, the 19% flat tax generally only beats progressive brackets above roughly ₩130M–₩150M/year. This calculator models the standard progressive regime only.',
   },
   {
-    question: 'Can I export a complete South Korea payslip breakdown and slab audit to CSV or Excel?',
+    question: 'How does this Korea salary calculator handle 6 pay frequencies?',
     answer:
-      'Yes. Click the Export CSV Payslip button inside the Statutory Reconciliation Ledger to download an RFC-4180 compliant, formula-safe CSV file containing Per-Period and Annualized Gross Pay, Income Tax, Social Security, Net Take-Home Pay, Employer Cost, and the official Ruleset ID.',
+      'All 2026 NTS brackets, Earned Income Deductions, and the ₩79,080,000 annual NPS ceiling are evaluated on an annualized basis and converted across 6 standard pay periods: Annual (1), Monthly (12), Biweekly (26), Weekly (52), Daily (260 working days), and Hourly (2,080 working hours).',
   },
   {
-    question: 'Are my South Korea salary figures or tax inputs stored or uploaded to any server?',
+    question: 'Why use KivaroTools as a Saramin salary calculator English alternative?',
     answer:
-      'Never. 100% of gross-to-net calculations, progressive bracket audits, and CSV payslip exports execute locally in your browser memory (RAM) with zero server uploads, zero cookies, and zero telemetry logging.',
+      'Korean portals such as Saramin (사람인) and JobKorea (잡코리아) are built strictly in Korean, show only employee-side estimates, and omit reverse net-to-gross solving and employer CTC. KivaroTools gives English-speaking expats, international hires, and HR teams a complete 2026 KRW breakdown—itemized 4대보험, split National and Local tax, reverse net-to-gross, employer cost, and CSV payslip export—with no login or email gate.',
+  },
+  {
+    question: 'Can I export my South Korea payslip to CSV, and is my salary data kept private?',
+    answer:
+      'Yes. Click Export CSV Payslip in the Annual Payroll Waterfall Ledger to download an RFC-4180 formula-safe CSV file containing itemized per-period and annualized National Tax, Local Tax, all 4 Major Insurances, Net Take-Home Pay, Employer Cost, and the KR-NTS-2026.2 Ruleset ID. All calculations execute locally in your browser without sending your salary figures to a server.',
   },
 ];
 
@@ -74,239 +79,252 @@ export default function SouthKoreaSalaryCalculatorSeo() {
 
   return (
     <article className="prose prose-slate dark:prose-invert max-w-4xl mx-auto bg-white dark:bg-[#111827] p-5 sm:p-8 rounded-2xl sm:rounded-3xl border border-gray-200 dark:border-slate-800 transition-colors mt-8 shadow-xs">
-      {/* FAQ Schema */}
+      {/* FAQPage Structured Data (matches visible FAQs 1:1) */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            '@context': 'https://schema.org',
-            '@type': 'HowTo',
-            name: 'How to Calculate South Korea Net Take-Home Pay, Income Tax & Employer Cost',
-            description: 'Step-by-step statutory guide to calculating gross-to-net salary, progressive income tax slabs, employee social security, and employer payroll cost in South Korea.',
-            step: [
-              {
-                '@type': 'HowToStep',
-                position: 1,
-                name: 'Enter Contractual Gross Salary & Pay Frequency',
-                text: 'Input your gross compensation and select Annual, Monthly, Biweekly, Weekly, Daily, or Hourly pay frequency.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 2,
-                name: 'Select Tax Year & Regional / Filing Parameters',
-                text: 'Choose the applicable statutory tax year and any regional, filing status, or residency options for South Korea.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 3,
-                name: 'Review Statutory Reconciliation Ledger & Progressive Slabs',
-                text: 'Inspect your net take-home pay, effective vs. marginal tax rate, bracket-by-bracket slab audit table, and total employer cost.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 4,
-                name: 'Export RFC-4180 CSV Payslip Breakdown',
-                text: 'Click Export CSV Payslip to download a complete per-period and annualized payroll schedule locally.',
-              },
-            ],
-          }),
-        }}
-      />
 
+      {/* Section 1: Overview & 2026 Statutory Breakdown */}
       <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight mb-4 text-slate-900 dark:text-white">
-        South Korea Salary Calculator 2026: 연봉 실수령액, NTS Income Tax & 4 Major Insurances (4대보험)
+        South Korea Salary Calculator (2026): KRW Take-Home Pay, NTS Tax &amp; 4 Major Insurances
       </h2>
+      <p className="mb-4 leading-relaxed text-slate-600 dark:text-slate-400">
+        Whether you are negotiating a Seoul tech offer, relocating as an expat, or budgeting local headcount, this <strong>South Korea salary calculator English 2026</strong> edition converts any annual or monthly KRW package into exact net take-home pay (<em>실수령액</em>). Built as a transparent, English-first <strong>Korea salary calculator</strong>, <strong>Korea 4 major insurances calculator English</strong> guide, and <strong>Saramin salary calculator English alternative</strong>, it models the active <strong>2026</strong> National Tax Service (NTS) progressive brackets, the mandatory 10% Local Income Tax (<em>지방소득세</em>), and all four 2026 statutory social insurances (<em>4대보험</em>).
+      </p>
       <p className="mb-6 leading-relaxed text-slate-600 dark:text-slate-400">
-        Calculate your net take-home pay in South Korean Won (KRW / ₩) using National Tax Service (NTS / 국세청) progressive income tax brackets (6% to 45%), Earned Income Deduction (근로소득공제), Local Income Tax (10%), and the 4 Major Social Insurances (4대보험).
+        Unlike outdated calculators still running 2025 withholding rates, our <strong>South Korea national pension 9.5% calculator 2026</strong> reflects the 1 January 2026 pension reform (<strong>4.75% employee / 4.75% employer</strong>) and the 1 July 2026 standard monthly income ceiling of <strong>₩6,590,000/month</strong> (₩79,080,000/year), alongside updated 2026 National Health Insurance (<strong>3.595%</strong>), Long-Term Care Insurance (<strong>13.14% of NHI ≈ 0.4724%</strong>), and Employment Insurance (<strong>0.90% employee / 1.15% baseline employer</strong>). Together, our <strong>Korea 4 major insurances calculator 2026</strong> captures roughly <strong>9.72%</strong> in employee social deductions below the pension cap before progressive income tax applies.
       </p>
 
-      {/* How It Works */}
+      {/* Section 2: How Gross-to-Net, Reverse Net-to-Gross & Employer Cost Work */}
       <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        How South Korea Gross-to-Net Payroll &amp; Tax Withholding Is Calculated
+        How Gross-to-Net, Reverse Net-to-Gross &amp; Employer Cost Are Calculated in Korea
       </h2>
-      <ol className="list-decimal pl-6 space-y-2 text-sm text-slate-600 dark:text-slate-400 mb-6">
+      <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
+        Every calculation in this <strong>gross to net salary calculator South Korea</strong> follows four statutory steps under the Korean Income Tax Act (<em>소득세법</em>), and also powers our built-in <strong>net to gross salary calculator South Korea</strong> solver and <strong>employer cost calculator South Korea</strong> ledger:
+      </p>
+      <ol className="list-decimal pl-6 space-y-2.5 text-sm text-slate-600 dark:text-slate-400 mb-6">
         <li>
-          <strong>4 Major Social Insurances (4대보험):</strong> National Pension (국민연금 4.5% capped at ₩6,170,000/mo), National Health Insurance (건강보험 3.545%), Long-Term Care Insurance (장기요양보험 12.95% of NHI = 0.459%), and Employment Insurance (고용보험 0.90%).
+          <strong>Exclude Non-Taxable Meal Allowance (비과세 식대):</strong> Up to ₩200,000/month (₩2,400,000/year) is subtracted from taxable pay if your employer does not provide free meals. That allowance avoids both NTS tax and 4 Major Insurances while remaining in your take-home cash.
         </li>
         <li>
-          <strong>Earned Income & Basic Deductions:</strong> Statutory sliding-scale Earned Income Deduction (근로소득공제, up to ₩20M) plus the ₩1,500,000 Basic Personal Deduction (기본공제) and social insurance deductions reduce gross pay to tax base.
+          <strong>Deduct 2026 4 Major Insurances (4대보험):</strong> Employee contributions for National Pension (4.75%, capped at ₩6,590,000/mo), National Health Insurance (3.595%), Long-Term Care (13.14% of NHI), and Employment Insurance (0.90%) are calculated—and under Articles 51-3 and 52 of the Income Tax Act, all four employee insurance premiums are 100% deductible when computing taxable income.
         </li>
         <li>
-          <strong>8-Bracket NTS Income Tax + Tax Credit:</strong> Evaluated across 8 progressive tiers (6%, 15%, 24%, 35%, 38%, 40%, 42%, 45%) minus the statutory Earned Income Tax Credit (근로소득세액공제).
+          <strong>Apply Earned Income Deduction &amp; 8 NTS Brackets:</strong> Your taxable base equals Taxable Gross minus the 5-tier Earned Income Deduction (<em>근로소득공제</em>, up to ₩20,000,000), the ₩1,500,000 Basic Personal Deduction (<em>기본공제</em>), and employee 4대보험. NTS progressive brackets (6% to 45%) apply to that base, minus the Article 59 Earned Income Tax Credit (caps from ₩740,000 down to ₩200,000 above ₩120M).
         </li>
         <li>
-          <strong>Local Income Tax (지방소득세):</strong> A mandatory 10% municipal surtax added on top of net National Income Tax.
+          <strong>Add 10% Local Income Tax &amp; Compute Employer Cost (CTC):</strong> A mandatory 10% municipal surtax (<em>지방소득세</em>) is added to net National Income Tax. On the employer side, our <strong>South Korea employer cost calculator</strong> adds matched NPS (4.75%), NHI (3.595%), LTCI (0.4724%), and baseline EI (1.15%) to gross pay, while disclosing separate employer obligations for Industrial Accident Insurance (<em>산재보험</em>, 0.6%–18.6%) and statutory Severance Pay (<em>퇴직금</em>, ~8.33% after 1 year).
         </li>
       </ol>
 
-      {/* Worked Examples */}
+      {/* Section 3: Worked 2026 Examples (Synced 1:1 to Patched Engine) */}
       <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Representative South Korea Salary &amp; Net Take-Home Pay Examples (2026)
+        2026 South Korea Monthly Net Salary &amp; Take-Home Pay Examples (KRW)
       </h2>
+      <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
+        The table below shows verified 2026 outputs from our <strong>South Korea take home pay calculator KRW</strong> engine for a single resident employee with ₩0 non-taxable meal allowance across four benchmark Korean salaries, including <strong>Korea monthly net salary calculator KRW</strong> figures and base employer cost:
+      </p>
       <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
-        <table className="w-full min-w-[680px] text-left text-sm border-collapse">
+        <table className="w-full min-w-[720px] text-left text-sm border-collapse">
           <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
             <tr>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Annual Gross (KRW)</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">4 Major Insurances</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">National + Local Tax</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Annual Net Pay (실수령액)</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Monthly Net Take-Home</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Annual Gross (KRW)</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">2026 4대보험 (Emp)</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">NTS + 10% Local Tax</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Annual Net (실수령액)</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Monthly Net Pay</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Base Employer CTC</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400">
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400 tabular-nums">
             <tr>
               <td className="p-3 font-medium text-slate-900 dark:text-slate-100">₩40,000,000</td>
-              <td className="p-3">₩3,761,600</td>
-              <td className="p-3">₩1,125,000</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">₩35,113,400</td>
-              <td className="p-3">₩2,926,117 / mo</td>
+              <td className="p-3">₩3,886,953</td>
+              <td className="p-3">₩1,716,503</td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">₩34,396,544</td>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">₩2,866,379 / mo</td>
+              <td className="p-3">₩43,986,953</td>
             </tr>
             <tr>
               <td className="p-3 font-medium text-slate-900 dark:text-slate-100">₩60,000,000</td>
-              <td className="p-3">₩5,642,400</td>
-              <td className="p-3">₩3,780,000</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">₩50,577,600</td>
-              <td className="p-3">₩4,214,800 / mo</td>
+              <td className="p-3">₩5,830,430</td>
+              <td className="p-3">₩4,474,729</td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">₩49,694,841</td>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">₩4,141,237 / mo</td>
+              <td className="p-3">₩65,980,430</td>
             </tr>
             <tr>
               <td className="p-3 font-medium text-slate-900 dark:text-slate-100">₩80,000,000</td>
-              <td className="p-3">₩6,945,000 (Pension capped)</td>
-              <td className="p-3">₩7,490,000</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">₩65,565,000</td>
-              <td className="p-3">₩5,463,750 / mo</td>
+              <td className="p-3">₩7,730,206 <span className="text-[11px] text-slate-400">(NPS capped)</span></td>
+              <td className="p-3">₩8,167,226</td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">₩64,102,568</td>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">₩5,341,881 / mo</td>
+              <td className="p-3">₩87,930,206</td>
             </tr>
             <tr>
               <td className="p-3 font-medium text-slate-900 dark:text-slate-100">₩120,000,000</td>
-              <td className="p-3">₩8,906,600 (Pension capped)</td>
-              <td className="p-3">₩18,420,000</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">₩92,673,400</td>
-              <td className="p-3">₩7,722,783 / mo</td>
+              <td className="p-3">₩9,717,160 <span className="text-[11px] text-slate-400">(NPS capped)</span></td>
+              <td className="p-3">₩18,514,644</td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">₩91,768,197</td>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">₩7,647,350 / mo</td>
+              <td className="p-3">₩130,017,160</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      {/* Statutory Provenance */}
-      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Statutory Provenance &amp; Ruleset Details
-      </h2>
-      <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400 mb-6 space-y-2">
-        <div><strong>Ruleset Identifier:</strong> KR-NTS-2026.1</div>
-        <div><strong>Source Authority:</strong> National Tax Service (NTS / 국세청) & NHIS</div>
-        <div><strong>Tax Year / Fiscal Basis:</strong> 2026</div>
-        <div><strong>Status:</strong> Verified Statutory Model</div>
-        <div><strong>Last Verified:</strong> 2026-10-10</div>
-        <div>
-          <strong>Documented Statutory Limitations &amp; Exclusions:</strong>
-          <ul className="list-disc pl-5 mt-1 space-y-1 text-xs">
-            <li>Non-taxable meal allowance exemption (비과세 식대 up to ₩200,000/month)</li>
-            <li>19% Foreign Engineer/Expat Flat Tax Regime option (외국인근로자 단일세율)</li>
-            <li>Year-end tax settlement (연말정산) credit card, medical, and housing deductions</li>
-          </ul>
+      {/* Reverse Net-to-Gross & Meal Allowance Worked Callouts */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-6 not-prose">
+        <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/50 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 m-0">
+            Reverse Net-to-Gross Example (₩4,000,000/mo Net)
+          </h3>
+          <p className="leading-relaxed m-0">
+            Using our <strong>South Korea net to gross salary calculator</strong>, targeting <strong>₩4,000,000/month</strong> (₩48,000,000/year) in net take-home pay requires a 2026 contractual gross salary of <strong>₩57,776,120/year</strong> (<strong>₩4,814,677/month</strong>) for a single filer with no meal allowance.
+          </p>
+        </div>
+        <div className="p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/50 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 m-0">
+            Non-Taxable Meal Allowance Impact (₩60M Salary)
+          </h3>
+          <p className="leading-relaxed m-0">
+            Adding the statutory <strong>₩2,400,000/year</strong> (₩200,000/mo) <em>비과세 식대</em> exemption on a ₩60,000,000 salary lowers 4대보험 to ₩5,597,213 and income tax to ₩4,137,010, raising annual net pay from ₩49,694,841 to <strong>₩50,265,777</strong> (<strong>+₩570,936/year</strong> saved).
+          </p>
         </div>
       </div>
 
-            {/* 5-Column Country-Specific Competitor Comparison Matrix */}
+      {/* Section 4: Competitor Comparison Matrix */}
       <h2 id="competitor-comparison" className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        South Korea Salary Calculator Comparison: KivaroTools vs. Saramin (사람인 연봉계산기) &amp; JobKorea (잡코리아)
+        South Korea Salary Calculator Comparison: KivaroTools vs. Leading Korean Payroll Tools
       </h2>
       <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
-        See how KivaroTools compares against leading South Korea payroll and tax calculators across statutory accuracy (NTS & NHIS), pre-tax relief modeling, reverse net-to-gross solving, and client-side privacy:
+        Here is how KivaroTools compares against the top English and Korean payroll calculators as a <strong>Korean salary after tax calculator</strong>, <strong>Korea 4 major insurance calculator</strong>, and <strong>Korea tax calculator 2026</strong>:
       </p>
       <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
-        <table className="w-full min-w-[680px] text-left text-sm border-collapse">
+        <table className="w-full min-w-[780px] text-left text-xs sm:text-sm border-collapse">
           <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
             <tr>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">Capability / Statutory Feature</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 text-blue-600 dark:text-blue-400 font-bold whitespace-nowrap">KivaroTools (100% Free)</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">Saramin (사람인 연봉계산기)</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">JobKorea (잡코리아)</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">Talent.com KR</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Capability / 2026 Feature</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 text-blue-600 dark:text-blue-400 font-bold">KivaroTools (Free)</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Dev-Korea</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">KOISRA UP</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Seoulstart</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Dalbit Korea</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">NTS English</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400">
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">5-Tier Earned Income Deduction (근로소득공제 up to ₩20M)</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Exact statutory 5-tier deduction + ₩1.5M Basic Personal Deduction</td>
-              <td className="p-3">Yes (Korean only)</td>
-              <td className="p-3">Yes (Korean only)</td>
-              <td className="p-3">Simplified flat deduction</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">2026 4대보험 (9.5% NPS &amp; ₩6.59M Cap)</th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (All 4 itemized)</td>
+              <td className="p-3">Stale 2025 rates</td>
+              <td className="p-3">Yes (2026)</td>
+              <td className="p-3">Pre-Jul ₩6.37M cap</td>
+              <td className="p-3">4대보험 only</td>
+              <td className="p-3">No (Tax only)</td>
             </tr>
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">8-Bracket NTS Income Tax (6%–45%) + Art. 59 Credit + 10% Local</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Full 8-tier NTS slab audit + Art. 59 Tax Credit + 10% 지방소득세</td>
-              <td className="p-3">Summary total only</td>
-              <td className="p-3">Summary total only</td>
-              <td className="p-3">Summary total only</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">8 NTS Brackets + 10% Local Tax</th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (Split + Slab Audit)</td>
+              <td className="p-3">Summary total</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">Yes (+ 19% flat)</td>
+              <td className="p-3">No</td>
+              <td className="p-3">Yes</td>
             </tr>
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">All 4 Major Insurances (4대보험: NP, NHIS, LTC, EI)</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">National Pension (4.5% cap), Health (3.545%), LTC (12.95%), EI (0.9%) + Employer CTC</td>
-              <td className="p-3">Employee view only</td>
-              <td className="p-3">Employee view only</td>
-              <td className="p-3">Approximate %</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">Reverse Net-to-Gross Solver</th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (60-iter solver)</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
             </tr>
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">Reverse Net-to-Gross (실수령액→연봉) Solver & CSV</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">60-Iteration Reverse Net Solver + 9 Pay Periods + CSV Payslip</td>
-              <td className="p-3">Static lookup table</td>
-              <td className="p-3">Static lookup table</td>
-              <td className="p-3">None</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">Employer Cost (CTC) Breakdown</th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (All 4 itemized)</td>
+              <td className="p-3">No</td>
+              <td className="p-3">Partial</td>
+              <td className="p-3">No</td>
+              <td className="p-3">Yes (4대보험)</td>
+              <td className="p-3">No</td>
             </tr>
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">Bilingual Clarity & 100% Local Privacy</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">100% Client-Side RAM (Zero Login or Job-Board Tracking)</td>
-              <td className="p-3">Job portal login prompt</td>
-              <td className="p-3">Ad banners & popups</td>
-              <td className="p-3">Server logging</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">Non-Taxable Meal Allowance (₩200k/mo)</th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (Capped ₩2.4M/yr)</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
+            </tr>
+            <tr>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">6 Pay Periods, CSV Export &amp; Access</th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">6 Periods · CSV · No Gate</td>
+              <td className="p-3">Monthly/Annual · No CSV</td>
+              <td className="p-3">Email-gated · No CSV</td>
+              <td className="p-3">Annual · No CSV</td>
+              <td className="p-3">Monthly · No CSV</td>
+              <td className="p-3">Annual · No CSV</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      {/* Programmatic Long-Tail Search Intent & Statutory Coverage (26+ Queries) */}
-      <div className="my-8 p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 not-prose">
-        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3">
-          South Korea Statutory Tax &amp; Payroll Search Coverage (26 Verified Long-Tail Intents)
-        </h3>
-        <div className="flex flex-wrap gap-1.5">
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea salary calculator 2026</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea take home pay calculator krw</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea gross to net salary after tax</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea income tax brackets and slabs (NTS & NHIS)</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea monthly biweekly weekly daily hourly paycheck</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea reverse net to gross target salary solver</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea total employer cost of employment ctc</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea employee social security contribution cap</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea effective tax rate vs marginal tax bracket</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea pre tax pension retirement deduction calculator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">how much tax do i pay on my salary in south korea</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea annual to monthly and hourly net wage converter</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea expatriate and resident payroll tax comparison</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea job offer gross to net paycheck estimator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea biweekly 26 pay periods vs semi monthly 24 periods</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea daily rate 260 days and hourly rate 2080 hours</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea statutory payroll waterfall ledger csv export</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">free client side south korea tax calculator zero data logging</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea software engineer and remote worker net pay</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea bonus overtime and gross compensation tax audit</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea salary calculator 실수령액 계산기 2026 krw after tax</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">earned income deduction 근로소득공제 and 8 nts income tax brackets korea</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">4 major insurances 4대보험 국민연금 건강보험 장기요양 고용보험 calculator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">local income tax 지방소득세 10 percent and article 59 tax credit korea</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saramin 사람인 and jobkorea 잡코리아 연봉계산기 english alternative</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">south korea employer 4 major insurance contribution total cost ctc</span>
+      {/* Section 5: Statutory Provenance & Ruleset Details */}
+      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
+        Statutory Provenance &amp; 2026 Ruleset Details
+      </h2>
+      <div className="p-4 sm:p-5 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400 mb-6 space-y-2.5 not-prose">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <div><strong className="text-slate-800 dark:text-slate-200">Ruleset Identifier:</strong> KR-NTS-2026.2</div>
+          <div><strong className="text-slate-800 dark:text-slate-200">Active Tax Year:</strong> 2026 (1 January – 31 December 2026)</div>
+          <div><strong className="text-slate-800 dark:text-slate-200">Primary Authorities:</strong> National Tax Service (NTS / 국세청), NPS &amp; NHIS</div>
+          <div><strong className="text-slate-800 dark:text-slate-200">Last Verified:</strong> 2026-11-30</div>
+        </div>
+        <div className="text-xs pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1">
+          <strong className="text-slate-800 dark:text-slate-200 block">Primary Statutory Sources:</strong>
+          <ul className="list-disc pl-5 space-y-0.5">
+            <li>
+              <a href="https://www.nts.go.kr/english/cm/cntnts/cntntsView.do?mi=10793&cntntsId=8644" target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
+                National Tax Service (NTS) — Individual Income Tax Rates &amp; Calculation
+              </a>
+            </li>
+            <li>
+              <a href="https://www.nps.or.kr/eng/ntnlpnsplan/cntb/getOHAI0013M0.do" target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
+                National Pension Service (NPS) — 2026 9.5% Contribution Rate &amp; Monthly Ceiling
+              </a>
+            </li>
+            <li>
+              <a href="https://www.nhis.or.kr/english/index.do" target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
+                National Health Insurance Service (NHIS) — 2026 Health &amp; Long-Term Care Rates
+              </a>
+            </li>
+          </ul>
+        </div>
+        <div className="text-xs pt-2 border-t border-slate-200/70 dark:border-slate-800">
+          <strong className="text-slate-800 dark:text-slate-200 block mb-1">Documented Statutory Exclusions (Not Modeled in Current Engine):</strong>
+          <ul className="list-disc pl-5 space-y-0.5">
+            <li>19% Foreign Worker Flat Tax election (<em>외국인 단일세율</em>, 20.9% incl. local tax)</li>
+            <li>Spouse &amp; dependent family deductions (<em>부양가족공제</em>) beyond single resident filer</li>
+            <li>Year-end settlement (<em>연말정산</em>) credits: IRP/pension savings (12%–15% up to ₩9M), credit card, medical, education, and housing credits</li>
+            <li>Employer-only Industrial Accident Insurance (<em>산재보험</em>, 0.6%–18.6%) and statutory Severance Pay accrual (<em>퇴직금</em>, ~8.33%)</li>
+          </ul>
+        </div>
+        <div className="text-xs pt-2 border-t border-slate-200/70 dark:border-slate-800">
+          Notice a tax-year rollover or mid-year NPS ceiling change before we update?{' '}
+          <Link href="/contact" className="font-semibold text-blue-600 dark:text-blue-400 underline">
+            Report a statutory update via our Contact page
+          </Link>
+          .
         </div>
       </div>
 
-      {/* Frequently Asked Questions */}
+      {/* Section 6: Frequently Asked Questions */}
       <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Frequently Asked Questions (South Korea Income Tax &amp; Payroll)
+        Frequently Asked Questions: South Korea Tax, 4대보험 &amp; Take-Home Pay
       </h2>
       <div className="space-y-3 mb-6 not-prose">
         {SOUTH_KOREA_SALARY_FAQS.map((faq, index) => (
@@ -318,7 +336,7 @@ export default function SouthKoreaSalaryCalculatorSeo() {
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
                 {faq.question}
               </h3>
-              <span className="text-slate-400 group-open:rotate-180 transition-transform">&#9662;</span>
+              <span className="text-slate-400 group-open:rotate-180 transition-transform shrink-0">&#9662;</span>
             </summary>
             <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400 m-0">
               {faq.answer}
@@ -328,54 +346,77 @@ export default function SouthKoreaSalaryCalculatorSeo() {
       </div>
 
       {/* Related Calculators & Internal Links */}
-      <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800">
-        <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-3">
-          Complementary Financial Planning Tools
-        </h4>
+      <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800 not-prose">
+        <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-3">
+          Compare Other Country Salary &amp; Financial Calculators
+        </h3>
         <div className="flex flex-wrap gap-2 text-xs">
           <Link
             href="/finance/salary-calculator"
-            className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900 hover:underline"
+            className="px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900 hover:underline font-medium"
           >
             22-Country Salary Hub
           </Link>
           <Link
-            href="/finance/mortgage-calculator"
-            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
-          >
-            Mortgage Payment Calculator
-          </Link>
-          <Link
-            href="/finance/compound-interest"
-            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
-          >
-            Compound Interest &amp; Retirement
-          </Link>
-          <Link
             href="/finance/salary-calculator/japan"
-            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
           >
             Japan Salary Calculator (NTA)
           </Link>
           <Link
             href="/finance/salary-calculator/singapore"
-            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
           >
             Singapore Salary Calculator (IRAS)
           </Link>
           <Link
             href="/finance/salary-calculator/united-states"
-            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
           >
             US Salary Calculator (IRS)
+          </Link>
+          <Link
+            href="/finance/salary-calculator/new-zealand"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            New Zealand Salary Calculator (IRD)
+          </Link>
+          <Link
+            href="/finance/salary-calculator/united-kingdom"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            UK Salary Calculator (HMRC)
+          </Link>
+          <Link
+            href="/finance/salary-calculator/germany"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            Germany Salary Calculator (BMF)
+          </Link>
+          <Link
+            href="/finance/salary-calculator/switzerland"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            Switzerland Salary Calculator
+          </Link>
+          <Link
+            href="/finance/mortgage-calculator"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            Mortgage Payment Calculator
+          </Link>
+          <Link
+            href="/finance/compound-interest"
+            className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            Compound Interest &amp; Retirement
           </Link>
         </div>
       </div>
 
-      <div className="mt-6 p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl text-xs text-amber-800 dark:text-amber-300">
-        <strong>Disclaimer:</strong> This calculation is for individual financial planning and gross-to-net estimation.
-        Actual payroll withholding may vary based on localized municipal levies, specific tax codes, benefits in kind,
-        and personal filing circumstances. It does not constitute formal legal, accounting, or tax advice.
+      {/* Legal / Financial Planning Disclaimer */}
+      <div className="mt-6 p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl text-xs text-amber-800 dark:text-amber-300 not-prose leading-relaxed">
+        <strong>Disclaimer:</strong> This South Korea take-home pay calculator is provided for personal financial planning and gross-to-net estimation. Monthly payroll withholding uses the NTS Simplified Withholding Tax Table (<em>근로소득 간이세액표</em>) and reconciles during annual year-end settlement (<em>연말정산</em>). Consult a licensed Korean tax accountant (<em>세무사</em>) for formal tax filings or expat flat-tax elections.
       </div>
     </article>
   );
