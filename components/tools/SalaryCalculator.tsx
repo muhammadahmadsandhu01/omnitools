@@ -212,7 +212,7 @@ export interface StatutorySource {
   authority: string;
   title: string;
   url: string;
-  sourceType: 'GOVERNMENT' | 'REGULATOR' | 'TAX_AUTHORITY' | 'LEGISLATION' | 'STATUTORY_INSTITUTION';
+  sourceType: 'GOVERNMENT' | 'REGULATOR' | 'TAX_AUTHORITY' | 'LEGISLATION' | 'STATUTORY_INSTITUTION' | 'SECONDARY_VERIFIER';
   publicationDate: string;
   effectiveDate: string;
   lastVerifiedDate: string;
@@ -867,47 +867,56 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
     "currency": "SGD",
     "symbol": "$",
     "decimals": 2,
-    "status": "LIMITED",
-    "statusLabel": "Statutory IRAS + CPF (Age <= 55)",
+    "status": "VERIFIED",
+    "statusLabel": "2026 Verified (IRAS + S$8,000 CPF)",
     "freshness": "CURRENT",
-    "defaultTaxYear": "YA 2026",
+    "defaultTaxYear": "2026",
     "supportedTaxYears": [
-      "YA 2026",
-      "YA 2025"
+      "2026"
     ],
     "hasRegions": false,
-    "rulesetId": "SG-IRAS-2026.1",
-    "ruleVersion": "IRAS Resident Tax Rates & CPF Board Phased OW Ceilings (Budget 2023)",
-    "lastVerifiedDate": "2026-10-10",
+    "rulesetId": "SG-IRAS-2026.2",
+    "ruleVersion": "IRAS Progressive Resident Rates (0%–24%) & CPF Board 2026 S$8,000/mo OW Ceiling",
+    "lastVerifiedDate": "2026-12-01",
     "sourceAuthority": "Inland Revenue Authority of Singapore (IRAS) & CPF Board",
     "sources": [
       {
         "authority": "Inland Revenue Authority of Singapore (IRAS)",
-        "title": "Individual Income Tax Rates for Resident Individuals",
+        "title": "Individual Income Tax Rates for Resident & Non-Resident Individuals",
         "url": "https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-residency-and-tax-rates/individual-income-tax-rates",
         "sourceType": "TAX_AUTHORITY",
-        "publicationDate": "2024-12-01",
-        "effectiveDate": "2025-01-01",
-        "lastVerifiedDate": "2026-10-10"
+        "publicationDate": "2026-04-27",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
       },
       {
         "authority": "Central Provident Fund (CPF) Board",
-        "title": "Statutory CPF Contribution Rates & OW Monthly Ceiling",
-        "url": "https://www.cpf.gov.sg/employer/employer-obligations/how-much-cpf-contributions-to-pay",
+        "title": "CPF Ordinary Wage (OW) Ceiling & 2026 Contribution Rates",
+        "url": "https://www.cpf.gov.sg/service/article/what-is-the-ordinary-wage-ow-ceiling",
         "sourceType": "STATUTORY_INSTITUTION",
-        "publicationDate": "2024-12-01",
-        "effectiveDate": "2025-01-01",
-        "lastVerifiedDate": "2026-10-10"
+        "publicationDate": "2026-08-15",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
+      },
+      {
+        "authority": "Inland Revenue Authority of Singapore (IRAS)",
+        "title": "Personal Income Tax Reliefs, CPF Relief, Earned Income Relief & SRS",
+        "url": "https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-reliefs-rebates-and-deductions/tax-reliefs",
+        "sourceType": "TAX_AUTHORITY",
+        "publicationDate": "2026-08-14",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
       }
     ],
-    "calculationScope": "Statutory IRAS progressive resident tax (2% to 24%) and CPF contribution rates for Citizens/PRs (20% employee, 17% employer, 0% for foreigners). CPF Ordinary Wage (OW) monthly ceiling follows the Budget 2023 phased schedule: S$8,000/mo (S$96,000/yr) for payroll calendar 2026 and S$7,400/mo (S$88,800/yr) for calendar 2025.",
+    "calculationScope": "2026 Singapore payroll (1 Jan – 31 Dec 2026): IRAS progressive resident tax (0%–24%) for Citizens, PRs (Year 3+), and full-year Employment Pass holders (≥183 days); mandatory CPF at 20% employee / 17% employer up to the S$8,000/month (S$96,000/year) Ordinary Wage ceiling for age ≤55; mandatory Employee CPF Relief and S$1,000 Earned Income Relief (subject to the S$80,000 IRAS overall personal relief cap).",
     "knownExclusions": [
-      "Graduated reduced CPF contribution rates for 1st and 2nd year Permanent Residents",
-      "Graduated reduced CPF contribution rates for employees aged above 55",
-      "Voluntary CPF cash top-up tax relief",
-      "Supplementary Retirement Scheme (SRS) tax deductions"
+      "Graduated reduced CPF contribution rates for 1st-year and 2nd-year Singapore Permanent Residents (SPR)",
+      "Age-stepped CPF contribution rates for employees aged above 55 (55–60, 60–65, 65–70, 70+ — next scheduled update 1 Jan 2027)",
+      "Bonus / 13th-month AWS Additional Wage (AW) CPF ceiling formula (S$102,000 minus Ordinary Wages subject to CPF)",
+      "Employer Skills Development Levy (SDL, 0.25%, S$2–S$11.25/mo) and Foreign Worker Levy (FWL)",
+      "Family-specific personal reliefs (NSman, Qualifying Child, Working Mother Child Relief, Parent, or Spouse reliefs)"
     ],
-    "disclaimerNote": "IRAS resident rates (0% to 24%) and standard statutory CPF (20% employee, 17% employer). Ordinary Wage monthly ceiling is S$8,000/mo ($96,000/yr) for calendar 2026 (S$7,400/mo in 2025). 0% CPF for Foreigners.",
+    "disclaimerNote": "Models 2026 IRAS resident progressive rates (0%–24%), standard statutory CPF (20% employee, 17% employer, S$8,000/mo OW ceiling for age ≤55), and IRAS S$80,000 overall personal relief cap. 0% CPF for Foreigners / EP.",
     "popular": true
   },
   "AE": {
@@ -1028,39 +1037,65 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
     "currency": "EUR",
     "symbol": "€",
     "decimals": 2,
-    "status": "LIMITED",
-    "statusLabel": "Barème Progressif IR + Social Benchmark",
+    "status": "VERIFIED",
+    "statusLabel": "Verified Statutory",
     "freshness": "CURRENT",
     "defaultTaxYear": "2026",
     "supportedTaxYears": [
-      "2026",
-      "2025"
+      "2026"
     ],
     "hasRegions": false,
-    "rulesetId": "FR-DGFIP-2026.1",
-    "ruleVersion": "Code général des impôts (CGI) Barème de l'impôt sur le revenu",
-    "lastVerifiedDate": "2026-10-10",
-    "sourceAuthority": "Direction Générale des Finances Publiques (DGFiP) / URSSAF",
+    "rulesetId": "FR-DGFIP-2026.2",
+    "ruleVersion": "Loi de Finances 2026 (Loi n° 2026-103), CGI Art. 197 & URSSAF / Agirc-Arrco 2026",
+    "lastVerifiedDate": "2026-12-01",
+    "sourceAuthority": "Direction Générale des Finances Publiques (DGFiP) & URSSAF",
     "sources": [
       {
-        "authority": "DGFiP & Service Public",
-        "title": "Barème progressif de l'impôt sur le revenu (Article 197 du CGI)",
+        "authority": "Service-Public.gouv.fr / DGFiP",
+        "title": "Barème progressif de l'impôt sur le revenu 2026 (Loi n° 2026-103) & Quotient Familial",
         "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F1419",
         "sourceType": "GOVERNMENT",
-        "publicationDate": "2024-12-20",
-        "effectiveDate": "2025-01-01",
-        "lastVerifiedDate": "2026-10-10"
+        "publicationDate": "2026-02-19",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
+      },
+      {
+        "authority": "Ministère de l'Économie (economie.gouv.fr)",
+        "title": "Décote de l'impôt sur le revenu 2026 (€897 single / €1,483 joint, 45.25%)",
+        "url": "https://www.economie.gouv.fr/particuliers/impots-et-fiscalite/gerer-mon-impot-sur-le-revenu/pouvez-vous-beneficier-de-la-decote-de-limpot-sur-le-revenu",
+        "sourceType": "GOVERNMENT",
+        "publicationDate": "2026-02-20",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
+      },
+      {
+        "authority": "URSSAF & BOSS",
+        "title": "Plafond de la Sécurité sociale 2026 (PASS €48,060 / PMSS €4,005) & Taux de cotisations secteur privé",
+        "url": "https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/taux-cotisations-secteur-prive.html",
+        "sourceType": "GOVERNMENT",
+        "publicationDate": "2026-01-01",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
+      },
+      {
+        "authority": "Agirc-Arrco",
+        "title": "Cotisations au régime Agirc-Arrco 2026 (Tranches 1 & 2, CEG, CET, APEC)",
+        "url": "https://reglementation.agirc-arrco.fr/home/baremes/listes-area/baremes-1/cotisations-au-regime-agirc-arrco-en-2026.html",
+        "sourceType": "STATUTORY_INSTITUTION",
+        "publicationDate": "2025-10-30",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
       }
     ],
-    "calculationScope": "Progressive income tax tranches (0%, 11%, 30%, 41%, 45%) with 10% standard professional expenses deduction. Benchmark employee social contributions (~22%) and employer charges (~42%).",
+    "calculationScope": "2026 Loi de Finances Barème IR (0%/11%/30%/41%/45%; €11,600–€181,917), 2026 Décote (€897 single, 45.25%), 10% Abattement (€509–€14,555), CEHR (3%–4% >€250k/€500k), and itemized 2026 URSSAF/Agirc-Arrco/CSG-CRDS contributions anchored to €48,060 PASS.",
     "knownExclusions": [
-      "Employee Social Charges Benchmark: Employee social security (CSG, CRDS, health, pension) is modeled using a representative benchmark of 21.0% rather than itemized URSSAF/Agirc-Arrco tranche breakdowns",
-      "Employer Social Charges Benchmark: Employer payroll taxes are modeled at a representative statutory benchmark of 30.0%",
-      "Quotient familial parts calculation for dependent children",
-      "Complementaire Sante / Mutuelle mandatory employer packages",
-      "Contribution Exceptionnelle sur les Hauts Revenus (CEHR)"
+      "2026 RGDU (Réduction Générale Dégressive Unique) employer-side reductions for lower salaries below 3× SMIC — employer Superbrut reflects standard full-rate private-sector URSSAF charges",
+      "Company-specific Mutuelle (complementary health insurance), Ticket Restaurant meal vouchers, and employer-specific Versement Mobilité / AT-MP risk surcharges",
+      "Alsace-Moselle local health insurance surcharge (+1.30% employee contribution)",
+      "Impatriate Tax Regime (Article 155 B CGI — 30%–50% exemption) and itemized Frais Réels deductions in lieu of the standard 10% abattement",
+      "CDHR (Contribution Différentielle sur les Hauts Revenus 20% minimum floor) and specific tax credits"
     ],
-    "disclaimerNote": "Progressive tranches with 10% standard deduction + standard statutory social security benchmark. Excludes specific company mutuelle and cadre tiers.",
+    "disclaimerNote": "Models 2026 DGFiP Barème IR, Décote, CEHR, and itemized 2026 URSSAF/Agirc-Arrco/CSG-CRDS payroll deductions (PASS €48,060). Excludes RGDU low-wage employer relief, company mutuelle, and Alsace-Moselle local surcharge.",
     "popular": true
   },
   "JP": {
@@ -1071,47 +1106,55 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
     "currency": "JPY",
     "symbol": "¥",
     "decimals": 0,
-    "status": "LIMITED",
-    "statusLabel": "Shotokuzei + Juminzei + Shakai Hoken",
+    "status": "VERIFIED",
+    "statusLabel": "2026 NTA Shotokuzei + Juminzei + Capped Shakai Hoken",
     "freshness": "CURRENT",
     "defaultTaxYear": "2026",
     "supportedTaxYears": [
-      "2026",
-      "2025"
+      "2026"
     ],
     "hasRegions": false,
-    "rulesetId": "JP-NTA-2026.1",
-    "ruleVersion": "NTA Shotokuzei Slabs & Shakai Hoken Schedule",
-    "lastVerifiedDate": "2026-10-10",
-    "sourceAuthority": "National Tax Agency (NTA) & Japan Pension Service",
+    "rulesetId": "JP-NTA-2026.2",
+    "ruleVersion": "FY 2026 (Reiwa 8) NTA Reform & Tokyo Kyokai Kenpo Schedule",
+    "lastVerifiedDate": "2026-12-01",
+    "sourceAuthority": "National Tax Agency (NTA) & MHLW / Kyokai Kenpo",
     "sources": [
       {
         "authority": "National Tax Agency (NTA)",
         "title": "Income Tax Rates (Shotokuzei Slabs) — Tax Answer No. 2260",
         "url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2260.htm",
         "sourceType": "TAX_AUTHORITY",
-        "publicationDate": "2024-12-15",
-        "effectiveDate": "2025-01-01",
-        "lastVerifiedDate": "2026-10-10"
+        "publicationDate": "2026-04-01",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
       },
       {
         "authority": "National Tax Agency (NTA)",
-        "title": "Employment Income Deduction (Kyuyo Shotoku Kojo) — Tax Answer No. 1410",
-        "url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1410.htm",
+        "title": "2026 Deductions for Employment Income Earners (Pamphlet 302_en)",
+        "url": "https://www.nta.go.jp/publication/pamph/gensen/nencho2026/pdf/302_en.pdf",
         "sourceType": "TAX_AUTHORITY",
-        "publicationDate": "2024-12-15",
-        "effectiveDate": "2025-01-01",
-        "lastVerifiedDate": "2026-10-10"
+        "publicationDate": "2026-10-01",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
+      },
+      {
+        "authority": "PwC Worldwide Tax Summaries",
+        "title": "Japan — Individual Taxes on Personal Income & Deductions (2026)",
+        "url": "https://taxsummaries.pwc.com/japan/individual/deductions",
+        "sourceType": "SECONDARY_VERIFIER",
+        "publicationDate": "2026-08-07",
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
       }
     ],
-    "calculationScope": "National Income Tax (Shotokuzei 5% to 45%) with Employment Income Deduction (Kyuyo Shotoku Kojo), Basic Exemption (¥480,000), 2.1% Reconstruction Special Income Tax, standard 10% Resident Tax (Juminzei), and Shakai Hoken benchmark (~14.5% employee, ~15.5% employer).",
+    "calculationScope": "2026 (Reiwa 8) NTA 7-band National Income Tax (5%–45%) + 2.1% Reconstruction Surtax; 2026 Employment Income Deduction (¥740,000 minimum up to ¥1,950,000 cap); 2026 tiered National Basic Deduction (¥1,040,000 / ¥670,000 / ¥620,000); 10% Local Resident Tax (Juminzei, ¥430,000 basic deduction) + ¥5,000 per-capita/Forest Environment Tax; Tokyo FY2026 capped Shakai Hoken (4.925% Health + 0.115% April 2026 Child Support Levy capped at ¥1,390,000/mo; 9.15% Kosei Nenkin capped at ¥650,000/mo; 0.50% Employment Insurance); and Tokyo office employer cost.",
     "knownExclusions": [
-      "Social Insurance (Shakai Hoken) Benchmark: Employee social insurance (health, pension, employment) is modeled using a representative flat benchmark of 15.0% (and 15.0% employer) rather than Kyokai Kenpo prefecture-specific standard monthly remuneration (hyojun hoshu getsugaku) grade brackets",
-      "Corporate defined contribution pension (iDeCo / 401k) exemptions",
-      "Spouse deduction (Haigusha Kojo) income phase-outs",
-      "Kyoto/Tokyo municipal specific additions"
+      "Prefectural Health Rate Variations: Uses the Tokyo FY2026 Kyokai Kenpo rate (9.85% total / 4.925% employee). Rates in the other 46 prefectures range from 9.21% (Niigata) to 10.55% (Saga), and corporate Kumiai Kenpo societies set custom rates.",
+      "Standard Monthly Remuneration Grade Rounding & Bonuses: Applies exact monthly ceilings (¥650,000/mo Pension; ¥1,390,000/mo Health) to annualized monthly pay rather than discrete Kyokai Kenpo grade tables or separate bonus caps.",
+      "Personal Credits & Family Allowances: Excludes Spouse Deduction (Haigusha Kojo), Dependent Deductions (Fuyo Kojo), Mortgage Loan Credits (Jutaku Loan Kojo), Life/Earthquake Insurance Deductions, and Furusato Nozei resident-tax credits.",
+      "Residency Status: Models standard Japan tax residents. Non-residents are subject to a flat 20.42% withholding tax on Japan-sourced salary with no deductions."
     ],
-    "disclaimerNote": "National income tax, Reconstruction surtax, standard 10% Inhabitant Tax with employment income deduction, and standard Shakai Hoken benchmarks. Excludes company-specific union funds.",
+    "disclaimerNote": "Models 2026 (Reiwa 8) Japan statutory payroll using Tokyo FY2026 Kyokai Kenpo benchmarks for planning and estimation. Actual payslips vary by prefecture, insurer grade table, bonus split, and year-end adjustment (Nenmatsu Chosei). Not formal tax advice.",
     "popular": true
   },
   "CN": {
@@ -10144,14 +10187,16 @@ export function calculateAustraliaTax(grossTaxableAnnual: number, taxYear = '202
   };
 }
 
-// 8. Singapore IRAS Progressive Tiers & CPF (YA 2025)
-export function calculateSingaporeTax(grossTaxableAnnual: number, residency: SingaporeResidency = 'citizen', taxYear = 'YA 2026'): {
+// 8. Singapore IRAS Progressive Tiers & CPF (2026 Verified — SG-IRAS-2026.2)
+export function calculateSingaporeTax(grossTaxableAnnual: number, residency: SingaporeResidency = 'citizen', _taxYear = '2026'): {
   incomeTax: number;
   employeeCpf: number;
   employerCpf: number;
   audits: TaxBracketAudit[];
   marginalRate: number;
 } {
+  void _taxYear;
+  const safeGross = Number.isFinite(grossTaxableAnnual) && grossTaxableAnnual > 0 ? grossTaxableAnnual : 0;
   const sgBrackets: TaxBracket[] = [
     { min: 0, max: 20000, rate: 0.0, baseTax: 0 },
     { min: 20000, max: 30000, rate: 0.02, baseTax: 0 },
@@ -10168,26 +10213,22 @@ export function calculateSingaporeTax(grossTaxableAnnual: number, residency: Sin
     { min: 1000000, max: null, rate: 0.24, baseTax: 199150 },
   ];
 
-  const { totalTax: residentTax, audits, marginalRate } = calculateProgressiveTax(grossTaxableAnnual, sgBrackets);
-  let incomeTax = residentTax;
-
-  // Non-residents (foreigners) are taxed at higher of flat 15% or progressive resident rates per IRAS
-  if (residency === 'foreigner') {
-    const flat15 = grossTaxableAnnual * 0.15;
-    if (flat15 > incomeTax) {
-      incomeTax = flat15;
-    }
-  }
-
+  // 1. Statutory CPF on Gross Ordinary Wages (2026 OW ceiling: S$8,000/mo = S$96,000/yr, age <= 55)
   let employeeCpf = 0;
   let employerCpf = 0;
-  if (residency !== 'foreigner') {
-    // CPF Ordinary Wage ceiling: $8,000/mo ($96,000/yr) for 2026 / YA 2026 ($7,400/mo = $88,800/yr in 2025)
-    const annualCpfCeiling = taxYear === 'YA 2025' ? 88800 : 96000;
-    const cappedWages = Math.min(grossTaxableAnnual, annualCpfCeiling);
-    employeeCpf = cappedWages * 0.20;
-    employerCpf = cappedWages * 0.17;
+  if (residency !== 'foreigner' && safeGross > 0) {
+    const cappedWages = Math.min(safeGross, 96000);
+    employeeCpf = Math.round(cappedWages * 0.20 * 100) / 100;
+    employerCpf = Math.round(cappedWages * 0.17 * 100) / 100;
   }
+
+  // 2. IRAS Personal Tax Reliefs (Mandatory Employee CPF Relief + S$1,000 Earned Income Relief, capped at S$80,000)
+  const totalReliefs = safeGross > 0 ? Math.min(safeGross, Math.min(80000, employeeCpf + 1000)) : 0;
+  const chargeableIncome = Math.max(0, safeGross - totalReliefs);
+
+  // 3. IRAS Progressive Resident Tax (Citizens, Year 3+ PRs, and full-year EP holders >= 183 days)
+  const { totalTax: residentTax, audits, marginalRate } = calculateProgressiveTax(chargeableIncome, sgBrackets);
+  const incomeTax = Math.round(residentTax * 100) / 100;
 
   return {
     incomeTax,
@@ -10263,7 +10304,7 @@ export function calculateSaudiTax(
   };
 }
 
-// 9. France DGFiP Barème (2024–2025)
+// 9. France DGFiP Barème IR & Itemized URSSAF/Agirc-Arrco 2026 (FR-DGFIP-2026.2)
 export function calculateFranceTax(grossTaxableAnnual: number): {
   incomeTax: number;
   socialContributions: number;
@@ -10271,20 +10312,75 @@ export function calculateFranceTax(grossTaxableAnnual: number): {
   audits: TaxBracketAudit[];
   marginalRate: number;
 } {
-  const fraisPro = Math.min(14171, Math.max(495, grossTaxableAnnual * 0.10));
-  const taxableNet = Math.max(0, grossTaxableAnnual - fraisPro);
+  const gross = Number.isFinite(grossTaxableAnnual) && grossTaxableAnnual > 0 ? grossTaxableAnnual : 0;
+  if (gross <= 0) {
+    return { incomeTax: 0, socialContributions: 0, employerContributions: 0, audits: [], marginalRate: 0 };
+  }
 
+  const passAnnual = 48060;
+  const pass4Annual = 192240;
+  const pass8Annual = 384480;
+
+  const tranche1 = Math.min(gross, passAnnual);
+  const tranche2 = Math.max(0, Math.min(gross, pass8Annual) - passAnnual);
+  const upTo4Pass = Math.min(gross, pass4Annual);
+  const above4Pass = Math.max(0, gross - pass4Annual);
+  const upTo8Pass = Math.min(gross, pass8Annual);
+
+  // 1. Itemized 2026 Employee Social Contributions (Non-Cadre standard baseline)
+  const vieillessePlaf = tranche1 * 0.069;
+  const vieillesseDeplaf = gross * 0.004;
+  const agircArrcoT1 = tranche1 * (0.0315 + 0.0086);
+  const agircArrcoT2 = tranche2 * (0.0864 + 0.0108);
+  const cet = gross > passAnnual ? upTo8Pass * 0.0014 : 0;
+  const csgBase = upTo4Pass * 0.9825 + above4Pass;
+  const csgDeductible = csgBase * 0.068;
+  const csgNonDeductible = csgBase * 0.024;
+  const crdsNonDeductible = csgBase * 0.005;
+
+  const deductibleTotal = vieillessePlaf + vieillesseDeplaf + agircArrcoT1 + agircArrcoT2 + cet + csgDeductible;
+  const socialContributions = deductibleTotal + csgNonDeductible + crdsNonDeductible;
+
+  // 2. Statutory Revenu Net Imposable & 2026 10% Abattement (€509–€14,555)
+  const netImposableBeforeAbattement = Math.max(0, gross - deductibleTotal);
+  const rawFraisPro = Math.min(14555, Math.max(509, netImposableBeforeAbattement * 0.10));
+  const fraisPro = Math.min(netImposableBeforeAbattement, rawFraisPro);
+  const netTaxableIncome = Math.max(0, netImposableBeforeAbattement - fraisPro);
+
+  // 3. 2026 Loi de Finances Barème IR (Single 1 part) + Décote (€897, 45.25%) + CEHR (3%–4%)
   const frBrackets: TaxBracket[] = [
-    { min: 0, max: 11294, rate: 0.0, baseTax: 0 },
-    { min: 11294, max: 28797, rate: 0.11, baseTax: 0 },
-    { min: 28797, max: 82341, rate: 0.30, baseTax: 1925.33 },
-    { min: 82341, max: 177106, rate: 0.41, baseTax: 17988.53 },
-    { min: 177106, max: null, rate: 0.45, baseTax: 56842.18 },
+    { min: 0, max: 11600, rate: 0.0, baseTax: 0 },
+    { min: 11600, max: 29579, rate: 0.11, baseTax: 0 },
+    { min: 29579, max: 84577, rate: 0.30, baseTax: 1977.69 },
+    { min: 84577, max: 181917, rate: 0.41, baseTax: 18477.09 },
+    { min: 181917, max: null, rate: 0.45, baseTax: 58386.49 },
   ];
 
-  const { totalTax: incomeTax, audits, marginalRate } = calculateProgressiveTax(taxableNet, frBrackets);
-  const socialContributions = grossTaxableAnnual * 0.21;
-  const employerContributions = grossTaxableAnnual * 0.30;
+  const { totalTax: irBeforeDecote, audits, marginalRate } = calculateProgressiveTax(netTaxableIncome, frBrackets);
+  const rawDecote = 897 - 0.4525 * irBeforeDecote;
+  const decote = rawDecote > 0 ? Math.min(irBeforeDecote, rawDecote) : 0;
+  const irAfterDecote = Math.max(0, irBeforeDecote - decote);
+
+  let cehr = 0;
+  if (netTaxableIncome > 250000) {
+    cehr += Math.min(netTaxableIncome - 250000, 250000) * 0.03;
+  }
+  if (netTaxableIncome > 500000) {
+    cehr += (netTaxableIncome - 500000) * 0.04;
+  }
+  const incomeTax = irAfterDecote + cehr;
+
+  // 4. Itemized 2026 Employer Social Contributions (Standard Private-Sector Baseline)
+  const employerContributions =
+    gross * (0.13 + 0.003) +
+    tranche1 * 0.0855 +
+    gross * 0.0211 +
+    gross * 0.0525 +
+    upTo4Pass * (0.04 + 0.0025) +
+    tranche1 * (0.0472 + 0.0129) +
+    tranche2 * (0.1295 + 0.0162) +
+    (gross > passAnnual ? upTo8Pass * 0.0021 : 0) +
+    gross * (0.001 + 0.01);
 
   return {
     incomeTax,
@@ -10295,7 +10391,7 @@ export function calculateFranceTax(grossTaxableAnnual: number): {
   };
 }
 
-// 10. Japan NTA National Tax & Social Insurance (2024–2025)
+// 10. Japan NTA National Tax, Juminzei & Capped Shakai Hoken (2026 Verified — JP-NTA-2026.2)
 export function calculateJapanTax(grossTaxableAnnual: number): {
   incomeTax: number;
   socialInsurance: number;
@@ -10303,12 +10399,56 @@ export function calculateJapanTax(grossTaxableAnnual: number): {
   audits: TaxBracketAudit[];
   marginalRate: number;
 } {
-  let deduction = 550000;
-  if (grossTaxableAnnual > 8500000) deduction = 1950000;
-  else if (grossTaxableAnnual > 3600000) deduction = grossTaxableAnnual * 0.20 + 440000;
-  else if (grossTaxableAnnual > 1800000) deduction = grossTaxableAnnual * 0.30 + 80000;
+  const safeGross = Number.isFinite(grossTaxableAnnual) && grossTaxableAnnual > 0 ? grossTaxableAnnual : 0;
+  if (safeGross <= 0) {
+    return { incomeTax: 0, socialInsurance: 0, employerSocialInsurance: 0, audits: [], marginalRate: 0 };
+  }
 
-  const taxableIncome = Math.max(0, grossTaxableAnnual - deduction);
+  // 1. FY 2026 Tokyo Kyokai Kenpo Capped Shakai Hoken
+  const monthlyGross = safeGross / 12;
+  const cappedHealthAnnual = Math.min(monthlyGross, 1390000) * 12;
+  const cappedPensionAnnual = Math.min(monthlyGross, 650000) * 12;
+
+  const employeeHealth = Math.round(cappedHealthAnnual * 0.04925);
+  const employeeChildLevy = Math.round(cappedHealthAnnual * 0.00115);
+  const employeePension = Math.round(cappedPensionAnnual * 0.0915);
+  const employeeEmploymentIns = Math.round(safeGross * 0.005);
+  const socialInsurance = employeeHealth + employeeChildLevy + employeePension + employeeEmploymentIns;
+
+  const employerChildRearing = Math.round(cappedPensionAnnual * 0.0036);
+  const employerEmploymentIns = Math.round(safeGross * 0.0085);
+  const employerWorkersComp = Math.round(safeGross * 0.003);
+  const employerSocialInsurance =
+    employeeHealth + employeeChildLevy + employeePension + employerChildRearing + employerEmploymentIns + employerWorkersComp;
+
+  // 2. 2026 Employment Income Deduction (Kyuyo Shotoku Kojo — min ¥740,000, cap ¥1,950,000)
+  let employmentIncomeDeduction: number;
+  if (safeGross <= 2200000) employmentIncomeDeduction = Math.min(safeGross, 740000);
+  else if (safeGross <= 3600000) employmentIncomeDeduction = safeGross * 0.3 + 80000;
+  else if (safeGross <= 6600000) employmentIncomeDeduction = safeGross * 0.2 + 440000;
+  else if (safeGross <= 8500000) employmentIncomeDeduction = safeGross * 0.1 + 1100000;
+  else employmentIncomeDeduction = 1950000;
+  employmentIncomeDeduction = Math.round(employmentIncomeDeduction);
+
+  const employmentIncome = Math.max(0, safeGross - employmentIncomeDeduction);
+
+  // 3. 2026 Tiered National Basic Deduction (Kiso Kojo) & Resident Basic Deduction
+  let nationalBasicDeduction = 0;
+  if (employmentIncome <= 4890000) nationalBasicDeduction = 1040000;
+  else if (employmentIncome <= 6550000) nationalBasicDeduction = 670000;
+  else if (employmentIncome <= 23500000) nationalBasicDeduction = 620000;
+  else if (employmentIncome <= 24000000) nationalBasicDeduction = 480000;
+  else if (employmentIncome <= 24500000) nationalBasicDeduction = 320000;
+  else if (employmentIncome <= 25000000) nationalBasicDeduction = 160000;
+
+  let residentBasicDeduction = 0;
+  if (employmentIncome <= 24000000) residentBasicDeduction = 430000;
+  else if (employmentIncome <= 24500000) residentBasicDeduction = 290000;
+  else if (employmentIncome <= 25000000) residentBasicDeduction = 150000;
+
+  // 4. Taxable Income (truncated to ¥1,000)
+  const nationalTaxableIncome = Math.floor(Math.max(0, employmentIncome - socialInsurance - nationalBasicDeduction) / 1000) * 1000;
+  const residentTaxableIncome = Math.floor(Math.max(0, employmentIncome - socialInsurance - residentBasicDeduction) / 1000) * 1000;
 
   const jpBrackets: TaxBracket[] = [
     { min: 0, max: 1950000, rate: 0.05, baseTax: 0 },
@@ -10320,9 +10460,10 @@ export function calculateJapanTax(grossTaxableAnnual: number): {
     { min: 40000000, max: null, rate: 0.45, baseTax: 13204000 },
   ];
 
-  const { totalTax: incomeTax, audits, marginalRate } = calculateProgressiveTax(taxableIncome, jpBrackets);
-  const socialInsurance = grossTaxableAnnual * 0.15;
-  const employerSocialInsurance = grossTaxableAnnual * 0.15;
+  const { totalTax: baseNationalTaxRaw, audits, marginalRate } = calculateProgressiveTax(nationalTaxableIncome, jpBrackets);
+  const nationalIncomeTax = Math.round(baseNationalTaxRaw * 1.021);
+  const residentTax = residentTaxableIncome > 0 ? Math.round(residentTaxableIncome * 0.1 + 5000) : 0;
+  const incomeTax = nationalIncomeTax + residentTax;
 
   return {
     incomeTax,

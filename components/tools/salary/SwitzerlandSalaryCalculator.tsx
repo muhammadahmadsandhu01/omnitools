@@ -263,9 +263,9 @@ export function calculateSwitzerlandTax(
   const cantonalTaxableIncome = Math.max(
     0,
     grossContractualAnnual -
-      employeeSocial -
-      effectivePillar3a -
-      CH_2026_CONSTANTS.cantonalStandardDeduction
+    employeeSocial -
+    effectivePillar3a -
+    CH_2026_CONSTANTS.cantonalStandardDeduction
   );
   const cantonalTax = cantonalTaxableIncome * cantonalRate;
 
@@ -519,11 +519,10 @@ export default function SwitzerlandSalaryCalculator() {
                 placeholder="e.g. 120,000"
                 aria-invalid={grossValidation.isInvalid}
                 aria-describedby={grossValidation.isInvalid ? `${formId}-salary-error` : undefined}
-                className={`w-full min-h-[46px] pl-14 pr-4 py-3 bg-gray-50/70 dark:bg-[#0a0f1a] border rounded-xl text-base font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all tabular-nums ${
-                  grossValidation.isInvalid
+                className={`w-full min-h-[46px] pl-14 pr-4 py-3 bg-gray-50/70 dark:bg-[#0a0f1a] border rounded-xl text-base font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all tabular-nums ${grossValidation.isInvalid
                     ? 'border-rose-400 dark:border-rose-600 focus:ring-rose-500'
                     : 'border-gray-200 dark:border-slate-800 focus:ring-blue-500'
-                }`}
+                  }`}
               />
             </div>
             {grossValidation.isInvalid && (
@@ -600,11 +599,10 @@ export default function SwitzerlandSalaryCalculator() {
                       setFrequency(freq);
                     }
                   }}
-                  className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold capitalize transition-all border ${
-                    frequency === freq
+                  className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold capitalize transition-all border ${frequency === freq
                       ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                       : 'bg-gray-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:bg-gray-100 dark:hover:bg-slate-700'
-                  }`}
+                    }`}
                 >
                   {freq.replace('-', ' ')}
                 </button>

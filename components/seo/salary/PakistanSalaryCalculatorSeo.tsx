@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { CONTACT_EMAIL } from '@/config/site';
 
 export interface FaqItem {
   question: string;
@@ -7,56 +8,65 @@ export interface FaqItem {
 
 export const PAKISTAN_SALARY_FAQS: FaqItem[] = [
   {
-    question: 'What is the tax-exempt salary threshold in Pakistan for Tax Year 2026–2027?',
+    question: 'What are the official FBR salaried income tax slabs for FY 2026–27 (Tax Year 2027)?',
     answer:
-      'Under the First Schedule, Part I, Division I of the Income Tax Ordinance 2001 (as amended by Finance Act 2024), annual salaried income up to PKR 600,000 (PKR 50,000 per month) is taxed at 0%. Income above PKR 600,000 enters progressive tax slabs starting at 5%.',
+      'Under the Finance Act 2026 (Income Tax Ordinance 2001, First Schedule, Part I, Division I, effective 1 July 2026 to 30 June 2027), eight progressive slabs apply to salaried individuals: 0% up to PKR 600,000; 1% on PKR 600,001–1,200,000; PKR 6,000 + 11% on PKR 1,200,001–2,200,000; PKR 116,000 + 20% on PKR 2,200,001–3,200,000; PKR 316,000 + 25% on PKR 3,200,001–4,100,000; PKR 541,000 + 29% on PKR 4,100,001–5,600,000; PKR 976,000 + 32% on PKR 5,600,001–7,000,000; and PKR 1,424,000 + 35% above PKR 7,000,000.',
   },
   {
-    question: 'How is employee EOBI contribution calculated in Pakistan?',
+    question: 'What is the tax-free salary limit in Pakistan for FY 2026–27?',
     answer:
-      'The Employees\' Old-Age Benefits Institution (EOBI) mandates an employee contribution of 1% based on the statutory minimum wage (notified at PKR 37,000/month for statutory wage ceiling parity). The maximum employee deduction is PKR 370 per month (PKR 4,440 per year).',
+      'Annual taxable salary up to PKR 600,000 (PKR 50,000 per month) is taxed at 0% under Finance Act 2026. If mandatory EOBI applies at the ICT/national circular rate (PKR 407/month), a PKR 50,000 monthly gross salary leaves PKR 49,593 net take-home pay with zero FBR income tax.',
   },
   {
-    question: 'When does the 10% super-tax surcharge apply to salaried individuals?',
+    question: 'Does the 9% or 10% Section 4AB surcharge still apply to salaried individuals in FY 2026–27?',
     answer:
-      'Under Section 4AB of the Income Tax Ordinance, a 10% surcharge on total income tax liability applied to salaried individuals earning more than PKR 10,000,000 in Tax Year 2025. In Tax Year 2026–2027 statutory models, this surcharge structure is tracked specifically based on legislative notification.',
+      'No. Finance Act 2026 (explained in FBR Circular No. 2 of 2026-27) completely withdrew the Section 4AB surcharge on salaried individuals earning above PKR 10,000,000 starting Tax Year 2027. Salaried taxpayers now pay a maximum marginal rate of 35% above PKR 7,000,000 with 0% surcharge, whereas the 10% surcharge remains applicable to non-salaried individuals and AOPs above PKR 10 million.',
   },
   {
-    question: 'What qualifies an individual as a salaried taxpayer in Pakistan?',
+    question: 'How much income tax is deducted on Rs 100,000, Rs 150,000, and Rs 200,000 monthly salary in FY 2026–27?',
     answer:
-      'An individual is classified as a salaried taxpayer under the Income Tax Ordinance if salary income constitutes more than 75% of their total taxable income for the fiscal year. If business or investment income exceeds 25%, the higher non-salaried tax slabs apply.',
+      'Under FY 2026–27 FBR slabs (before EOBI and optional reliefs): a 1 lakh (PKR 100,000/month or PKR 1,200,000/year) salary incurs PKR 500/month (PKR 6,000/year); PKR 150,000/month (PKR 1,800,000/year) incurs PKR 6,000/month (PKR 72,000/year); and PKR 200,000/month (PKR 2,400,000/year) incurs PKR 13,000/month (PKR 156,000/year). At 5 lakh (PKR 500,000/month or PKR 6,000,000/year), FBR tax is PKR 92,000/month (PKR 1,104,000/year).',
   },
   {
-    question: 'Are allowances like medical allowance and conveyance tax-exempt?',
+    question: 'How does the 10% tax-exempt Medical Allowance (Clause 139) reduce FBR salary tax?',
     answer:
-      'Under Clause 139, Part I of the Second Schedule, medical allowance provided in accordance with terms of employment is exempt from income tax up to 10% of basic salary, provided free medical treatment or hospitalization coverage is not separately reimbursed. Conveyance allowance is generally taxable unless provided exclusively for official duty performance.',
+      'Under Clause 139, Part I of the Second Schedule to the Income Tax Ordinance 2001, a cash medical allowance provided under employment terms is exempt from income tax up to 10% of basic salary, provided free medical treatment or hospitalization reimbursement is not separately provided by the employer. When gross salary equals basic salary plus a 10% medical allowance (1.1x basic), the exempt share is 1/11th of gross. On a PKR 250,000/month (PKR 3,000,000/year) package, enabling Clause 139 exempts PKR 272,727/year and saves PKR 54,545/year (PKR 4,545/month) in FBR tax.',
   },
   {
-    question: 'How does the Pakistan calculator normalize Annual, Monthly, Biweekly, Weekly, Daily, and Hourly pay periods?',
+    question: 'What is the EOBI contribution rate for employees and employers in FY 2026–27?',
     answer:
-      'All statutory tax brackets and social security ceilings in Pakistan are evaluated on an annualized basis and then normalized across 6 standard payroll frequencies: Annual (1 period), Monthly (12 periods), Biweekly (26 periods), Weekly (52 periods), Daily (260 working days), and Hourly (2,080 standard working hours).',
+      'For establishments with 5 or more employees, EOBI contributions are 1% employee and 5% employer calculated on the notified statutory minimum wage — never on actual gross salary. Effective 1 July 2026 under EOBI Circular No. 01/2026-27, the ICT/federal national base is PKR 40,700/month (PKR 407 employee / PKR 2,035 employer). You can also switch the wage base in the calculator to Sindh (PKR 43,000: PKR 430 / PKR 2,150), Punjab & KP (PKR 40,000: PKR 400 / PKR 2,000), or Balochistan (PKR 37,000: PKR 370 / PKR 1,850).',
   },
   {
-    question: 'Does this Pakistan salary calculator compute Total Employer Cost of Employment (CTC)?',
+    question: 'How do I calculate gross salary from desired net take-home pay in Pakistan?',
     answer:
-      'Yes. Alongside your employee net take-home pay, the Statutory Reconciliation Ledger calculates mandatory employer-side social insurance and payroll contributions on top of contractual gross pay so HR teams and founders can budget true Total Cost of Employment.',
+      'Use the built-in Reverse Net-to-Gross Salary Solver below the results ledger. Enter your target monthly or annual take-home pay in PKR and the solver iterates through the FY 2026–27 FBR slabs, your active EOBI base, and any Clause 139 or Zakat/PF settings to compute the exact gross offer you need. For example, targeting PKR 200,000/month (PKR 2,400,000/year) net take-home with standard ICT EOBI (PKR 407/month) requires a gross salary of PKR 216,759/month (PKR 2,601,105/year).',
   },
   {
-    question: 'What is the difference between my marginal tax rate and effective tax rate in Pakistan?',
+    question: 'Does Section 60 Zakat or Recognized Provident Fund reduce taxable salary in Pakistan?',
     answer:
-      'Your marginal tax rate is the statutory percentage applied only to the next unit of income earned in your highest active tax bracket. Your effective tax rate is your total annual income tax divided by your total annual gross salary, which is always lower than your top marginal slab due to tax-free allowances and lower progressive bands.',
+      'Yes. Under Section 60 of the Income Tax Ordinance 2001, Zakat paid during the tax year under the Zakat and Ushr Ordinance 1980 is a deductible allowance that lowers your taxable income (not a direct tax credit). Entering an eligible Section 60 Zakat or deductible fund amount in the Pre-Tax Deduction drawer reduces your FBR slab tax immediately — for example, on a PKR 2,400,000/year salary in the 20% slab, PKR 120,000 in deductible Zakat saves PKR 24,000/year and PKR 200,000 saves PKR 40,000/year.',
   },
   {
-    question: 'Can I export a complete Pakistan payslip breakdown and slab audit to CSV or Excel?',
+    question: 'What qualifies someone as a salaried taxpayer vs. non-salaried in Pakistan?',
     answer:
-      'Yes. Click the Export CSV Payslip button inside the Statutory Reconciliation Ledger to download an RFC-4180 compliant, formula-safe CSV file containing Per-Period and Annualized Gross Pay, Income Tax, Social Security, Net Take-Home Pay, Employer Cost, and the official Ruleset ID.',
+      'Under the Income Tax Ordinance 2001, an individual qualifies for the salaried tax slabs only if salary income exceeds 75% of their total taxable income for the fiscal year. If business, freelance, or other non-salary income is 25% or more, the higher non-salaried/AOP slabs apply.',
   },
   {
-    question: 'Are my Pakistan salary figures or tax inputs stored or uploaded to any server?',
+    question: 'Does this calculator cover Section 154A freelancer IT export tax, PESSI/SESSI, or Section 61 donations?',
     answer:
-      'Never. 100% of gross-to-net calculations, progressive bracket audits, and CSV payslip exports execute locally in your browser memory (RAM) with zero server uploads, zero cookies, and zero telemetry logging.',
+      'No. This tool strictly models Division I salaried payroll (FBR FY 2026–27 slabs, Clause 139 medical allowance, Section 60 Zakat/PF, and EOBI employee/employer contributions). It intentionally excludes the Section 154A PSEB IT export final tax regime (0.25%/1%), business/AOP slabs, provincial PESSI/SESSI social security, provincial professional taxes, and Section 61 charitable tax credits.',
+  },
+  {
+    question: 'How do pay-period conversions and CSV payslip exports work?',
+    answer:
+      'You can enter gross pay in 6 input frequencies (Annual, Monthly, Biweekly, Weekly, Daily, or Hourly) and review your take-home breakdown across 9 synchronized output rows in the Periodic Schedule (Annual, Semi-Annual, Quarterly, Monthly, Semi-Monthly, Biweekly, Weekly, Daily, and Hourly). Click Export CSV Payslip to download an RFC-4180 CSV breakdown (pakistan-payslip-2026-2027.csv) directly in your browser with no signup.',
   },
 ];
+
+const TAX_YEAR_UPDATE_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(
+  'Pakistan Salary Calculator — Tax Year Update Request'
+)}`;
 
 export default function PakistanSalaryCalculatorSeo() {
   const faqSchema = {
@@ -74,242 +84,423 @@ export default function PakistanSalaryCalculatorSeo() {
 
   return (
     <article className="prose prose-slate dark:prose-invert max-w-4xl mx-auto bg-white dark:bg-[#111827] p-5 sm:p-8 rounded-2xl sm:rounded-3xl border border-gray-200 dark:border-slate-800 transition-colors mt-8 shadow-xs">
-      {/* FAQ Schema */}
+      {/* FAQPage Structured Data */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            '@context': 'https://schema.org',
-            '@type': 'HowTo',
-            name: 'How to Calculate Pakistan Net Take-Home Pay, Income Tax & Employer Cost',
-            description: 'Step-by-step statutory guide to calculating gross-to-net salary, progressive income tax slabs, employee social security, and employer payroll cost in Pakistan.',
-            step: [
-              {
-                '@type': 'HowToStep',
-                position: 1,
-                name: 'Enter Contractual Gross Salary & Pay Frequency',
-                text: 'Input your gross compensation and select Annual, Monthly, Biweekly, Weekly, Daily, or Hourly pay frequency.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 2,
-                name: 'Select Tax Year & Regional / Filing Parameters',
-                text: 'Choose the applicable statutory tax year and any regional, filing status, or residency options for Pakistan.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 3,
-                name: 'Review Statutory Reconciliation Ledger & Progressive Slabs',
-                text: 'Inspect your net take-home pay, effective vs. marginal tax rate, bracket-by-bracket slab audit table, and total employer cost.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 4,
-                name: 'Export RFC-4180 CSV Payslip Breakdown',
-                text: 'Click Export CSV Payslip to download a complete per-period and annualized payroll schedule locally.',
-              },
-            ],
-          }),
-        }}
-      />
 
+      {/* H2 #1: Official FBR Salaried Tax Slabs for FY 2026-27 */}
       <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight mb-4 text-slate-900 dark:text-white">
-        Pakistan Salary Calculator 2026–2027: FBR Tax Slabs, EOBI &amp; Take-Home Pay Guide
+        Official FBR Salaried Tax Slabs for FY 2026–27 (Finance Act 2026)
       </h2>
-      <p className="mb-6 leading-relaxed text-slate-600 dark:text-slate-400">
-        Calculate your exact estimated net take-home pay in Pakistan using verified statutory payroll rules under the
-        Federal Board of Revenue (FBR) First Schedule, Part I, Division I salaried tax schedule. This guide details
-        contractual gross salary, statutory slab withholdings, mandatory EOBI contributions, and effective take-home pay.
+      <p className="mb-4 leading-relaxed text-slate-600 dark:text-slate-400">
+        For <strong>Tax Year 2027 (1 July 2026 – 30 June 2027)</strong>, this{' '}
+        <strong>Pakistan salary tax calculator 2026–27 (FBR)</strong> applies the exact eight
+        progressive slabs enacted under <strong>Finance Act 2026</strong> (Income Tax Ordinance
+        2001, First Schedule, Part I, Division I). The tax-free salary limit in Pakistan remains{' '}
+        <strong>PKR 600,000 per year (PKR 50,000 per month)</strong>, while the former 9% Section
+        4AB high-earner surcharge above PKR 10 million has been completely abolished for salaried
+        individuals.
       </p>
 
-      {/* How It Works */}
-      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        How Gross-to-Net Salary Calculation Works in Pakistan
-      </h2>
-      <ol className="list-decimal pl-6 space-y-2 text-sm text-slate-600 dark:text-slate-400 mb-6">
-        <li>
-          <strong>Annual Gross Salary:</strong> Contractual monthly gross pay (basic salary + allowances) is annualized by multiplying by 12.
-        </li>
-        <li>
-          <strong>EOBI Deduction:</strong> Mandatory employee EOBI of 1% on the statutory wage ceiling (PKR 37,000/month = PKR 370/month or PKR 4,440/year) is subtracted.
-        </li>
-        <li>
-          <strong>Progressive Tax Slabs:</strong> Taxable income is evaluated against FBR progressive slabs (0% up to PKR 600k, 5% to PKR 1.2M, 15% to PKR 2.2M, 25% to PKR 3.2M, 30% to PKR 4.1M, and 35% on the excess).
-        </li>
-        <li>
-          <strong>Monthly Take-Home:</strong> Total annual tax and EOBI deductions are divided by 12 and deducted from monthly gross salary to yield net spendable income.
-        </li>
-      </ol>
+      <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
+        <table className="w-full min-w-[600px] text-left text-sm border-collapse">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
+            <tr>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Slab</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Annual Taxable Salary (PKR)</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Fixed Tax</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Marginal Rate</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400 tabular-nums">
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Slab 1</td>
+              <td className="p-3">Up to PKR 600,000</td>
+              <td className="p-3">PKR 0</td>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">0%</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Slab 2</td>
+              <td className="p-3">PKR 600,001 – PKR 1,200,000</td>
+              <td className="p-3">PKR 0</td>
+              <td className="p-3">1% of amount exceeding PKR 600,000</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Slab 3</td>
+              <td className="p-3">PKR 1,200,001 – PKR 2,200,000</td>
+              <td className="p-3">PKR 6,000</td>
+              <td className="p-3">11% of amount exceeding PKR 1,200,000</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Slab 4</td>
+              <td className="p-3">PKR 2,200,001 – PKR 3,200,000</td>
+              <td className="p-3">PKR 116,000</td>
+              <td className="p-3">20% of amount exceeding PKR 2,200,000</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Slab 5</td>
+              <td className="p-3">PKR 3,200,001 – PKR 4,100,000</td>
+              <td className="p-3">PKR 316,000</td>
+              <td className="p-3">25% of amount exceeding PKR 3,200,000</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Slab 6</td>
+              <td className="p-3">PKR 4,100,001 – PKR 5,600,000</td>
+              <td className="p-3">PKR 541,000</td>
+              <td className="p-3">29% of amount exceeding PKR 4,100,000</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Slab 7</td>
+              <td className="p-3">PKR 5,600,001 – PKR 7,000,000</td>
+              <td className="p-3">PKR 976,000</td>
+              <td className="p-3">32% of amount exceeding PKR 5,600,000</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Slab 8</td>
+              <td className="p-3">Above PKR 7,000,000</td>
+              <td className="p-3">PKR 1,424,000</td>
+              <td className="p-3">35% of amount exceeding PKR 7,000,000 (0% surcharge)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-      {/* Worked Examples */}
-      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Representative Salary Examples (Tax Year 2026–2027)
-      </h2>
+      {/* Verified FY 2026-27 Worked Examples Table */}
+      <h3 className="text-lg font-bold tracking-tight mt-6 mb-3 text-slate-900 dark:text-white">
+        Worked Pakistan Gross-to-Net Salary Examples (FY 2026–27)
+      </h3>
+      <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
+        The benchmarks below match the live FY 2026–27 engine using standard{' '}
+        <strong>ICT / national circular EOBI (PKR 407/month = PKR 4,884/year)</strong> with no
+        optional Clause 139 medical exemption or Section 60 Zakat applied. From a{' '}
+        <strong>1 lakh salary tax in Pakistan (PKR 100,000/month)</strong> to a{' '}
+        <strong>5 lakh salary (PKR 500,000/month)</strong> and PKR 1M/month, every figure reflects
+        net take-home pay after FBR income tax and EOBI:
+      </p>
       <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
         <table className="w-full min-w-[680px] text-left text-sm border-collapse">
           <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
             <tr>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Monthly Gross</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Annual Gross</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Annual FBR Tax</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Annual EOBI</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Monthly Take-Home</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Monthly Gross</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Annual Gross</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Monthly FBR Tax</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Annual FBR Tax (Eff.)</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Annual EOBI</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Monthly Take-Home</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400">
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400 tabular-nums">
             <tr>
               <td className="p-3 font-medium text-slate-900 dark:text-slate-100">PKR 50,000</td>
               <td className="p-3">PKR 600,000</td>
-              <td className="p-3">PKR 0 (0%)</td>
-              <td className="p-3">PKR 4,440</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">PKR 49,630</td>
+              <td className="p-3">PKR 0</td>
+              <td className="p-3">PKR 0 (0.0%)</td>
+              <td className="p-3">PKR 4,884</td>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">PKR 49,593</td>
             </tr>
             <tr>
               <td className="p-3 font-medium text-slate-900 dark:text-slate-100">PKR 100,000</td>
               <td className="p-3">PKR 1,200,000</td>
-              <td className="p-3">PKR 30,000 (2.5% eff.)</td>
-              <td className="p-3">PKR 4,440</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">PKR 97,130</td>
+              <td className="p-3">PKR 500</td>
+              <td className="p-3">PKR 6,000 (0.5%)</td>
+              <td className="p-3">PKR 4,884</td>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">PKR 99,093</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">PKR 150,000</td>
+              <td className="p-3">PKR 1,800,000</td>
+              <td className="p-3">PKR 6,000</td>
+              <td className="p-3">PKR 72,000 (4.0%)</td>
+              <td className="p-3">PKR 4,884</td>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">PKR 143,593</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">PKR 200,000</td>
+              <td className="p-3">PKR 2,400,000</td>
+              <td className="p-3">PKR 13,000</td>
+              <td className="p-3">PKR 156,000 (6.5%)</td>
+              <td className="p-3">PKR 4,884</td>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">PKR 186,593</td>
             </tr>
             <tr>
               <td className="p-3 font-medium text-slate-900 dark:text-slate-100">PKR 250,000</td>
               <td className="p-3">PKR 3,000,000</td>
-              <td className="p-3">PKR 380,000 (12.7% eff.)</td>
-              <td className="p-3">PKR 4,440</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">PKR 217,963</td>
+              <td className="p-3">PKR 23,000</td>
+              <td className="p-3">PKR 276,000 (9.2%)</td>
+              <td className="p-3">PKR 4,884</td>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">PKR 226,593</td>
             </tr>
             <tr>
               <td className="p-3 font-medium text-slate-900 dark:text-slate-100">PKR 500,000</td>
               <td className="p-3">PKR 6,000,000</td>
-              <td className="p-3">PKR 1,365,000 (22.8% eff.)</td>
-              <td className="p-3">PKR 4,440</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">PKR 385,880</td>
+              <td className="p-3">PKR 92,000</td>
+              <td className="p-3">PKR 1,104,000 (18.4%)</td>
+              <td className="p-3">PKR 4,884</td>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">PKR 407,593</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">PKR 1,000,000</td>
+              <td className="p-3">PKR 12,000,000</td>
+              <td className="p-3">PKR 264,500</td>
+              <td className="p-3">PKR 3,174,000 (26.45%)</td>
+              <td className="p-3">PKR 4,884</td>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">PKR 735,093</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      {/* Statutory Provenance */}
+      {/* H2 #2: Reverse Net-to-Gross Salary Solver */}
       <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Statutory Provenance &amp; Ruleset Details
+        Reverse Net-to-Gross Salary Solver in PKR for Job Offers
       </h2>
-      <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400 mb-6 space-y-2">
-        <div><strong>Ruleset Identifier:</strong> PK-SALARY-2026.1</div>
-        <div><strong>Source Authority:</strong> Federal Board of Revenue (FBR) Pakistan</div>
-        <div><strong>Tax Year / Fiscal Basis:</strong> Tax Year 2026–2027 (Finance Act 2024 Framework)</div>
-        <div><strong>Status:</strong> Verified Statutory Model (100% Code Verified)</div>
-        <div><strong>Last Verified:</strong> 2026-07-01</div>
-        <div>
-          <strong>Documented Statutory Limitations &amp; Exclusions:</strong>
-          <ul className="list-disc pl-5 mt-1 space-y-1 text-xs">
-            <li>Provincial professional taxes (e.g., Punjab / Sindh professional tax schedules)</li>
-            <li>Charitable tax credits under Section 61 and educational credits</li>
-            <li>Advance adjustable withholding taxes (e.g., motor vehicle, electricity, banking)</li>
-          </ul>
+      <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
+        Negotiating a job offer in Lahore, Karachi, or Islamabad usually starts with the monthly
+        take-home figure you need in your bank account. Instead of guessing gross numbers by trial
+        and error, our built-in <strong>reverse salary calculator for Pakistan</strong> solves{' '}
+        <strong>gross salary from net salary</strong> automatically across FY 2026–27 FBR slabs,
+        EOBI, Clause 139 medical allowance, and Zakat/PF deductions.
+      </p>
+      <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 text-sm text-slate-700 dark:text-slate-300 mb-6 space-y-1.5">
+        <div className="font-bold text-slate-900 dark:text-slate-100">
+          Worked Reverse Net-to-Gross Example (FY 2026–27)
         </div>
+        <p className="m-0 text-xs sm:text-sm leading-relaxed">
+          Suppose you want <strong>PKR 200,000/month (PKR 2,400,000/year) net take-home pay</strong>{' '}
+          with standard ICT EOBI (PKR 407/month) and no Clause 139 medical exemption. The{' '}
+          <strong>net-to-gross salary calculator</strong> solves for a required gross package of{' '}
+          <strong>PKR 216,759/month (PKR 2,601,105/year)</strong>: FBR income tax is PKR
+          196,221/year (PKR 16,352/month) and employee EOBI is PKR 4,884/year (PKR 407/month),
+          leaving exactly PKR 2,400,000/year net. Click <em>Apply Gross</em> in the solver to load
+          the full slab audit immediately.
+        </p>
       </div>
 
-            {/* 5-Column Country-Specific Competitor Comparison Matrix */}
-      <h2 id="competitor-comparison" className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Pakistan Salary Calculator Comparison: KivaroTools vs. TaxCalculatorPakistan.com &amp; PwC / FBR Tax Portals
+      {/* H2 #3: Clause 139 Medical Allowance & Section 60 Zakat / PF */}
+      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
+        Clause 139 Medical Allowance (10%) &amp; Section 60 Zakat / PF Deductions
       </h2>
-      <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
-        See how KivaroTools compares against leading Pakistan payroll and tax calculators across statutory accuracy (FBR & EOBI), pre-tax relief modeling, reverse net-to-gross solving, and client-side privacy:
+      <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
+        Two legitimate payroll reliefs can significantly reduce your monthly FBR withholding when
+        your compensation package is structured properly:
+      </p>
+      <ul className="list-disc pl-6 space-y-2.5 text-sm text-slate-600 dark:text-slate-400 mb-6">
+        <li>
+          <strong>10% Tax-Exempt Medical Allowance (Clause 139, Part I, Second Schedule):</strong>{' '}
+          When your employment contract pays a cash medical allowance and your employer does not
+          separately provide free medical or hospitalization reimbursement, up to{' '}
+          <strong>10% of basic salary</strong> is exempt from FBR tax. Because gross pay equals
+          basic salary plus the 10% medical allowance (1.1x basic), enabling our{' '}
+          <strong>Pakistan salary calculator with medical allowance</strong> toggle exempts 1/11th
+          of gross and displays your live annual and monthly tax savings. On a{' '}
+          <strong>PKR 250,000/month (PKR 3,000,000/year)</strong> salary in the 20% slab, Clause
+          139 exempts PKR 272,727/year and cuts FBR tax from PKR 276,000 to PKR 221,455 — saving{' '}
+          <strong>PKR 54,545/year (PKR 4,545/month)</strong>.
+        </li>
+        <li>
+          <strong>Section 60 Zakat &amp; Recognized Provident Fund Deduction:</strong> Under{' '}
+          <strong>Section 60 of the Income Tax Ordinance 2001</strong>, Zakat paid under the Zakat
+          and Ushr Ordinance 1980 is a deductible allowance that directly reduces taxable income.
+          Entering an eligible Zakat or deductible fund amount in the{' '}
+          <strong>Zakat / Provident Fund</strong> drawer lowers tax at your marginal slab rate: on a{' '}
+          <strong>PKR 2,400,000/year</strong> salary (20% marginal slab), a PKR 120,000 deduction
+          saves <strong>PKR 24,000/year</strong> in FBR tax, and a PKR 200,000 deduction saves{' '}
+          <strong>PKR 40,000/year</strong>.
+        </li>
+      </ul>
+
+      {/* H2 #4: FY 2026-27 EOBI Contributions & Employer CTC */}
+      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
+        FY 2026–27 EOBI Contributions (ICT, Sindh, Punjab &amp; KP) &amp; Employer CTC
+      </h2>
+      <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
+        Under the Employees&apos; Old-Age Benefits Act, covered employers (generally 5+ employees)
+        contribute <strong>5% employer</strong> and deduct <strong>1% employee</strong> on the
+        notified statutory minimum wage — not on actual gross salary. Effective{' '}
+        <strong>1 July 2026</strong>, EOBI Circular No. 01/2026-27 updated the federal/ICT
+        minimum wage floor to <strong>PKR 40,700/month</strong> (replacing the legacy PKR 37,000
+        floor), while provincial minimum wages vary by jurisdiction. Use the{' '}
+        <strong>EOBI contribution calculator</strong> selector above to match your payroll office:
       </p>
       <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
-        <table className="w-full min-w-[680px] text-left text-sm border-collapse">
+        <table className="w-full min-w-[600px] text-left text-sm border-collapse">
           <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
             <tr>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">Capability / Statutory Feature</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 text-blue-600 dark:text-blue-400 font-bold whitespace-nowrap">KivaroTools (100% Free)</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">TaxCalculatorPakistan.com</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">PwC / FBR Tax Portals</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">Talent.com PK / Hamariweb</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Jurisdiction / Basis</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Min Wage Base</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Employee (1%)</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Employer (5%)</th>
+              <th className="p-3 border-b border-slate-200 dark:border-slate-800">Annual Employer EOBI</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400 tabular-nums">
+            <tr className="bg-emerald-50/40 dark:bg-emerald-950/20">
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">ICT / Federal National Circular (Default)</td>
+              <td className="p-3">PKR 40,700 / mo</td>
+              <td className="p-3 font-semibold">PKR 407 / mo</td>
+              <td className="p-3 font-semibold">PKR 2,035 / mo</td>
+              <td className="p-3">PKR 24,420 / yr</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Sindh Minimum Wage</td>
+              <td className="p-3">PKR 43,000 / mo</td>
+              <td className="p-3">PKR 430 / mo</td>
+              <td className="p-3">PKR 2,150 / mo</td>
+              <td className="p-3">PKR 25,800 / yr</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Punjab &amp; KP Minimum Wage</td>
+              <td className="p-3">PKR 40,000 / mo</td>
+              <td className="p-3">PKR 400 / mo</td>
+              <td className="p-3">PKR 2,000 / mo</td>
+              <td className="p-3">PKR 24,000 / yr</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">Balochistan Minimum Wage</td>
+              <td className="p-3">PKR 37,000 / mo</td>
+              <td className="p-3">PKR 370 / mo</td>
+              <td className="p-3">PKR 1,850 / mo</td>
+              <td className="p-3">PKR 22,200 / yr</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-6">
+        For founders and HR teams estimating <strong>Pakistan employer payroll cost (CTC)</strong>,
+        the Statutory Reconciliation Ledger adds the 5% employer EOBI share on top of contractual
+        gross salary (for example, PKR 250,000/month gross + PKR 2,035 employer EOBI ={' '}
+        <strong>PKR 252,035/month CTC</strong>). Note that provincial social security (PESSI/SESSI)
+        and voluntary gratuity or provident fund matching are excluded from baseline CTC.
+      </p>
+
+      {/* H2 #5: Multi-Period Pay, CSV Export & Competitor Comparison */}
+      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
+        Multi-Period Pay Normalization, CSV Export &amp; Competitor Comparison
+      </h2>
+      <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
+        Most local tax portals only accept monthly or annual inputs. KivaroTools lets you enter
+        compensation across <strong>6 input frequencies</strong> (Annual, Monthly, Biweekly,
+        Weekly, Daily, or Hourly — ideal for hourly-to-annual net pay conversions) and renders a{' '}
+        <strong>9-row Periodic Schedule</strong> plus one-click{' '}
+        <strong>CSV payslip export</strong> (<code>pakistan-payslip-2026-2027.csv</code>) with
+        zero signup.
+      </p>
+
+      <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
+        <table className="w-full min-w-[700px] text-left text-sm border-collapse">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
+            <tr>
+              <th scope="col" className="p-3 border-b border-slate-200 dark:border-slate-800">Capability</th>
+              <th scope="col" className="p-3 border-b border-slate-200 dark:border-slate-800 text-blue-600 dark:text-blue-400 font-bold">KivaroTools</th>
+              <th scope="col" className="p-3 border-b border-slate-200 dark:border-slate-800">MyTaxCalculator.pk</th>
+              <th scope="col" className="p-3 border-b border-slate-200 dark:border-slate-800">TaxCalc.pk</th>
+              <th scope="col" className="p-3 border-b border-slate-200 dark:border-slate-800">Befiler / PakFiler</th>
+              <th scope="col" className="p-3 border-b border-slate-200 dark:border-slate-800">Sonnets LLP / Native Teams</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400">
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">FBR FY 2026–27 (Finance Act 2026), FY 2025–26 & FY 2024–25</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">All 3 Fiscal Years + Live 3-Year Budget Tax Relief Comparison Card</td>
-              <td className="p-3">Single year only</td>
-              <td className="p-3">Static PDF tables</td>
-              <td className="p-3">Outdated slabs</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">FY 2026–27 FBR 8 Slabs &amp; 0% Sec 4AB</th>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">Yes (verified slab audit)</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">Yes</td>
             </tr>
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">10% Tax-Exempt Medical Allowance (Clause 139)</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">1-Click Clause 139 Medical Exemption toggle + Zakat (Sec 60) / PF Drawer</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">1 July 2026 EOBI &amp; Employer CTC</th>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">ICT ₨407 + Sindh / Punjab-KP / Balochistan + CTC</td>
+              <td className="p-3">No EOBI or CTC</td>
+              <td className="p-3">Employee EOBI only (no CTC)</td>
+              <td className="p-3">No EOBI or CTC</td>
+              <td className="p-3">ICT ₨407 + Employer EOBI</td>
+            </tr>
+            <tr>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">1-Click Clause 139 Medical (10%) &amp; Sec 60 Zakat/PF</th>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">Both built-in + live tax-saved readout</td>
               <td className="p-3">None</td>
+              <td className="p-3">PF/VPS only (no 1-click Clause 139)</td>
               <td className="p-3">None</td>
               <td className="p-3">None</td>
             </tr>
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">Mandatory EOBI (₨370/mo Employee & ₨1,850/mo Employer)</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Interactive EOBI toggle + Full Employer CTC Reconciliation Ledger</td>
-              <td className="p-3">None</td>
-              <td className="p-3">None</td>
-              <td className="p-3">None</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">Inline Reverse Net-to-Gross Solver</th>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">Inline solver + 1-click Apply Gross</td>
+              <td className="p-3">Separate page (no reliefs/EOBI)</td>
+              <td className="p-3">Yes (no Clause 139/CTC)</td>
+              <td className="p-3">Forward-only</td>
+              <td className="p-3">Native Teams only (no Zakat/Medical)</td>
             </tr>
             <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">Reverse Net-to-Gross Solver & 9 Pay Periods</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">60-Iteration Reverse Net Solver + 9 Pay Periods + CSV & Print</td>
-              <td className="p-3">Monthly / Annual only</td>
-              <td className="p-3">None</td>
-              <td className="p-3">Basic summary</td>
-            </tr>
-            <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">100% Client-Side Privacy & Speed</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Instant 0ms In-Browser RAM (Zero Server Logging)</td>
-              <td className="p-3">Ad-heavy layout</td>
-              <td className="p-3">Manual math required</td>
-              <td className="p-3">Heavy popups</td>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">6 Inputs / 9-Period Table &amp; CSV Export</th>
+              <td className="p-3 font-semibold text-emerald-700 dark:text-emerald-400">6 inputs, 9 rows, instant CSV</td>
+              <td className="p-3">Monthly / Annual, email gate</td>
+              <td className="p-3">PDF only (no CSV)</td>
+              <td className="p-3">Monthly / Annual, no CSV</td>
+              <td className="p-3">Sonnets Excel / Native Teams CTA</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      {/* Programmatic Long-Tail Search Intent & Statutory Coverage (26+ Queries) */}
-      <div className="my-8 p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 not-prose">
-        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3">
-          Pakistan Statutory Tax &amp; Payroll Search Coverage (26 Verified Long-Tail Intents)
-        </h3>
-        <div className="flex flex-wrap gap-1.5">
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan salary calculator 2026</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan take home pay calculator pkr</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan gross to net salary after tax</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan income tax brackets and slabs (FBR & EOBI)</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan monthly biweekly weekly daily hourly paycheck</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan reverse net to gross target salary solver</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan total employer cost of employment ctc</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan employee social security contribution cap</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan effective tax rate vs marginal tax bracket</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan pre tax pension retirement deduction calculator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">how much tax do i pay on my salary in pakistan</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan annual to monthly and hourly net wage converter</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan expatriate and resident payroll tax comparison</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan job offer gross to net paycheck estimator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan biweekly 26 pay periods vs semi monthly 24 periods</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan daily rate 260 days and hourly rate 2080 hours</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan statutory payroll waterfall ledger csv export</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">free client side pakistan tax calculator zero data logging</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan software engineer and remote worker net pay</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan bonus overtime and gross compensation tax audit</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">fbr salary tax calculator 2026 2027 pakistan finance act 2026 slabs</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">pakistan salaried income tax slabs 0 1 11 20 25 29 32 35 percent</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">10 percent medical allowance exemption clause 139 salary tax pakistan</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">eobi contribution 370 employee 1850 employer pkr salary calculator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">section 60 zakat and provident fund deduction fbr tax calculator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">taxcalculatorpakistan com and hamariweb salary tax calculator alternative</span>
+      {/* H2 #6: Statutory Scope, Exclusions & FAQs */}
+      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
+        Statutory Scope, Exclusions &amp; Pakistan FBR Salary Tax FAQs (2026–27)
+      </h2>
+
+      <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400 mb-6 space-y-2">
+        <div>
+          <strong>Ruleset Identifier:</strong> <span className="font-mono">PK-FBR-2026.3</span>
+        </div>
+        <div>
+          <strong>Source Authority:</strong> Federal Board of Revenue (FBR) &amp; Employees&apos;
+          Old-Age Benefits Institution (EOBI)
+        </div>
+        <div>
+          <strong>Active Tax Year:</strong> FY 2026–27 / Tax Year 2027 (1 July 2026 – 30 June 2027,
+          Finance Act 2026)
+        </div>
+        <div>
+          <strong>Last Verified:</strong> 1 December 2026 — if a new Finance Act takes effect on 1
+          July and rates need updating,{' '}
+          <a
+            href={TAX_YEAR_UPDATE_MAILTO}
+            className="text-blue-600 dark:text-blue-400 underline"
+          >
+            email {CONTACT_EMAIL}
+          </a>{' '}
+          or message us via{' '}
+          <Link href="/contact" className="text-blue-600 dark:text-blue-400 underline">
+            /contact
+          </Link>
+          .
+        </div>
+        <div>
+          <strong>Documented Statutory Exclusions (Not Modeled Here):</strong>
+          <ul className="list-disc pl-5 mt-1 space-y-1 text-xs">
+            <li>
+              Section 154A freelancer / IT export final tax regime (PSEB 0.25% / 1% on export
+              proceeds)
+            </li>
+            <li>
+              Non-salaried individual, sole-proprietor, and AOP business tax slabs (up to 45% + 10%
+              surcharge)
+            </li>
+            <li>
+              Provincial social security (PESSI / SESSI / ESSI) and Punjab/Sindh/KP professional
+              taxes
+            </li>
+            <li>
+              Section 61 charitable donation tax credits, educational credits, and Section 13
+              company vehicle perquisites
+            </li>
+          </ul>
         </div>
       </div>
 
-      {/* Frequently Asked Questions */}
-      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Frequently Asked Questions (FBR Salary Tax &amp; Payroll)
-      </h2>
+      {/* FAQ Accordion */}
       <div className="space-y-3 mb-6 not-prose">
         {PAKISTAN_SALARY_FAQS.map((faq, index) => (
           <details
@@ -320,7 +511,9 @@ export default function PakistanSalaryCalculatorSeo() {
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
                 {faq.question}
               </h3>
-              <span className="text-slate-400 group-open:rotate-180 transition-transform">&#9662;</span>
+              <span className="text-slate-400 group-open:rotate-180 transition-transform shrink-0">
+                &#9662;
+              </span>
             </summary>
             <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400 m-0">
               {faq.answer}
@@ -329,15 +522,15 @@ export default function PakistanSalaryCalculatorSeo() {
         ))}
       </div>
 
-      {/* Related Calculators & Internal Links */}
+      {/* Related Calculators & Verified Internal Links */}
       <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800">
-        <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-3">
-          Related Calculators &amp; International Salary Comparisons
-        </h4>
-        <div className="flex flex-wrap gap-2 text-xs">
+        <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-3">
+          Related Salary &amp; Finance Calculators
+        </h3>
+        <div className="flex flex-wrap gap-2 text-xs not-prose">
           <Link
             href="/finance/salary-calculator"
-            className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900 hover:underline"
+            className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900 hover:underline font-medium"
           >
             22-Country Salary Hub
           </Link>
@@ -345,7 +538,7 @@ export default function PakistanSalaryCalculatorSeo() {
             href="/finance/salary-calculator/united-arab-emirates"
             className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
           >
-            UAE Salary Calculator (0% PIT)
+            UAE Salary Calculator (0% Tax)
           </Link>
           <Link
             href="/finance/salary-calculator/saudi-arabia"
@@ -358,6 +551,18 @@ export default function PakistanSalaryCalculatorSeo() {
             className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
           >
             UK Salary Calculator (PAYE)
+          </Link>
+          <Link
+            href="/finance/salary-calculator/canada"
+            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            Canada Salary Calculator (CRA)
+          </Link>
+          <Link
+            href="/finance/salary-calculator/united-states"
+            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            US Salary Calculator (IRS)
           </Link>
           <Link
             href="/finance/crypto-converter"
@@ -375,9 +580,11 @@ export default function PakistanSalaryCalculatorSeo() {
       </div>
 
       <div className="mt-6 p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl text-xs text-amber-800 dark:text-amber-300">
-        <strong>Disclaimer:</strong> This calculation is for individual financial planning and gross-to-net estimation.
-        Actual payroll withholding may vary based on localized municipal levies, specific tax codes, benefits in kind,
-        and personal filing circumstances. It does not constitute formal legal, accounting, or tax advice.
+        <strong>YMYL Accuracy Disclaimer:</strong> This calculator provides FY 2026–27 FBR
+        gross-to-net salary estimates for personal planning and offer comparison. Actual employer
+        withholding under Section 149 may differ based on company benefit structures, adjustable
+        withholding taxes, or individual filing status. It does not constitute formal legal,
+        accounting, or tax advice.
       </div>
     </article>
   );

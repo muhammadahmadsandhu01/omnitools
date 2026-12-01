@@ -73,8 +73,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'PKR',
     symbol: '₨',
     defaultTaxYear: '2026-2027',
-    rulesetId: 'PK-FBR-2026.2',
-    sourceAuthority: 'Federal Board of Revenue (FBR)',
+    rulesetId: 'PK-FBR-2026.3',
+    sourceAuthority: 'Federal Board of Revenue (FBR) & EOBI',
   },
   US: {
     code: 'US',
@@ -112,9 +112,9 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     flag: '🇮🇳',
     currency: 'INR',
     symbol: '₹',
-    defaultTaxYear: 'FY 2025-2026 (AY 2026-2027)',
-    rulesetId: 'IN-CBDT-2026.2',
-    sourceAuthority: 'Income Tax Department (CBDT)',
+    defaultTaxYear: 'FY 2026-27 (AY 2027-28)',
+    rulesetId: 'IN-CBDT-2026.3',
+    sourceAuthority: 'Income Tax Department of India (CBDT)',
   },
   CA: {
     code: 'CA',
@@ -142,9 +142,9 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     flag: '🇸🇬',
     currency: 'SGD',
     symbol: '$',
-    defaultTaxYear: 'YA 2026',
+    defaultTaxYear: '2026',
     rulesetId: 'SG-IRAS-2026.2',
-    sourceAuthority: 'Inland Revenue Authority of Singapore (IRAS)',
+    sourceAuthority: 'Inland Revenue Authority of Singapore (IRAS) & CPF Board',
   },
   AE: {
     code: 'AE',
@@ -174,7 +174,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '€',
     defaultTaxYear: '2026',
     rulesetId: 'FR-DGFIP-2026.2',
-    sourceAuthority: 'Direction Générale des Finances Publiques (DGFiP)',
+    sourceAuthority: 'Direction Générale des Finances Publiques (DGFiP) & URSSAF',
   },
   JP: {
     code: 'JP',
@@ -184,7 +184,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '¥',
     defaultTaxYear: '2026',
     rulesetId: 'JP-NTA-2026.2',
-    sourceAuthority: 'National Tax Agency (NTA)',
+    sourceAuthority: 'National Tax Agency (NTA) & MHLW / Kyokai Kenpo',
   },
   CH: {
     code: 'CH',
@@ -559,8 +559,8 @@ export function generateStaticParams() {
 
 export const COUNTRY_SEO_META: Record<string, { title: string; description: string }> = {
   'pakistan': {
-    title: 'Salary Tax Calculator Pakistan 2026-27 (FBR)',
-    description: 'Calculate monthly in-hand salary and FBR income tax in Pakistan (PKR) for FY 2026-2027. Includes latest FBR salaried tax slabs, surcharge, and EOBI net pay.',
+    title: 'Pakistan Salary Tax Calculator 2026–27 (FBR)',
+    description: 'Calculate 2026-27 Pakistan take-home pay with Finance Act 2026 FBR slabs, 10% medical exemption, Zakat/PF, EOBI, reverse solver, and CSV export.',
   },
   'united-states': {
     title: 'US Salary Calculator 2026 — Net Pay, FICA & State',
@@ -575,8 +575,8 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
     description: 'Calculate 2026 Germany net salary (Brutto-Netto), reverse net-to-gross pay, Steuerklasse I–VI, 2026 BBG caps, employer cost & CSV export. Free.',
   },
   'india': {
-    title: 'India In-Hand Salary Calculator FY 2026-27',
-    description: 'Calculate monthly in-hand salary from CTC in India (INR) for FY 2025-26 / AY 2026-27. Compare New vs Old Tax Regime slabs, Section 87A rebate, EPF, and cess.',
+    title: 'India Salary Calculator FY 2026-27',
+    description: 'Calculate India FY 2026-27 net salary under New vs Old Tax Regime, ₹12.75L zero-tax rebate, and reverse in-hand-to-gross pay with instant CSV export.',
   },
   'canada': {
     title: 'Canada Net to Gross & Salary Calculator 2026',
@@ -588,7 +588,7 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
   },
   'singapore': {
     title: 'Singapore Salary & CPF Calculator 2026 (SGD)',
-    description: 'Calculate Singapore net take-home pay in SGD for YA 2026. Includes IRAS progressive resident tax (2%–24%) and Citizen/PR CPF (20% employee, 17% employer).',
+    description: 'Calculate 2026 Singapore net take-home pay, IRAS income tax, S$8,000 CPF ceiling, employer CPF cost, SRS relief & 6 pay periods with CSV export.',
   },
   'united-arab-emirates': {
     title: 'UAE & Dubai Salary Calculator 2026',
@@ -599,12 +599,12 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
     description: 'Calculate Saudi Arabia net take-home salary in SAR for Saudi nationals and expats. Includes 0% income tax, GOSI pension & SANED deductions, and employer cost.',
   },
   'france': {
-    title: 'France Net Salary Calculator 2026 (Brut/Net)',
-    description: 'Calculate French net take-home salary (Salaire Brut en Net) in EUR for 2026. Includes CGI progressive income tax (0%–45%), 10% deduction, and social charges.',
+    title: 'France Salary Calculator 2026 (Brut to Net)',
+    description: 'Calculate 2026 France net salary (Brut en Net), DGFiP income tax, 10% abattement, URSSAF charges, PER relief, employer cost & reverse net-to-gross.',
   },
   'japan': {
-    title: 'Japan Take-Home Salary Calculator 2026 (JPY)',
-    description: 'Calculate Japan net salary in JPY for 2026. Includes employment income deduction, NTA national income tax, 10% resident tax, and Shakai Hoken social insurance.',
+    title: 'Japan Salary Calculator 2026 (JPY)',
+    description: 'Calculate 2026 Japan net take-home pay (Tedori), NTA income tax, 10% resident tax, Shakai Hoken, employer cost, iDeCo & 6 pay periods with CSV.',
   },
   'switzerland': {
     title: 'Switzerland Salary Calculator 2026',

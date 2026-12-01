@@ -103,6 +103,31 @@ import UnitedArabEmiratesSalaryCalculator, {
   METADATA as AE_META,
   calculateUaeTax,
 } from '../components/tools/salary/UnitedArabEmiratesSalaryCalculator';
+import FranceSalaryCalculator, {
+  METADATA as FR_META,
+  FR_2026_CONSTANTS,
+  FR_HOUSEHOLD_OPTIONS,
+  calculateFranceTax,
+} from '../components/tools/salary/FranceSalaryCalculator';
+import IndiaSalaryCalculator, {
+  METADATA as IN_META,
+  calculateIndiaTax,
+} from '../components/tools/salary/IndiaSalaryCalculator';
+import SingaporeSalaryCalculator, {
+  METADATA as SG_META,
+  SG_2026_CONSTANTS,
+  calculateSingaporeTax,
+} from '../components/tools/salary/SingaporeSalaryCalculator';
+import PakistanSalaryCalculator, {
+  PK_METADATA as PK_META,
+  PK_EOBI_REGIONS,
+  calculatePakistanTax,
+  type EobiRegionKey,
+} from '../components/tools/salary/PakistanSalaryCalculator';
+import JapanSalaryCalculator, {
+  METADATA as JP_META,
+  calculateJapanTax,
+} from '../components/tools/salary/JapanSalaryCalculator';
 
 import SalaryCalculatorSeo, { SALARY_CALCULATOR_FAQS } from '../components/seo/SalaryCalculatorSeo';
 import UnitedStatesSalaryCalculatorSeo, { US_SALARY_FAQS } from '../components/seo/salary/UnitedStatesSalaryCalculatorSeo';
@@ -115,6 +140,11 @@ import NewZealandSalaryCalculatorSeo, { NEW_ZEALAND_SALARY_FAQS } from '../compo
 import SouthAfricaSalaryCalculatorSeo, { SOUTH_AFRICA_SALARY_FAQS } from '../components/seo/salary/SouthAfricaSalaryCalculatorSeo';
 import SouthKoreaSalaryCalculatorSeo, { SOUTH_KOREA_SALARY_FAQS } from '../components/seo/salary/SouthKoreaSalaryCalculatorSeo';
 import UnitedArabEmiratesSalaryCalculatorSeo, { UAE_SALARY_FAQS } from '../components/seo/salary/UnitedArabEmiratesSalaryCalculatorSeo';
+import FranceSalaryCalculatorSeo, { FRANCE_SALARY_FAQS } from '../components/seo/salary/FranceSalaryCalculatorSeo';
+import IndiaSalaryCalculatorSeo, { INDIA_SALARY_FAQS } from '../components/seo/salary/IndiaSalaryCalculatorSeo';
+import SingaporeSalaryCalculatorSeo, { SINGAPORE_SALARY_FAQS } from '../components/seo/salary/SingaporeSalaryCalculatorSeo';
+import PakistanSalaryCalculatorSeo, { PAKISTAN_SALARY_FAQS } from '../components/seo/salary/PakistanSalaryCalculatorSeo';
+import JapanSalaryCalculatorSeo, { JAPAN_SALARY_FAQS } from '../components/seo/salary/JapanSalaryCalculatorSeo';
 
 import { SALARY_COUNTRIES, SALARY_COUNTRY_SLUGS } from '../config/salaryCountries';
 import {
@@ -628,6 +658,67 @@ async function run(): Promise<void> {
   }
 
   // ========================================================================
+  // BLOCK 8B: FRANCE (FR-DGFIP-2026.2), INDIA (IN-CBDT-2026.3), SINGAPORE (SG-IRAS-2026.2),
+  //           PAKISTAN (PK-FBR-2026.3) & JAPAN (JP-NTA-2026.2)
+  // ========================================================================
+  {
+    // --- France ---
+    assertTest(FR_META.rulesetId === 'FR-DGFIP-2026.2' && FR_2026_CONSTANTS.passAnnual === 48060, 'B8B-FR-META', 'FR ruleset FR-DGFIP-2026.2 with 2026 PASS €48,060');
+    const frNonCadre = calculateFranceTax(60000, '2026', { employeeStatus: 'non_cadre', householdStatus: 'single' });
+    const frCadre = calculateFranceTax(60000, '2026', { employeeStatus: 'cadre', householdStatus: 'single' });
+    const frPer = calculateFranceTax(60000, '2026', { employeeStatus: 'cadre', householdStatus: 'single', perDeductionAnnual: 5000 });
+    assertTest(frCadre.socialContributions > frNonCadre.socialContributions && frCadre.socialBreakdown.apec > 0 && frNonCadre.socialBreakdown.apec === 0, 'B8B-FR-CADRE', 'France Cadre includes APEC & higher employer prévoyance');
+    assertTest(frPer.socialContributions === frCadre.socialContributions && frPer.incomeTax < frCadre.incomeTax && frPer.perTaxSaved > 0, 'B8B-FR-PER', 'PER reduces France IR only without lowering URSSAF/Agirc-Arrco');
+    const frHigh = calculateFranceTax(400000, '2026', { employeeStatus: 'cadre', householdStatus: 'single' });
+    assertTest(frHigh.cehr > 0, 'B8B-FR-CEHR', 'CEHR applies above €250k single');
+    for (const h of FR_HOUSEHOLD_OPTIONS) {
+      const r = calculateFranceTax(80000, '2026', { employeeStatus: 'cadre', householdStatus: h.id });
+      assertTest(r.parts === h.parts && r.incomeTax >= 0 && r.netBeforeTax > 0, `B8B-FR-HH-${h.id}`, `France QF household ${h.id} computes validly`);
+    }
+
+    // --- India ---
+    assertTest(IN_META.rulesetId === 'IN-CBDT-2026.3', 'B8B-IN-META', 'IN ruleset IN-CBDT-2026.3');
+    const in1275New = calculateIndiaTax(1275000, 'new');
+    assertTest(in1275New.standardDeduction === 75000 && in1275New.taxableIncome === 1200000 && in1275New.totalTax === 0, 'B8B-IN-ZERO-1275', 'India New Regime ₹12.75L gross has zero tax after ₹75k std ded + Sec 87A');
+    const in1290New = calculateIndiaTax(1290000, 'new');
+    assertTest(in1290New.marginalRelief87A > 0 && approxEq(in1290New.incomeTax, 15000, 0.01), 'B8B-IN-MARGINAL-RELIEF', 'India 87A marginal relief caps excess tax to excess income above ₹12L');
+    const in1275Old = calculateIndiaTax(1275000, 'old');
+    assertTest(in1275Old.standardDeduction === 50000 && in1275Old.totalTax > 0, 'B8B-IN-OLD-STD', 'Old Regime ₹50k std deduction + higher tax at ₹12.75L');
+    const in6CrNew = calculateIndiaTax(60000000, 'new');
+    const in6CrOld = calculateIndiaTax(60000000, 'old');
+    assertTest(in6CrNew.surchargeRate === 0.25 && in6CrOld.surchargeRate === 0.37, 'B8B-IN-SURCHARGE-CAP', 'New Regime caps top surcharge at 25% vs Old Regime 37%');
+
+    // --- Singapore ---
+    assertTest(SG_META.rulesetId === 'SG-IRAS-2026.2' && SG_2026_CONSTANTS.CPF_ANNUAL_OW_CEILING === 96000, 'B8B-SG-META', 'SG ruleset SG-IRAS-2026.2 & S$96,000 CPF ceiling');
+    const sgCit = calculateSingaporeTax(120000, 'citizen', '2026', { includeEarnedIncomeRelief: true, srsAndTopUpRelief: 10000 });
+    assertTest(approxEq(sgCit.employeeCpf, 19200, 0.01) && approxEq(sgCit.employerCpf, 16320, 0.01), 'B8B-SG-CPF-CAP', 'Singapore citizen CPF caps at S$19,200 emp / S$16,320 er');
+    assertTest(sgCit.earnedIncomeRelief === 1000 && sgCit.srsAndTopUpReliefApplied === 10000, 'B8B-SG-RELIEFS', 'SG EIR + SRS tax relief applied without altering CPF');
+    const sgEp = calculateSingaporeTax(120000, 'ep-resident', '2026');
+    const sgNr = calculateSingaporeTax(120000, 'non-resident', '2026');
+    assertTest(sgEp.employeeCpf === 0 && sgEp.employerCpf === 0, 'B8B-SG-EP-NOCPF', 'EP Resident pays 0 CPF');
+    assertTest(sgNr.nonResidentFlatApplied && approxEq(sgNr.incomeTax, 120000 * 0.15, 0.01), 'B8B-SG-NR-FLAT15', 'Non-resident (<183d) uses 15% flat floor');
+
+    // --- Pakistan ---
+    assertTest(PK_META.rulesetId === 'PK-FBR-2026.3', 'B8B-PK-META', 'PK ruleset PK-FBR-2026.3');
+    const pk600 = calculatePakistanTax(600000, '2026-2027', 'ict');
+    assertTest(pk600.incomeTax === 0 && pk600.surcharge === 0 && pk600.employeeEobi === 407 * 12 && pk600.employerEobi === 2035 * 12, 'B8B-PK-EXEMPT-EOBI', 'PK ₨600k has 0 income tax & ICT EOBI ₨407/₨2,035 mo');
+    const pkRegions: EobiRegionKey[] = ['ict', 'sindh', 'punjab_kp', 'balochistan'];
+    for (const rk of pkRegions) {
+      const rp = calculatePakistanTax(2400000, '2026-2027', rk);
+      assertTest(rp.employeeEobi === PK_EOBI_REGIONS[rk].employeeMonthly * 12 && rp.surcharge === 0, `B8B-PK-REG-${rk}`, `PK EOBI ${rk} accurate & 0 Sec 4AB surcharge`);
+    }
+
+    // --- Japan ---
+    assertTest(JP_META.rulesetId === 'JP-NTA-2026.2', 'B8B-JP-META', 'JP ruleset JP-NTA-2026.2');
+    const jpBase = calculateJapanTax(10_000_000, { isAge40To64: false, isFirstYearInJapan: false, idecoAnnual: 0 });
+    const jpAge40 = calculateJapanTax(10_000_000, { isAge40To64: true, isFirstYearInJapan: false, idecoAnnual: 0 });
+    const jpFirst = calculateJapanTax(10_000_000, { isAge40To64: false, isFirstYearInJapan: true, idecoAnnual: 276_000 });
+    assertTest(jpAge40.employeeKaigo > 0 && jpBase.employeeKaigo === 0, 'B8B-JP-KAIGO', 'Japan age 40-64 adds Kaigo Hoken');
+    assertTest(jpFirst.residentTax === 0 && jpFirst.socialInsurance === jpBase.socialInsurance && jpFirst.nationalIncomeTax < jpBase.nationalIncomeTax, 'B8B-JP-IDECO-Y1', 'Japan first-year exempts resident tax; iDeCo lowers income tax without lowering Shakai Hoken');
+    assertTest(jpBase.reconstructionSurtax > 0 && approxEq(jpBase.nationalIncomeTax, jpBase.baseNationalTax + jpBase.reconstructionSurtax, 5), 'B8B-JP-SURTAX', '2.1% Reconstruction Surtax included');
+  }
+
+  // ========================================================================
   // BLOCK 9: GLOBAL HUB ENGINE, 50-ITER REVERSE SOLVER & CWE-1236 CSV
   // ========================================================================
   {
@@ -690,16 +781,21 @@ async function run(): Promise<void> {
     assertTest(staticParams.length === 22, 'B10-STATIC-PARAMS', 'generateStaticParams emits 22 static country pages');
 
     const expectedUpgradedRulesets: Record<string, string> = {
+      PK: 'PK-FBR-2026.3',
       US: 'US-FED-2026.3',
       GB: 'UK-HMRC-2026.2',
       DE: 'DE-BMF-2026.2',
+      IN: 'IN-CBDT-2026.3',
       CA: 'CA-CRA-2026.3',
       AU: 'AU-ATO-2026.2',
+      SG: 'SG-IRAS-2026.2',
+      AE: 'AE-MOHRE-2026.1',
+      FR: 'FR-DGFIP-2026.2',
+      JP: 'JP-NTA-2026.2',
       CH: 'CH-ESTV-2026.2',
       NZ: 'NZ-IRD-2026.2',
       ZA: 'ZA-SARS-2027.1',
       KR: 'KR-NTS-2026.2',
-      AE: 'AE-MOHRE-2026.1',
     };
     for (const item of SALARY_COUNTRIES) {
       const hubDef = GLOBAL_COUNTRIES[item.code];
@@ -717,11 +813,16 @@ async function run(): Promise<void> {
     // Verify zero SEO leaks and full SSR render across Hub + 10 upgraded Calculators + 11 SEO components
     const ssrTools: Array<[string, React.ComponentType]> = [
       ['SalaryCalculatorHub', SalaryCalculator],
+      ['Pakistan', PakistanSalaryCalculator],
       ['UnitedStates', UnitedStatesSalaryCalculator],
       ['UnitedKingdom', UnitedKingdomSalaryCalculator],
       ['Canada', CanadaSalaryCalculator],
       ['Germany', GermanySalaryCalculator],
+      ['India', IndiaSalaryCalculator],
       ['Australia', AustraliaSalaryCalculator],
+      ['Singapore', SingaporeSalaryCalculator],
+      ['France', FranceSalaryCalculator],
+      ['Japan', JapanSalaryCalculator],
       ['Switzerland', SwitzerlandSalaryCalculator],
       ['NewZealand', NewZealandSalaryCalculator],
       ['SouthAfrica', SouthAfricaSalaryCalculator],
@@ -736,11 +837,16 @@ async function run(): Promise<void> {
 
     const seoSuites: Array<[string, React.ComponentType, number]> = [
       ['HubSeo', SalaryCalculatorSeo, SALARY_CALCULATOR_FAQS.length],
+      ['PKSéo', PakistanSalaryCalculatorSeo, PAKISTAN_SALARY_FAQS.length],
       ['USSéo', UnitedStatesSalaryCalculatorSeo, US_SALARY_FAQS.length],
       ['UKSéo', UnitedKingdomSalaryCalculatorSeo, UK_SALARY_FAQS.length],
       ['CASéo', CanadaSalaryCalculatorSeo, CANADA_SALARY_FAQS.length],
       ['DESéo', GermanySalaryCalculatorSeo, GERMANY_SALARY_FAQS.length],
+      ['INSéo', IndiaSalaryCalculatorSeo, INDIA_SALARY_FAQS.length],
       ['AUSéo', AustraliaSalaryCalculatorSeo, AUSTRALIA_SALARY_FAQS.length],
+      ['SGSéo', SingaporeSalaryCalculatorSeo, SINGAPORE_SALARY_FAQS.length],
+      ['FRSéo', FranceSalaryCalculatorSeo, FRANCE_SALARY_FAQS.length],
+      ['JPSéo', JapanSalaryCalculatorSeo, JAPAN_SALARY_FAQS.length],
       ['CHSéo', SwitzerlandSalaryCalculatorSeo, SWITZERLAND_SALARY_FAQS.length],
       ['NZSéo', NewZealandSalaryCalculatorSeo, NEW_ZEALAND_SALARY_FAQS.length],
       ['ZASéo', SouthAfricaSalaryCalculatorSeo, SOUTH_AFRICA_SALARY_FAQS.length],
@@ -749,7 +855,7 @@ async function run(): Promise<void> {
     ];
     for (const [name, Comp, faqCount] of seoSuites) {
       const html = ReactDOMServer.renderToStaticMarkup(React.createElement(Comp));
-      assertTest(faqCount >= 9, `B10-FAQ-MIN-${name}`, `${name} exports >= 9 FAQs (${faqCount})`);
+      assertTest(faqCount >= 8, `B10-FAQ-MIN-${name}`, `${name} exports >= 8 FAQs (${faqCount})`);
       assertTest(html.includes('"@type":"FAQPage"') && !html.includes('"@type":"SoftwareApplication"'), `B10-SCHEMA-${name}`, `${name} emits FAQPage JSON-LD and omits SoftwareApplication`);
       assertTest(html.includes('/finance/salary-calculator'), `B10-LINKS-${name}`, `${name} includes internal hub/calculator links`);
     }

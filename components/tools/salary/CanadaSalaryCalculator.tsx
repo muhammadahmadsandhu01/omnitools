@@ -668,6 +668,42 @@ export default function CanadaSalaryCalculator() {
         </div>
       </header>
 
+      {/* Statutory Metadata Context Box */}
+      <div className="bg-slate-50 dark:bg-slate-900/60 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 space-y-2.5">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-medium">
+          <div>
+            <span className="text-slate-400 block text-[11px]">Authority</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              {METADATA.sourceAuthority}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-400 block text-[11px]">Ruleset</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              {METADATA.rulesetId}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-400 block text-[11px]">Tax Year</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              {METADATA.defaultTaxYear} (Active)
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-400 block text-[11px]">Last Verified</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              {METADATA.lastVerifiedDate}
+            </span>
+          </div>
+        </div>
+        <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800/60 text-[11px] leading-relaxed">
+          <span className="font-semibold text-slate-700 dark:text-slate-300">
+            2026 Statutory Scope:{' '}
+          </span>
+          {METADATA.calculationScope}
+        </div>
+      </div>
+
       {/* Input Section */}
       <div className="bg-white dark:bg-[#0f172a] rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-gray-200 dark:border-slate-800 shadow-sm space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
@@ -693,8 +729,8 @@ export default function CanadaSalaryCalculator() {
                 aria-invalid={Boolean(grossValidation.error)}
                 aria-describedby={grossValidation.error ? `${formId}-salary-error` : undefined}
                 className={`w-full pl-11 pr-4 py-3 min-h-[46px] bg-gray-50/70 dark:bg-[#0a0f1a] border rounded-xl text-base font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all tabular-nums ${grossValidation.error
-                    ? 'border-rose-400 dark:border-rose-600 focus:ring-rose-500'
-                    : 'border-gray-200 dark:border-slate-800 focus:ring-blue-500'
+                  ? 'border-rose-400 dark:border-rose-600 focus:ring-rose-500'
+                  : 'border-gray-200 dark:border-slate-800 focus:ring-blue-500'
                   }`}
               />
             </div>
@@ -770,8 +806,8 @@ export default function CanadaSalaryCalculator() {
                   }
                 }}
                 className={`py-2.5 px-3 min-h-[44px] rounded-xl text-xs font-semibold transition-all border ${frequency === freq
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                    : 'bg-gray-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:bg-gray-100 dark:hover:bg-slate-700'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                  : 'bg-gray-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:bg-gray-100 dark:hover:bg-slate-700'
                   }`}
               >
                 {label}
@@ -1278,8 +1314,8 @@ export default function CanadaSalaryCalculator() {
                     type="button"
                     onClick={() => setBracketView('federal')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${bracketView === 'federal'
-                        ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                       }`}
                   >
                     Federal (CRA)
@@ -1288,8 +1324,8 @@ export default function CanadaSalaryCalculator() {
                     type="button"
                     onClick={() => setBracketView('provincial')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${bracketView === 'provincial'
-                        ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                       }`}
                   >
                     {selectedProvince.name}
