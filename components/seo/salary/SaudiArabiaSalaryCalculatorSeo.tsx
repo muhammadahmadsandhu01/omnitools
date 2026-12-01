@@ -7,54 +7,49 @@ export interface FaqItem {
 
 export const SAUDI_SALARY_FAQS: FaqItem[] = [
   {
-    question: 'Do expatriates pay income tax or GOSI in Saudi Arabia?',
+    question: 'Do expats pay personal income tax or GOSI in Saudi Arabia in 2026?',
     answer:
-      'No. Expatriate employees working in Saudi Arabia pay 0% personal income tax and 0% employee GOSI deductions, meaning their net take-home salary equals 100% of their contractual gross salary. Employers pay a 2.0% GOSI Occupational Hazards contribution on behalf of expatriate staff.',
+      'No. Under ZATCA regulations, Saudi Arabia levies 0% personal income tax on employment salaries for both expatriates and Saudi nationals. Salaried expats also pay 0% employee GOSI, meaning take-home pay equals 100% of contractual gross salary (before any voluntary savings). Employers pay a mandatory 2% GOSI Occupational Hazards contribution on Basic Salary plus Housing Allowance up to SAR 45,000/month.',
   },
   {
-    question: "How much is deducted for GOSI from a Saudi National's salary?",
+    question: 'How much GOSI is deducted from a Saudi national vs. an expatriate salary in 2026?',
     answer:
-      'Under the standard GOSI schedule, Saudi nationals have 9.75% deducted from their basic salary plus housing allowance (9.0% for the Annuity pension branch and 0.75% for SANED unemployment insurance). The employer contributes an additional 11.75%.',
+      'Expatriates have 0% GOSI deducted from their salary (2% employer Occupational Hazards only). Legacy Saudi nationals first registered with GOSI before 3 July 2024 pay 9.75% employee GOSI (9.0% Annuities + 0.75% SANED) and their employer pays 11.75%. New-system Saudi nationals first registered on or after 3 July 2024 pay 10.75% employee GOSI (10.0% Annuities + 0.75% SANED) and their employer pays 12.75% from 1 July 2026 through 30 June 2027.',
   },
   {
-    question: 'What is the maximum monthly salary cap for GOSI in Saudi Arabia?',
+    question: 'What changed on 1 July 2026 for newly hired Saudi nationals under the New Social Insurance Law?',
     answer:
-      'GOSI contributions are subject to a statutory wage ceiling of SAR 45,000 per month (SAR 540,000 per year). Any salary earned above SAR 45,000/month is exempt from additional GOSI deductions, capping the maximum employee contribution at SAR 4,387.50/month.',
+      'Under Royal Decree M/273 (effective 3 July 2024), Saudi nationals entering the labor market for the first time with no prior GOSI contribution history follow a phased annual Annuities increase of +0.5% for both employee and employer every 1 July through 2028. On 1 July 2026, the new-system Annuities rate rose from 9.5% to 10.0% per side, bringing total employee GOSI to 10.75% and employer GOSI to 12.75% (23.5% combined).',
   },
   {
-    question: 'What is SANED in Saudi payroll?',
+    question: 'Does changing employers move a Saudi worker to the new GOSI system?',
     answer:
-      "SANED is Saudi Arabia's mandatory unemployment insurance scheme administered by GOSI. It provides financial compensation and training support to Saudi nationals who lose their jobs for reasons beyond their control. Both employee and employer contribute 0.75% of contributory wages.",
+      'No. GOSI cohort assignment depends on when a Saudi national first registered any contribution period. Employees who had GOSI contributions prior to 3 July 2024 remain permanently under the Legacy 9.75% employee / 11.75% employer schedule even if they switch companies in 2026 or later.',
   },
   {
-    question: 'How do I toggle between Saudi National and Expatriate calculation modes?',
+    question: 'Is GOSI calculated on Basic + Housing Allowance or total Gross Salary?',
     answer:
-      "Inside the calculator workspace above, select either 'Expatriate' (default 0% deduction) or 'Saudi National' (9.75% GOSI deduction) to immediately recalculate your net monthly and annual paycheck.",
+      'GOSI is calculated strictly on Basic Salary plus Housing Allowance (cash or in-kind), subject to a statutory floor of SAR 1,500/month and a ceiling of SAR 45,000/month. Transport, food, and communication allowances are exempt from GOSI. Use the optional Exempt Allowances field in the calculator above to exclude non-housing allowances from the GOSI base.',
   },
   {
-    question: 'How does the Saudi Arabia calculator normalize Annual, Monthly, Biweekly, Weekly, Daily, and Hourly pay periods?',
+    question: 'What is the maximum monthly GOSI deduction and cap in 2026?',
     answer:
-      'All statutory tax brackets and social security ceilings in Saudi Arabia are evaluated on an annualized basis and then normalized across 6 standard payroll frequencies: Annual (1 period), Monthly (12 periods), Biweekly (26 periods), Weekly (52 periods), Daily (260 working days), and Hourly (2,080 standard working hours).',
+      'The statutory GOSI insurable wage ceiling in 2026 is SAR 45,000/month (SAR 540,000/year). For Legacy Saudi nationals (9.75%), the maximum employee deduction is SAR 4,387.50/month (SAR 52,650/year) and maximum employer GOSI is SAR 5,287.50/month (SAR 63,450/year). For New-System Saudi nationals (10.75%), the maximum employee deduction is SAR 4,837.50/month (SAR 58,050/year) and maximum employer GOSI is SAR 5,737.50/month (SAR 68,850/year). For expats, maximum employer Occupational Hazards is SAR 900/month (SAR 10,800/year).',
   },
   {
-    question: 'Does this Saudi Arabia salary calculator compute Total Employer Cost of Employment (CTC)?',
+    question: 'How much does an employer pay on top of a SAR 20,000/month salary in Saudi Arabia?',
     answer:
-      'Yes. Alongside your employee net take-home pay, the Statutory Reconciliation Ledger calculates mandatory employer-side social insurance and payroll contributions on top of contractual gross pay so HR teams and founders can budget true Total Cost of Employment.',
+      'On a SAR 20,000/month (SAR 240,000/year) insurable salary: for an expat, the employer pays SAR 400/month (SAR 4,800/year) at 2% for a total Cost to Company of SAR 20,400/month (SAR 244,800/year). For a Legacy Saudi national (11.75%), employer GOSI is SAR 2,350/month (SAR 28,200/year) for a CTC of SAR 22,350/month. For a New-System Saudi national (12.75%), employer GOSI is SAR 2,550/month (SAR 30,600/year) for a CTC of SAR 22,550/month.',
   },
   {
-    question: 'What is the difference between my marginal tax rate and effective tax rate in Saudi Arabia?',
+    question: 'How do I calculate the gross SAR salary needed for SAR 18,000 or SAR 20,000/month net?',
     answer:
-      'Your marginal tax rate is the statutory percentage applied only to the next unit of income earned in your highest active tax bracket. Your effective tax rate is your total annual income tax divided by your total annual gross salary, which is always lower than your top marginal slab due to tax-free allowances and lower progressive bands.',
+      'Switch to the Reverse Net-to-Gross tab at the top of the calculator and enter your target monthly net pay. For SAR 18,000/month net: an expat needs SAR 18,000.00/month gross, a Legacy Saudi national (9.75%) needs SAR 19,944.60/month (SAR 239,335.18/year), and a New-System Saudi national (10.75%) needs SAR 20,168.07/month (SAR 242,016.81/year). For SAR 20,000/month net: Legacy Saudi needs SAR 22,160.66/month and New-System Saudi needs SAR 22,408.96/month.',
   },
   {
-    question: 'Can I export a complete Saudi Arabia payslip breakdown and slab audit to CSV or Excel?',
+    question: 'Are End-of-Service Benefits (EOSB) or Dependent Fees deducted from monthly salary?',
     answer:
-      'Yes. Click the Export CSV Payslip button inside the Statutory Reconciliation Ledger to download an RFC-4180 compliant, formula-safe CSV file containing Per-Period and Annualized Gross Pay, Income Tax, Social Security, Net Take-Home Pay, Employer Cost, and the official Ruleset ID.',
-  },
-  {
-    question: 'Are my Saudi Arabia salary figures or tax inputs stored or uploaded to any server?',
-    answer:
-      'Never. 100% of gross-to-net calculations, progressive bracket audits, and CSV payslip exports execute locally in your browser memory (RAM) with zero server uploads, zero cookies, and zero telemetry logging.',
+      'No. End-of-Service Benefits (EOSB gratuity under Saudi Labor Law Articles 84–85) are accrued by the employer and paid upon contract termination rather than deducted from monthly pay. Expatriate dependent/Iqama fees (SAR 400/month per dependent) are paid separately to Jawazat/Absher rather than withheld by GOSI, and business Zakat does not apply to salaried employment income.',
   },
 ];
 
@@ -74,240 +69,329 @@ export default function SaudiArabiaSalaryCalculatorSeo() {
 
   return (
     <article className="prose prose-slate dark:prose-invert max-w-4xl mx-auto bg-white dark:bg-[#111827] p-5 sm:p-8 rounded-2xl sm:rounded-3xl border border-gray-200 dark:border-slate-800 transition-colors mt-8 shadow-xs">
-      {/* FAQ Schema */}
+      {/* FAQPage JSON-LD strictly matching the visible FAQs below */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            '@context': 'https://schema.org',
-            '@type': 'HowTo',
-            name: 'How to Calculate Saudi Arabia Net Take-Home Pay, Income Tax & Employer Cost',
-            description: 'Step-by-step statutory guide to calculating gross-to-net salary, progressive income tax slabs, employee social security, and employer payroll cost in Saudi Arabia.',
-            step: [
-              {
-                '@type': 'HowToStep',
-                position: 1,
-                name: 'Enter Contractual Gross Salary & Pay Frequency',
-                text: 'Input your gross compensation and select Annual, Monthly, Biweekly, Weekly, Daily, or Hourly pay frequency.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 2,
-                name: 'Select Tax Year & Regional / Filing Parameters',
-                text: 'Choose the applicable statutory tax year and any regional, filing status, or residency options for Saudi Arabia.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 3,
-                name: 'Review Statutory Reconciliation Ledger & Progressive Slabs',
-                text: 'Inspect your net take-home pay, effective vs. marginal tax rate, bracket-by-bracket slab audit table, and total employer cost.',
-              },
-              {
-                '@type': 'HowToStep',
-                position: 4,
-                name: 'Export RFC-4180 CSV Payslip Breakdown',
-                text: 'Click Export CSV Payslip to download a complete per-period and annualized payroll schedule locally.',
-              },
-            ],
-          }),
-        }}
-      />
 
-      <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight mb-4 text-slate-900 dark:text-white">
-        Saudi Arabia Salary Calculator 2026: 0% Income Tax, GOSI & SANED Payroll Guide
+      {/* Section 1: Saudi National vs Expat Take-Home Pay */}
+      <h2
+        id="saudi-vs-expat-take-home"
+        className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight mb-4 text-slate-900 dark:text-white"
+      >
+        Saudi National vs. Expat Take-Home Pay (0% Income Tax &amp; 2026 GOSI)
       </h2>
-      <p className="mb-6 leading-relaxed text-slate-600 dark:text-slate-400">
-        Calculate net take-home pay and employer payroll costs in the Kingdom of Saudi Arabia (SAR) under ZATCA and General Organization for Social Insurance (GOSI) regulations. Models 0% personal income tax, 9.75% Saudi National GOSI/SANED deductions, and expatriate occupational hazard costs.
+      <p className="mb-4 leading-relaxed text-slate-600 dark:text-slate-400">
+        This <strong>Saudi Arabia salary calculator 2026</strong> models exact gross-to-net take-home pay in Saudi Riyals (SAR) under current 2026{' '}
+        <strong>General Organization for Social Insurance (GOSI)</strong> and{' '}
+        <strong>Zakat, Tax and Customs Authority (ZATCA)</strong> rules. Whether you are comparing a{' '}
+        <strong>Saudi expatriate vs. Saudi national salary</strong> or verifying a job offer in Riyadh or Jeddah, Saudi Arabia levies{' '}
+        <strong>0% personal income tax</strong> on employment wages—making GOSI social insurance the only mandatory statutory payroll deduction.
+      </p>
+      <p className="mb-5 leading-relaxed text-slate-600 dark:text-slate-400">
+        As a dedicated <strong>Saudi Arabia expat salary calculator 2026</strong> and{' '}
+        <strong>Saudi GOSI deduction calculator 2026</strong>, the tool separates all three active 2026 worker cohorts:
       </p>
 
-      {/* How It Works */}
-      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        How Saudi Arabia Gross-to-Net Payroll &amp; Tax Withholding Is Calculated
-      </h2>
-      <ol className="list-decimal pl-6 space-y-2 text-sm text-slate-600 dark:text-slate-400 mb-6">
-        <li>
-          <strong>Zero Personal Income Tax (0% PIT):</strong> Under ZATCA regulations, Saudi Arabia does not levy personal income tax on employment wages for either Saudi citizens or foreign expatriates.
-        </li>
-        <li>
-          <strong>Saudi Nationals (9.75% Employee GOSI):</strong> Saudi citizens contribute 9.0% for Annuities (Pension) plus 0.75% for SANED unemployment insurance (9.75% total employee deduction), capped at a maximum contributory wage of SAR 45,000/month (SAR 540,000/year).
-        </li>
-        <li>
-          <strong>Saudi National Employer Cost (11.75%):</strong> Employers of Saudi nationals contribute 9.0% Annuities + 0.75% SANED + 2.0% Occupational Hazards = 11.75% up to SAR 45,000/month.
-        </li>
-        <li>
-          <strong>Expatriate Workers (100% Net Pay):</strong> Non-Saudi expatriate employees pay 0% income tax and 0% employee GOSI (receiving 100% of gross pay net), while employers pay a mandatory 2.0% Occupational Hazards contribution.
-        </li>
-      </ol>
-
-      {/* Worked Examples */}
-      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Representative Saudi Arabia Salary &amp; Net Take-Home Pay Examples (2026)
-      </h2>
       <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
-        <table className="w-full min-w-[680px] text-left text-sm border-collapse">
+        <table className="w-full min-w-[640px] text-left text-sm border-collapse">
           <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
             <tr>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Annual Gross (SAR)</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Monthly Gross</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Net Pay (Expatriate)</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Net Pay (Saudi National)</th>
-              <th className="p-3 border border-slate-200 dark:border-slate-800">Saudi GOSI Deducted</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">2026 Worker Cohort</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Income Tax (ZATCA)</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Employee GOSI</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Employer GOSI</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Combined GOSI</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400">
             <tr>
-              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">SAR 120,000</td>
-              <td className="p-3">SAR 10,000</td>
-              <td className="p-3">SAR 120,000 (100%)</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 108,300 (SAR 9,025/mo)</td>
-              <td className="p-3">SAR 11,700 (9.75%)</td>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                Expatriate (Non-Saudi)
+              </td>
+              <td className="p-3 text-emerald-600 dark:text-emerald-400 font-semibold">0%</td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">0% (100% Net)</td>
+              <td className="p-3">2.00% (Occupational Hazards)</td>
+              <td className="p-3 font-medium">2.00%</td>
             </tr>
             <tr>
-              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">SAR 240,000</td>
-              <td className="p-3">SAR 20,000</td>
-              <td className="p-3">SAR 240,000 (100%)</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 216,600 (SAR 18,050/mo)</td>
-              <td className="p-3">SAR 23,400 (9.75%)</td>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                Saudi National — Legacy (First Registered &lt; 3 Jul 2024)
+              </td>
+              <td className="p-3 text-emerald-600 dark:text-emerald-400 font-semibold">0%</td>
+              <td className="p-3 font-semibold">9.75% (9.0% Annuities + 0.75% SANED)</td>
+              <td className="p-3">11.75% (9.0% + 0.75% + 2.0% OH)</td>
+              <td className="p-3 font-medium">21.50%</td>
             </tr>
             <tr>
-              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">SAR 420,000</td>
-              <td className="p-3">SAR 35,000</td>
-              <td className="p-3">SAR 420,000 (100%)</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 379,050 (SAR 31,588/mo)</td>
-              <td className="p-3">SAR 40,950 (9.75%)</td>
-            </tr>
-            <tr>
-              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">SAR 600,000</td>
-              <td className="p-3">SAR 50,000</td>
-              <td className="p-3">SAR 600,000 (100%)</td>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 547,350 (SAR 45,613/mo)</td>
-              <td className="p-3">SAR 52,650 (Capped at 45k/mo)</td>
+              <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                Saudi National — New System (≥ 3 Jul 2024 · Jul 2026 Rate)
+              </td>
+              <td className="p-3 text-emerald-600 dark:text-emerald-400 font-semibold">0%</td>
+              <td className="p-3 font-semibold text-blue-600 dark:text-blue-400">
+                10.75% (10.0% Annuities + 0.75% SANED)
+              </td>
+              <td className="p-3">12.75% (10.0% + 0.75% + 2.0% OH)</td>
+              <td className="p-3 font-medium">23.50%</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      {/* Statutory Provenance */}
-      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Statutory Provenance &amp; Ruleset Details
+      <p className="mb-6 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+        Under <strong>Royal Decree M/273</strong> (the new Social Insurance Law effective 3 July 2024), our{' '}
+        <strong>GOSI calculator for Saudi Arabia&apos;s new system</strong> tracks the phased annual +0.5% Annuities increase every 1 July for first-time Saudi entrants: 9.75%/11.75% (Jul 2024), 10.25%/12.25% (Jul 2025),{' '}
+        <strong>10.75%/12.75% (active Jul 2026 – Jun 2027)</strong>, 11.25%/13.25% (Jul 2027), and 11.75%/13.75% from July 2028 onward. Legacy Saudi contributors remain permanently at the <strong>GOSI 9.75% salary deduction</strong> rate even when changing employers, and <strong>SANED unemployment insurance</strong> remains fixed at 0.75% employee + 0.75% employer across both systems.
+      </p>
+
+      {/* Section 2: Net-to-Gross Reverse Salary Calculator */}
+      <h2
+        id="reverse-net-to-gross"
+        className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white"
+      >
+        Net-to-Gross Reverse Salary Calculator (Saudi Arabia · SAR)
+      </h2>
+      <p className="mb-4 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+        Negotiating a target take-home package? Switch to the <strong>Reverse Net-to-Gross</strong> tab inside our{' '}
+        <strong>Saudi Arabia net-to-gross salary calculator</strong> (also used as a{' '}
+        <strong>KSA net to gross calculator</strong> or <strong>Saudi Arabia reverse salary calculator in SAR</strong>) to find the exact contractual gross salary required to clear a specific monthly or annual net figure.
+      </p>
+      <ul className="list-disc pl-6 space-y-2 text-sm text-slate-600 dark:text-slate-400 mb-6">
+        <li>
+          <strong>Target SAR 18,000/month net:</strong> An expatriate requires <strong>SAR 18,000.00/month</strong> gross (0% employee GOSI). A Legacy Saudi national (9.75%) needs <strong>SAR 19,944.60/month</strong> (SAR 239,335.18/year), while a New-System Saudi national (10.75%) needs <strong>SAR 20,168.07/month</strong> (SAR 242,016.81/year).
+        </li>
+        <li>
+          <strong>Gross salary needed for 20,000 SAR net in Saudi Arabia:</strong> Legacy Saudi nationals need <strong>SAR 22,160.66/month</strong> (SAR 265,927.98/year) and New-System Saudi nationals need <strong>SAR 22,408.96/month</strong> (SAR 268,907.56/year).
+        </li>
+        <li>
+          <strong>Above the SAR 45,000/month cap:</strong> Once target net exceeds SAR 40,612.50/month (Legacy) or SAR 40,162.50/month (New System), GOSI hits its fixed ceiling (SAR 4,387.50/mo or SAR 4,837.50/mo) and every additional riyal of target net adds exactly SAR 1.00 to required gross—for example, SAR 50,000/month net requires <strong>SAR 54,387.50/month</strong> (Legacy) or <strong>SAR 54,837.50/month</strong> (New System).
+        </li>
+      </ul>
+
+      {/* Section 3: SAR 45,000/Month GOSI & SANED Wage Cap + Basic & Housing Base */}
+      <h2
+        id="gosi-45000-cap"
+        className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white"
+      >
+        How the SAR 45,000/Month GOSI &amp; SANED Wage Cap Works in 2026
+      </h2>
+      <p className="mb-4 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+        Every <strong>Saudi GOSI 45,000 SAR cap calculator</strong> (or <strong>KSA GOSI 45,000 cap calculator</strong>) must apply two statutory boundaries to the insurable wage base:
+      </p>
+      <ol className="list-decimal pl-6 space-y-2 text-sm text-slate-600 dark:text-slate-400 mb-6">
+        <li>
+          <strong>Basic Salary + Housing Allowance Base:</strong> GOSI applies only to <strong>Basic Salary plus Housing Allowance</strong> (whether paid in cash or provided in-kind). Transport, food, and phone allowances are exempt. Using the expandable <strong>Exempt Allowances</strong> panel lets you model a{' '}
+          <strong>Saudi salary calculator with basic, housing, and transport</strong> separation so non-housing allowances are never over-deducted.
+        </li>
+        <li>
+          <strong>SAR 1,500/Month Minimum Floor &amp; SAR 45,000/Month Ceiling:</strong> Insurable wages are floored at <strong>SAR 1,500/month</strong> (SAR 18,000/year) and capped at <strong>SAR 45,000/month</strong> (SAR 540,000/year). Any Basic + Housing compensation above SAR 45,000/month incurs 0% additional GOSI or SANED deduction.
+        </li>
+        <li>
+          <strong>Maximum 2026 Monthly &amp; Annual GOSI Caps:</strong> At or above SAR 45,000/month, Legacy Saudi employee GOSI caps at <strong>SAR 4,387.50/month</strong> (SAR 52,650/year) and New-System Saudi employee GOSI (10.75%) caps at <strong>SAR 4,837.50/month</strong> (SAR 58,050/year).
+        </li>
+      </ol>
+
+      {/* Section 4: Employer GOSI Cost, Multi-Period Normalization & CSV Export */}
+      <h2
+        id="employer-gosi-cost"
+        className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white"
+      >
+        Employer GOSI Cost in Saudi Arabia (11.75% / 12.75% Saudi vs. 2% Expat)
+      </h2>
+      <p className="mb-4 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+        HR managers, founders, and finance teams use this tool as a{' '}
+        <strong>Saudi Arabia employer cost calculator</strong>,{' '}
+        <strong>Saudi Arabia employer payroll cost calculator</strong>, and{' '}
+        <strong>Cost to Company (CTC) calculator for Saudi Arabia</strong> without email gates or signup walls. Employer GOSI never reduces employee net pay—it sits strictly in the separate Employer Cost block:
+      </p>
+      <ul className="list-disc pl-6 space-y-2 text-sm text-slate-600 dark:text-slate-400 mb-6">
+        <li>
+          <strong>2% Expat GOSI Employer Cost:</strong> Employers pay 2.0% Occupational Hazards on expat Basic + Housing up to SAR 45,000/month—adding SAR 3,600/year on a SAR 180,000 salary and capping at <strong>SAR 10,800/year</strong> (SAR 900/month).
+        </li>
+        <li>
+          <strong>11.75% Legacy &amp; 12.75% New-System Saudi Employer GOSI:</strong> For Legacy Saudi hires, the <strong>11.75% employer GOSI cost</strong> adds SAR 28,200/year on a SAR 240,000 salary (capped at SAR 63,450/year). For post-3 July 2024 New-System hires, the <strong>12.75% employer GOSI rate</strong> adds SAR 30,600/year on SAR 240,000 (capped at SAR 68,850/year).
+        </li>
+        <li>
+          <strong>6 Input Frequencies, 9 Schedule Views &amp; CSV Payslip Export:</strong> Convert seamlessly as a{' '}
+          <strong>Saudi Arabia monthly to annual salary converter (SAR)</strong> or{' '}
+          <strong>Saudi Arabia hourly rate to monthly salary calculator</strong> across Annual, Monthly, Biweekly, Weekly, Daily (260d), and Hourly (2,080h) inputs, inspect all 9 synchronized pay periods (including Semi-Annual, Quarterly, and Semi-Monthly), and download an Excel-ready{' '}
+          <strong>CSV payslip export</strong> (<code>saudi-arabia-payslip-2026.csv</code>).
+        </li>
+      </ul>
+
+      {/* Section 5: Worked Examples Table */}
+      <h2
+        id="saudi-salary-examples-2026"
+        className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white"
+      >
+        Representative 2026 Saudi Arabia Salary Examples (SAR 10k–50k/mo)
+      </h2>
+      <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
+        The table below assumes 100% of gross salary is GOSI-insurable (Basic + Housing) with zero voluntary savings. Whether checking a{' '}
+        <strong>15,000 SAR salary take-home pay in Saudi Arabia</strong> or an executive package above the SAR 45,000/month ceiling, every figure matches the live calculator engine to the exact halala:
+      </p>
+      <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
+        <table className="w-full min-w-[740px] text-left text-sm border-collapse">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
+            <tr>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Monthly Gross (Annual)</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Expat Net / Mo (2% Er CTC)</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Saudi Legacy Net / Mo (9.75%)</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Saudi New-System Net / Mo (10.75%)</th>
+              <th className="p-3 border border-slate-200 dark:border-slate-800">Employer GOSI / Mo (Legacy / New)</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400">
+            <tr>
+              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">
+                SAR 10,000 <span className="text-xs text-slate-400">(120k/yr)</span>
+              </td>
+              <td className="p-3">SAR 10,000.00 <span className="text-xs text-slate-400">(CTC 10,200)</span></td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 9,025.00</td>
+              <td className="p-3 font-semibold text-blue-600 dark:text-blue-400">SAR 8,925.00</td>
+              <td className="p-3">SAR 1,175 / SAR 1,275</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">
+                SAR 15,000 <span className="text-xs text-slate-400">(180k/yr)</span>
+              </td>
+              <td className="p-3">SAR 15,000.00 <span className="text-xs text-slate-400">(CTC 15,300)</span></td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 13,537.50</td>
+              <td className="p-3 font-semibold text-blue-600 dark:text-blue-400">SAR 13,387.50</td>
+              <td className="p-3">SAR 1,762.50 / SAR 1,912.50</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">
+                SAR 20,000 <span className="text-xs text-slate-400">(240k/yr)</span>
+              </td>
+              <td className="p-3">SAR 20,000.00 <span className="text-xs text-slate-400">(CTC 20,400)</span></td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 18,050.00</td>
+              <td className="p-3 font-semibold text-blue-600 dark:text-blue-400">SAR 17,850.00</td>
+              <td className="p-3">SAR 2,350 / SAR 2,550</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">
+                SAR 35,000 <span className="text-xs text-slate-400">(420k/yr)</span>
+              </td>
+              <td className="p-3">SAR 35,000.00 <span className="text-xs text-slate-400">(CTC 35,700)</span></td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 31,587.50</td>
+              <td className="p-3 font-semibold text-blue-600 dark:text-blue-400">SAR 31,237.50</td>
+              <td className="p-3">SAR 4,112.50 / SAR 4,462.50</td>
+            </tr>
+            <tr>
+              <td className="p-3 font-medium text-slate-900 dark:text-slate-100">
+                SAR 50,000 <span className="text-xs text-slate-400">(600k/yr · Capped)</span>
+              </td>
+              <td className="p-3">SAR 50,000.00 <span className="text-xs text-slate-400">(CTC 50,900)</span></td>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">SAR 45,612.50</td>
+              <td className="p-3 font-semibold text-blue-600 dark:text-blue-400">SAR 45,162.50</td>
+              <td className="p-3">SAR 5,287.50 / SAR 5,737.50</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* Competitor Comparison Table */}
+      <h2
+        id="competitor-comparison"
+        className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white"
+      >
+        Saudi Arabia Salary Calculator Comparison: KivaroTools vs. Top Competitors
+      </h2>
+      <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
+        Here is how KivaroTools compares against leading Saudi GOSI and salary calculators across 2026 statutory accuracy, reverse net-to-gross solving, employer cost visibility, and export options:
+      </p>
+      <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
+        <table className="w-full min-w-[720px] text-left text-sm border-collapse">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
+            <tr>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Feature / 2026 Capability</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 text-blue-600 dark:text-blue-400 font-bold">KivaroTools</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Saura Agency / Snad Tools</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Ratiby SA</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">QeemahCloud / ZenHR</th>
+              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800">Talent.com SA</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400">
+            <tr>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                Expat (0%/2%), Legacy (9.75%/11.75%) &amp; Jul 2026 New System (10.75%/12.75%)
+              </th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">All 3 cohorts + SAR 1.5k–45k cap</td>
+              <td className="p-3">All 3 cohorts</td>
+              <td className="p-3">All 3 cohorts</td>
+              <td className="p-3">Legacy &amp; Expat (ZenHR adds new system)</td>
+              <td className="p-3">Uses outdated 10%/12% rates</td>
+            </tr>
+            <tr>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                Basic + Housing vs. Exempt Allowances Split
+              </th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (optional drawer)</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">No</td>
+            </tr>
+            <tr>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                Reverse Net-to-Gross Solver (Including Above SAR 45k Cap)
+              </th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (above the fold)</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
+              <td className="p-3">No</td>
+            </tr>
+            <tr>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                Employer Cost (CTC) Breakdown
+              </th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (2% / 11.75% / 12.75%)</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">No</td>
+              <td className="p-3">Yes</td>
+              <td className="p-3">No</td>
+            </tr>
+            <tr>
+              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                9 Pay-Period Schedule &amp; Instant CSV Payslip Export
+              </th>
+              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Yes (Zero signup)</td>
+              <td className="p-3">No CSV export</td>
+              <td className="p-3">Monthly focus, no CSV</td>
+              <td className="p-3">HR SaaS lead funnel, no CSV</td>
+              <td className="p-3">Basic periods, no CSV</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* Section 6: Scope Exclusions & Frequently Asked Questions */}
+      <h2
+        id="scope-exclusions-and-faqs"
+        className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white"
+      >
+        Scope Exclusions (EOSB, Dependent Fee, Zakat) &amp; FAQs
       </h2>
       <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400 mb-6 space-y-2">
-        <div><strong>Ruleset Identifier:</strong> SA-GOSI-2026.1</div>
-        <div><strong>Source Authority:</strong> General Organization for Social Insurance (GOSI) & ZATCA</div>
-        <div><strong>Tax Year / Fiscal Basis:</strong> 2026</div>
-        <div><strong>Status:</strong> Limited Statutory Model (0% PIT + GOSI Statutory Scope)</div>
-        <div><strong>Last Verified:</strong> 2026-10-10</div>
         <div>
-          <strong>Documented Statutory Limitations &amp; Exclusions:</strong>
+          <strong>Ruleset Identifier:</strong> <span className="font-mono">SA-GOSI-2026.1</span> ·{' '}
+          <strong>Active Year:</strong> 2026 (Jul 2026 GOSI Schedule) ·{' '}
+          <strong>Authorities:</strong> GOSI &amp; ZATCA
+        </div>
+        <div>
+          <strong>Explicitly Excluded From Monthly Take-Home Math:</strong>
           <ul className="list-disc pl-5 mt-1 space-y-1 text-xs">
-            <li>Phased GOSI contribution increases for newly entering Saudi employees post-July 2024 with zero prior GOSI record</li>
-            <li>Expatriate family/dependent Iqama renewal levies (SAR 400/month per dependent)</li>
-            <li>End-of-Service Award (EOSA) severance accruals under the Saudi Labor Law</li>
+            <li>End-of-Service Benefits (EOSB) gratuity accruals under Saudi Labor Law Articles 84–85</li>
+            <li>Expatriate family/dependent Iqama levies (SAR 400/month per dependent)</li>
+            <li>Business Zakat filings, SANED unemployment benefit payouts, and private medical premiums</li>
           </ul>
         </div>
       </div>
 
-            {/* 5-Column Country-Specific Competitor Comparison Matrix */}
-      <h2 id="competitor-comparison" className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Saudi Arabia Salary Calculator Comparison: KivaroTools vs. GOSI Portal Calculator &amp; Bayt.com / GulfTalent
-      </h2>
-      <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
-        See how KivaroTools compares against leading Saudi Arabia payroll and tax calculators across statutory accuracy (GOSI & ZATCA), pre-tax relief modeling, reverse net-to-gross solving, and client-side privacy:
-      </p>
-      <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm my-6 not-prose">
-        <table className="w-full min-w-[680px] text-left text-sm border-collapse">
-          <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold">
-            <tr>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">Capability / Statutory Feature</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 text-blue-600 dark:text-blue-400 font-bold whitespace-nowrap">KivaroTools (100% Free)</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">GOSI Portal Calculator</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">Bayt.com / GulfTalent</th>
-              <th scope="col" className="p-3 border border-slate-200 dark:border-slate-800 whitespace-nowrap">Talent.com SA</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-600 dark:text-slate-400">
-            <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">0% ZATCA Personal Income Tax & Expat vs. Saudi National</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Instant toggle between Expatriate (0% GOSI) & Saudi National (9.75% GOSI)</td>
-              <td className="p-3">National only</td>
-              <td className="p-3">Expat summary only</td>
-              <td className="p-3">Generic 0% view</td>
-            </tr>
-            <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">Saudi National GOSI (9% Annuity + 0.75% SANED) & SAR 45k Cap</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Exact 9.75% employee + 11.75% employer GOSI capped at SAR 45,000/mo</td>
-              <td className="p-3">Yes (No CTC ledger)</td>
-              <td className="p-3">None</td>
-              <td className="p-3">Simplified</td>
-            </tr>
-            <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">Expatriate 2% Occupational Hazard Employer CTC</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Models mandatory 2% employer GOSI hazard cost without reducing expat net</td>
-              <td className="p-3">None</td>
-              <td className="p-3">None</td>
-              <td className="p-3">None</td>
-            </tr>
-            <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">Reverse Net-to-Gross Solver & 9 Pay Periods</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">60-Iteration Reverse Net Solver + 9 Pay Periods + CSV Payslip</td>
-              <td className="p-3">None</td>
-              <td className="p-3">Monthly only</td>
-              <td className="p-3">Basic periods</td>
-            </tr>
-            <tr>
-              <th scope="row" className="p-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">100% Client-Side Privacy</th>
-              <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400">Zero Server Uploads or Recruiter Lead-Gen</td>
-              <td className="p-3">Portal login</td>
-              <td className="p-3">Requires CV / login</td>
-              <td className="p-3">Server logging</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      {/* Programmatic Long-Tail Search Intent & Statutory Coverage (26+ Queries) */}
-      <div className="my-8 p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 not-prose">
-        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3">
-          Saudi Arabia Statutory Tax &amp; Payroll Search Coverage (26 Verified Long-Tail Intents)
-        </h3>
-        <div className="flex flex-wrap gap-1.5">
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia salary calculator 2026</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia take home pay calculator sar</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia gross to net salary after tax</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia income tax brackets and slabs (GOSI & ZATCA)</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia monthly biweekly weekly daily hourly paycheck</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia reverse net to gross target salary solver</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia total employer cost of employment ctc</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia employee social security contribution cap</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia effective tax rate vs marginal tax bracket</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia pre tax pension retirement deduction calculator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">how much tax do i pay on my salary in saudi arabia</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia annual to monthly and hourly net wage converter</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia expatriate and resident payroll tax comparison</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia job offer gross to net paycheck estimator</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia biweekly 26 pay periods vs semi monthly 24 periods</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia daily rate 260 days and hourly rate 2080 hours</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia statutory payroll waterfall ledger csv export</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">free client side saudi arabia tax calculator zero data logging</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia software engineer and remote worker net pay</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia bonus overtime and gross compensation tax audit</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi arabia gosi calculation 9.75 percent employee 11.75 percent employer</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saned unemployment insurance 0.75 percent and 45000 sar gosi cap</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">saudi expatriate vs saudi national net salary calculator 2026 sar</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">2 percent occupational hazards gosi employer cost calculator ksa</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">zero personal income tax zatca salary paycheck calculator riyadh jeddah</span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 text-xs font-medium border border-slate-200/80 dark:border-slate-700/70">gosi gov sa and gulftalent saudi salary calculator free alternative</span>
-        </div>
-      </div>
-
-      {/* Frequently Asked Questions */}
-      <h2 className="text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-4 text-slate-900 dark:text-white">
-        Frequently Asked Questions (Saudi Arabia Income Tax &amp; Payroll)
-      </h2>
       <div className="space-y-3 mb-6 not-prose">
         {SAUDI_SALARY_FAQS.map((faq, index) => (
           <details
@@ -340,18 +424,6 @@ export default function SaudiArabiaSalaryCalculatorSeo() {
             22-Country Salary Hub
           </Link>
           <Link
-            href="/finance/mortgage-calculator"
-            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
-          >
-            Mortgage Payment Calculator
-          </Link>
-          <Link
-            href="/finance/compound-interest"
-            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
-          >
-            Compound Interest &amp; Retirement
-          </Link>
-          <Link
             href="/finance/salary-calculator/united-arab-emirates"
             className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
           >
@@ -369,13 +441,24 @@ export default function SaudiArabiaSalaryCalculatorSeo() {
           >
             India Salary Calculator (115BAC)
           </Link>
+          <Link
+            href="/finance/mortgage-calculator"
+            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            Mortgage Payment Calculator
+          </Link>
+          <Link
+            href="/finance/compound-interest"
+            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
+          >
+            Compound Interest &amp; Retirement
+          </Link>
         </div>
       </div>
 
+      {/* YMYL Planning Disclaimer */}
       <div className="mt-6 p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl text-xs text-amber-800 dark:text-amber-300">
-        <strong>Disclaimer:</strong> This calculation is for individual financial planning and gross-to-net estimation.
-        Actual payroll withholding may vary based on localized municipal levies, specific tax codes, benefits in kind,
-        and personal filing circumstances. It does not constitute formal legal, accounting, or tax advice.
+        <strong>Disclaimer:</strong> This calculator provides gross-to-net and net-to-gross payroll estimates for individual financial planning based on 2026 GOSI and ZATCA statutory schedules. Actual payroll withholding may differ based on your registered GOSI contributory wage, contract allowances, or HR payroll rounding. It does not constitute legal, accounting, or tax advice.
       </div>
     </article>
   );

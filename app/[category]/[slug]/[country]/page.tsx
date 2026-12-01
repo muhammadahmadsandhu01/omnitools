@@ -161,10 +161,10 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     name: 'Saudi Arabia',
     flag: '🇸🇦',
     currency: 'SAR',
-    symbol: '﷼',
+    symbol: 'SR',
     defaultTaxYear: '2026',
-    rulesetId: 'SA-ZATCA-2026.2',
-    sourceAuthority: 'Zakat, Tax and Customs Authority (ZATCA) / GOSI',
+    rulesetId: 'SA-GOSI-2026.1',
+    sourceAuthority: 'General Organization for Social Insurance (GOSI) & ZATCA',
   },
   FR: {
     code: 'FR',
@@ -204,7 +204,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '€',
     defaultTaxYear: '2026',
     rulesetId: 'NL-BELASTING-2026.2',
-    sourceAuthority: 'Belastingdienst',
+    sourceAuthority: 'Belastingdienst (Tax and Customs Administration)',
   },
   IE: {
     code: 'IE',
@@ -213,8 +213,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'EUR',
     symbol: '€',
     defaultTaxYear: '2026',
-    rulesetId: 'IE-REVENUE-2026.2',
-    sourceAuthority: 'Revenue Commissioners',
+    rulesetId: 'IE-REV-2026.2',
+    sourceAuthority: 'Revenue Commissioners & Department of Social Protection',
   },
   NZ: {
     code: 'NZ',
@@ -234,7 +234,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '€',
     defaultTaxYear: '2026',
     rulesetId: 'ES-AEAT-2026.2',
-    sourceAuthority: 'Agencia Tributaria (AEAT)',
+    sourceAuthority: 'Agencia Tributaria (AEAT) & Seguridad Social',
   },
   IT: {
     code: 'IT',
@@ -243,8 +243,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'EUR',
     symbol: '€',
     defaultTaxYear: '2026',
-    rulesetId: 'IT-ENTRATE-2026.2',
-    sourceAuthority: 'Agenzia delle Entrate',
+    rulesetId: 'IT-ADE-2026.2',
+    sourceAuthority: 'Agenzia delle Entrate & INPS',
   },
   ZA: {
     code: 'ZA',
@@ -264,7 +264,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: 'R$',
     defaultTaxYear: '2026',
     rulesetId: 'BR-RFB-2026.2',
-    sourceAuthority: 'Receita Federal do Brasil (RFB)',
+    sourceAuthority: 'Receita Federal do Brasil (RFB) & Previdência Social',
   },
   MX: {
     code: 'MX',
@@ -274,7 +274,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '$',
     defaultTaxYear: '2026',
     rulesetId: 'MX-SAT-2026.2',
-    sourceAuthority: 'Servicio de Administración Tributaria (SAT)',
+    sourceAuthority: 'Servicio de Administración Tributaria (SAT), IMSS & INEGI',
   },
   KR: {
     code: 'KR',
@@ -596,7 +596,7 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
   },
   'saudi-arabia': {
     title: 'Saudi Arabia Salary & GOSI Calculator 2026',
-    description: 'Calculate Saudi Arabia net take-home salary in SAR for Saudi nationals and expats. Includes 0% income tax, GOSI pension & SANED deductions, and employer cost.',
+    description: 'Calculate 2026 Saudi Arabia net salary, GOSI deductions, employer cost & reverse net-to-gross pay for expats and Saudi nationals. Free CSV export.',
   },
   'france': {
     title: 'France Salary Calculator 2026 (Brut to Net)',
@@ -611,36 +611,36 @@ export const COUNTRY_SEO_META: Record<string, { title: string; description: stri
     description: 'Calculate 2026 Swiss net salary, reverse net-to-gross, and employer cost in CHF across 7 cantons (Zurich, Zug, Geneva) with AHV/BVG & CSV export.',
   },
   'netherlands': {
-    title: 'Netherlands Net Salary Calculator 2026 (EUR)',
-    description: 'Calculate Dutch gross-to-net pay (Bruto Netto) in EUR for 2026. Includes Belastingdienst Box 1 tax brackets, general & labor tax credits, and 30% ruling.',
+    title: 'Netherlands Salary Calculator 2026',
+    description: 'Calculate 2026 Netherlands net salary with Box 1 tax, 30% ruling, pre-tax pension (pensioenpremie), reverse net-to-gross, employer cost, and CSV.',
   },
   'ireland': {
-    title: 'Ireland Salary After Tax Calculator 2026',
-    description: 'Calculate Irish net take-home pay in EUR for 2026. Includes Revenue PAYE 20% and 40% tax bands, Universal Social Charge (USC), PRSI, and €4,000 tax credits.',
+    title: 'Ireland Salary Calculator 2026 (EUR)',
+    description: 'Calculate 2026 Ireland net salary in EUR with PAYE, USC (€28,700 band), Oct 2026 PRSI (4.35% / 11.4%), reverse net-to-gross solver, employer cost & CSV.',
   },
   'new-zealand': {
     title: 'NZ PAYE Salary Calculator 2026/27',
     description: 'Calculate New Zealand 2026/27 take-home pay in NZD with IRD PAYE brackets, 1.75% ACC levy, 3.5% KiwiSaver, reverse net-to-gross, and CSV export.',
   },
   'spain': {
-    title: 'Spain Salary Calculator 2026 (Sueldo Neto)',
-    description: 'Calculate Spanish net salary (Calculadora Sueldo Bruto a Neto) in EUR for 2026. Includes progressive IRPF income tax bands and Seguridad Social deductions.',
+    title: 'Spain Salary Calculator 2026 (EUR)',
+    description: 'Calculate 2026 Spain net salary in EUR with regional IRPF (Madrid, Catalonia), 6.5% Social Security, reverse net-to-gross solver, employer cost, and CSV.',
   },
   'italy': {
-    title: 'Italy Net Salary Calculator 2026 (Stipendio)',
-    description: 'Calculate Italian net take-home pay (Calcolo Stipendio Netto) in EUR for 2026. Includes 3-band IRPEF income tax, INPS social contributions, and surcharges.',
+    title: 'Italy Salary Calculator 2026 (EUR)',
+    description: 'Calculate 2026 Italy net salary (RAL to netto) in EUR with 23/33/43% IRPEF, INPS, regional surtax, reverse net-to-gross solver, employer cost, and CSV.',
   },
   'south-africa': {
     title: 'South Africa Salary & PAYE Calculator 2026/27',
     description: 'Calculate South Africa take-home pay, SARS 2026/2027 PAYE brackets, UIF, 1% SDL employer cost, and reverse net-to-gross salary with CSV export.',
   },
   'brazil': {
-    title: 'Brazil CLT Net Salary Calculator 2026 (BRL)',
-    description: 'Calculate Brazilian net salary (Salário Líquido CLT) in BRL for 2026. Includes progressive INSS social security, IRRF withholding tax, and employer FGTS.',
+    title: 'Brazil Salary Calculator 2026 (BRL)',
+    description: 'Calculate 2026 Brazil CLT net salary in BRL with Lei 15.270 IRPF exemption, progressive INSS, reverse net-to-gross solver, employer cost, and CSV export.',
   },
   'mexico': {
-    title: 'Mexico Net Salary & ISR Tax Calculator 2026',
-    description: 'Calculate Mexican net take-home salary (Sueldo Neto) in MXN for 2026. Includes SAT 11-bracket ISR income tax tariff, IMSS employee quotas, and employer cost.',
+    title: 'Mexico Salary Calculator 2026 (MXN)',
+    description: 'Calculate 2026 Mexico net salary (Bruto a Neto), SAT Anexo 8 ISR brackets, 25 UMA IMSS cap, employer Infonavit cost, PPR relief & 7 periods CSV.',
   },
   'south-korea': {
     title: 'South Korea Salary Calculator 2026',
