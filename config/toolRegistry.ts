@@ -10,6 +10,7 @@ import ContractorVsEmployeeCalculator from '@/components/tools/ContractorVsEmplo
 import MortgageCalculator from '@/components/tools/MortgageCalculator';
 import CompoundInterest from '@/components/tools/CompoundInterest';
 import SipCalculator from '@/components/tools/SipCalculator';
+import TakeHomePayCalculator from '@/components/tools/take-home-pay-calculator/TakeHomePayCalculator';
 import SalaryCalculator from '@/components/tools/SalaryCalculator';
 import CryptoConverter from '@/components/tools/CryptoConverter';
 import InvoiceGenerator from '@/components/tools/InvoiceGenerator';
@@ -56,6 +57,7 @@ import ContractorVsEmployeeSeo from '@/components/seo/ContractorVsEmployeeSeo';
 import MortgageCalculatorSeo from '@/components/seo/MortgageCalculatorSeo';
 import CompoundInterestSeo from '@/components/seo/CompoundInterestSeo';
 import SipCalculatorSeo from '@/components/seo/SipCalculatorSeo';
+import TakeHomePayCalculatorSeo from '@/components/seo/TakeHomePayCalculatorSeo';
 import SalaryCalculatorSeo from '@/components/seo/SalaryCalculatorSeo';
 import CryptoConverterSeo from '@/components/seo/CryptoConverterSeo';
 import InvoiceGeneratorSeo from '@/components/seo/InvoiceGeneratorSeo';
@@ -103,6 +105,7 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'mortgage-calculator': MortgageCalculator,
   'compound-interest': CompoundInterest,
   'sip-calculator': SipCalculator,
+  'take-home-pay-calculator': TakeHomePayCalculator,
   'salary-calculator': SalaryCalculator,
   'crypto-converter': CryptoConverter,
   'currency-converter': CryptoConverter, // Alias
@@ -250,6 +253,7 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'mortgage-calculator': MortgageCalculatorSeo,
   'compound-interest': CompoundInterestSeo,
   'sip-calculator': SipCalculatorSeo,
+  'take-home-pay-calculator': TakeHomePayCalculatorSeo,
   'salary-calculator': SalaryCalculatorSeo,
   'crypto-converter': CryptoConverterSeo,
   'currency-converter': CryptoConverterSeo, // Alias

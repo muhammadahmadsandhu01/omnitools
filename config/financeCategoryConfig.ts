@@ -59,7 +59,7 @@ export const FINANCE_SUBTOPIC_GROUPS: readonly FinanceSubtopicGroup[] = [
         label: 'Salary & Tax',
         heading: 'Salary, Payroll & Contractor Tax Calculators',
         description: `Calculate gross-to-net take-home pay across ${SALARY_COUNTRIES.length} statutory country tax engines or compare full-time employment against 1099, S-Corp, IR35, CCPC, Sec 44ADA, and PSEB 0.25% contractor entities.`,
-        slugs: ['salary-calculator', 'contractor-vs-employee-calculator'],
+        slugs: ['salary-calculator', 'take-home-pay-calculator', 'contractor-vs-employee-calculator'],
     },
     {
         id: 'investing-wealth',

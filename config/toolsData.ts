@@ -624,6 +624,43 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'take-home-pay-calculator',
+    name: 'Take-Home Pay Calculator (249 ISO Countries)',
+    slug: 'take-home-pay-calculator',
+    categoryId: 'finance',
+    description:
+      'Calculate gross-to-net take-home pay, solve reverse net-to-gross salary targets, and model total employer cost across all 249 ISO 3166-1 countries with flat or progressive tax brackets, deductions, PTO adjustment, and offer comparison.',
+    isPopular: false,
+    status: 'published',
+    hidden: false,
+    excludeFromSitemap: false,
+    seoTitle: 'Take-Home Pay Calculator — Any Country',
+    seoDescription:
+      'Free take-home pay calculator for all 249 ISO countries. Enter flat or progressive tax brackets, social security caps, deductions, overtime, and employer cost in your browser.',
+    keywords: [
+      'take home pay calculator',
+      'take home pay calculator any country',
+      'net salary calculator worldwide',
+      'custom tax rate salary calculator',
+      'reverse net to gross salary calculator',
+      'hourly to annual salary calculator with pto',
+      'global employer cost calculator',
+    ],
+    featureList: [
+      'Complete 249 ISO 3166-1 alpha-2 country & ISO 4217 currency directory with foreign-currency remote override',
+      'Gross-to-Net and 60-iteration Reverse Net-to-Gross Goal Solver across flat rates or custom progressive tax brackets',
+      '8 pay frequencies with Unadjusted vs. Holidays & Vacation (PTO) Adjusted breakdown, overtime, and 13th-month pay',
+      'Employer Cost-to-Company (CTC) modeling, Offer A vs. Offer B comparison, and RFC-4180 formula-safe CSV export',
+    ],
+    relatedToolSlugs: [
+      'salary-calculator',
+      'contractor-vs-employee-calculator',
+      'crypto-converter',
+      'invoice-generator',
+    ],
+  },
+
+  {
     id: 'sip-calculator',
     name: 'SIP & Mutual Fund Calculator — Step-Up, Inflation, Expense Ratio & Monte Carlo',
     slug: 'sip-calculator',
