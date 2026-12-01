@@ -519,7 +519,7 @@ console.log('🚀 Running KivaroTools Take-Home Pay Calculator — MASTER 1,100+
         ['Tool has zero manual AdUnit tags (AdSense safe)', !toolTsx.includes('AdUnit')],
         ['Tool supports dark mode classes', toolTsx.includes('dark:bg-slate-900') && toolTsx.includes('dark:text-white')],
         ['Tool has mobile-first stacked mode switcher', toolTsx.includes('grid-cols-1 gap-2 sm:grid-cols-3')],
-        ['Tool has responsive deduction row layout', toolTsx.includes('grid-cols-2 items-center gap-2') && toolTsx.includes('sm:grid-cols-12')],
+        ['Tool has responsive deduction row layout', toolTsx.includes('space-y-2 rounded-xl') && toolTsx.includes('grid-cols-3 gap-2')],
         ['Tool wraps all tables in overflow-x-auto for mobile', (toolTsx.match(/overflow-x-auto/g) || []).length >= 3],
         ['Tool includes searchable ISO country picker', toolTsx.includes('searchIsoCountries')],
         ['Tool includes region filters', toolTsx.includes('regionFilter')],

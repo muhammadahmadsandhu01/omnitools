@@ -79,6 +79,21 @@ function parseNumericInput(raw: string): number {
     return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function getHeroKpiFontClass(formatted: string): string {
+    const len = formatted.length;
+    if (len <= 11) return 'text-2xl sm:text-3xl';
+    if (len <= 15) return 'text-xl sm:text-2xl';
+    if (len <= 19) return 'text-lg sm:text-xl';
+    return 'text-base sm:text-lg';
+}
+
+function getSubKpiFontClass(formatted: string): string {
+    const len = formatted.length;
+    if (len <= 13) return 'text-lg sm:text-xl';
+    if (len <= 17) return 'text-base sm:text-lg';
+    return 'text-sm sm:text-base';
+}
+
 export default function TakeHomePayCalculator() {
     // Country & Currency State
     const [selectedCode, setSelectedCode] = useState<string>(DEFAULT_COUNTRY.code);
@@ -648,7 +663,7 @@ export default function TakeHomePayCalculator() {
             {/* Main Two-Column Calculator Layout */}
             <div className="grid gap-6 lg:grid-cols-12">
                 {/* LEFT COLUMN: Inputs & Custom Rules */}
-                <div className="space-y-5 lg:col-span-5">
+                <div className="min-w-0 space-y-5 lg:col-span-5">
                     {/* 1. Salary & Frequency Card */}
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                         <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
@@ -713,12 +728,12 @@ export default function TakeHomePayCalculator() {
 
                     {/* 2. Income Tax Model (Flat or Custom Progressive Brackets) */}
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                        <div className="mb-4 flex items-center justify-between gap-2">
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
-                                <SlidersHorizontal className="h-4 w-4 text-blue-600" />
+                                <SlidersHorizontal className="h-4 w-4 shrink-0 text-blue-600" />
                                 2. Custom Income Tax Rules
                             </h2>
-                            <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+                            <div className="inline-flex shrink-0 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
                                 <button
                                     type="button"
                                     onClick={() => setTaxModel('flat')}
@@ -825,8 +840,8 @@ export default function TakeHomePayCalculator() {
                             </div>
                         )}
 
-                        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
-                            <div>
+                        <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 dark:border-slate-800 sm:grid-cols-2">
+                            <div className="flex flex-col justify-between">
                                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                                     Annual Tax-Free Allowance
                                 </label>
@@ -838,7 +853,7 @@ export default function TakeHomePayCalculator() {
                                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                 />
                             </div>
-                            <div>
+                            <div className="flex flex-col justify-between">
                                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                                     Annual Tax Rebate / Credit
                                 </label>
@@ -906,60 +921,64 @@ export default function TakeHomePayCalculator() {
                             {deductions.map((ded) => (
                                 <div
                                     key={ded.id}
-                                    className="grid grid-cols-2 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-800/50 sm:grid-cols-12 sm:gap-1.5 sm:p-2"
+                                    className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50"
                                 >
-                                    <input
-                                        type="text"
-                                        value={ded.label}
-                                        onChange={(e) => updateDeduction(ded.id, { label: e.target.value })}
-                                        placeholder="Label"
-                                        aria-label="Deduction label"
-                                        className="col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:col-span-4 sm:px-2 sm:py-1"
-                                    />
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        step="any"
-                                        value={ded.value}
-                                        onChange={(e) =>
-                                            updateDeduction(ded.id, { value: parseNumericInput(e.target.value) })
-                                        }
-                                        aria-label="Deduction amount"
-                                        className="col-span-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:col-span-2 sm:px-1.5 sm:py-1"
-                                    />
-                                    <select
-                                        value={ded.type}
-                                        onChange={(e) =>
-                                            updateDeduction(ded.id, { type: e.target.value as DeductionValueType })
-                                        }
-                                        aria-label="Deduction type"
-                                        className="col-span-1 rounded-lg border border-slate-300 bg-white px-1.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:col-span-3 sm:px-1 sm:py-1 sm:text-[11px]"
-                                    >
-                                        <option value="percent">% Gross</option>
-                                        <option value="fixed-monthly">/ Month</option>
-                                        <option value="fixed-annual">/ Year</option>
-                                    </select>
-                                    <select
-                                        value={ded.category}
-                                        onChange={(e) =>
-                                            updateDeduction(ded.id, {
-                                                category: e.target.value as 'pre-tax' | 'post-tax',
-                                            })
-                                        }
-                                        aria-label="Tax treatment"
-                                        className="col-span-1 rounded-lg border border-slate-300 bg-white px-1.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:col-span-2 sm:px-1 sm:py-1 sm:text-[11px]"
-                                    >
-                                        <option value="pre-tax">Pre-Tax</option>
-                                        <option value="post-tax">Post-Tax</option>
-                                    </select>
-                                    <button
-                                        type="button"
-                                        onClick={() => removeDeduction(ded.id)}
-                                        aria-label="Remove deduction"
-                                        className="col-span-1 flex items-center justify-center rounded-lg py-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-950/40 sm:py-1"
-                                    >
-                                        <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                                    </button>
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="text"
+                                            value={ded.label}
+                                            onChange={(e) => updateDeduction(ded.id, { label: e.target.value })}
+                                            placeholder="Deduction name (e.g. Pension, Health)"
+                                            aria-label="Deduction label"
+                                            className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => removeDeduction(ded.id)}
+                                            aria-label="Remove deduction"
+                                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-rose-950/40"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step="any"
+                                            value={ded.value}
+                                            onChange={(e) =>
+                                                updateDeduction(ded.id, { value: parseNumericInput(e.target.value) })
+                                            }
+                                            aria-label="Deduction amount"
+                                            className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                                        />
+                                        <select
+                                            value={ded.type}
+                                            onChange={(e) =>
+                                                updateDeduction(ded.id, { type: e.target.value as DeductionValueType })
+                                            }
+                                            aria-label="Deduction type"
+                                            className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                                        >
+                                            <option value="percent">% Gross</option>
+                                            <option value="fixed-monthly">/ Month</option>
+                                            <option value="fixed-annual">/ Year</option>
+                                        </select>
+                                        <select
+                                            value={ded.category}
+                                            onChange={(e) =>
+                                                updateDeduction(ded.id, {
+                                                    category: e.target.value as 'pre-tax' | 'post-tax',
+                                                })
+                                            }
+                                            aria-label="Tax treatment"
+                                            className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                                        >
+                                            <option value="pre-tax">Pre-Tax</option>
+                                            <option value="post-tax">Post-Tax</option>
+                                        </select>
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -1186,66 +1205,93 @@ export default function TakeHomePayCalculator() {
                 </div>
 
                 {/* RIGHT COLUMN: Live Results Dashboard */}
-                <div className="space-y-5 lg:col-span-7">
+                <div className="min-w-0 space-y-5 lg:col-span-7">
                     {/* Hero KPI Grid */}
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-5 shadow-sm dark:border-emerald-900/50 dark:from-emerald-950/30 dark:to-slate-900">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                                Monthly Net Take-Home ({activeCurrency})
-                            </p>
-                            <p className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                                {formatCurrencyValue(result.netByPeriod.monthly, activeSymbol)}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                                Annual Net:{' '}
-                                <strong className="text-slate-900 dark:text-slate-200">
-                                    {formatCurrencyValue(result.annualNet, activeSymbol)}
-                                </strong>{' '}
-                                ({result.netRetentionPercent.toFixed(1)}% kept)
-                            </p>
-                        </div>
+                    {(() => {
+                        const monthlyNetStr = formatCurrencyValue(result.netByPeriod.monthly, activeSymbol);
+                        const annualGrossStr = formatCurrencyValue(result.annualTotalGross, activeSymbol);
+                        const annualDedStr = formatCurrencyValue(result.annualTotalDeductions, activeSymbol);
+                        const annualCtcStr = formatCurrencyValue(result.annualEmployerCost, activeSymbol);
+                        return (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="min-w-0 overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4 shadow-sm dark:border-emerald-900/50 dark:from-emerald-950/30 dark:to-slate-900 sm:p-5">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                                        Monthly Net Take-Home ({activeCurrency})
+                                    </p>
+                                    <p
+                                        className={`mt-1.5 break-words font-extrabold leading-tight tracking-tight tabular-nums text-slate-900 dark:text-white ${getHeroKpiFontClass(
+                                            monthlyNetStr
+                                        )}`}
+                                    >
+                                        {monthlyNetStr}
+                                    </p>
+                                    <p className="mt-1.5 break-words text-xs text-slate-600 dark:text-slate-400">
+                                        Annual Net:{' '}
+                                        <strong className="tabular-nums text-slate-900 dark:text-slate-200">
+                                            {formatCurrencyValue(result.annualNet, activeSymbol)}
+                                        </strong>{' '}
+                                        ({result.netRetentionPercent.toFixed(1)}% kept)
+                                    </p>
+                                </div>
 
-                        <div className="rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-5 shadow-sm dark:border-blue-900/50 dark:from-blue-950/30 dark:to-slate-900">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-400">
-                                {mode === 'net-to-gross' ? 'Required Annual Gross' : 'Total Annual Gross'}
-                            </p>
-                            <p className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                                {formatCurrencyValue(result.annualTotalGross, activeSymbol)}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                                Monthly Gross:{' '}
-                                <strong className="text-slate-900 dark:text-slate-200">
-                                    {formatCurrencyValue(result.grossByPeriod.monthly, activeSymbol)}
-                                </strong>
-                            </p>
-                        </div>
+                                <div className="min-w-0 overflow-hidden rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-4 shadow-sm dark:border-blue-900/50 dark:from-blue-950/30 dark:to-slate-900 sm:p-5">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-400">
+                                        {mode === 'net-to-gross' ? 'Required Annual Gross' : 'Total Annual Gross'}
+                                    </p>
+                                    <p
+                                        className={`mt-1.5 break-words font-extrabold leading-tight tracking-tight tabular-nums text-slate-900 dark:text-white ${getHeroKpiFontClass(
+                                            annualGrossStr
+                                        )}`}
+                                    >
+                                        {annualGrossStr}
+                                    </p>
+                                    <p className="mt-1.5 break-words text-xs text-slate-600 dark:text-slate-400">
+                                        Monthly Gross:{' '}
+                                        <strong className="tabular-nums text-slate-900 dark:text-slate-200">
+                                            {formatCurrencyValue(result.grossByPeriod.monthly, activeSymbol)}
+                                        </strong>
+                                    </p>
+                                </div>
 
-                        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                                Total Annual Deductions
-                            </p>
-                            <p className="mt-1 text-xl font-extrabold text-rose-600 dark:text-rose-400">
-                                {formatCurrencyValue(result.annualTotalDeductions, activeSymbol)}
-                            </p>
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                Effective Tax: {result.effectiveTaxRate.toFixed(2)}% • Marginal:{' '}
-                                {result.marginalTaxRate.toFixed(1)}%
-                            </p>
-                        </div>
+                                <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                        Total Annual Deductions
+                                    </p>
+                                    <p
+                                        className={`mt-1 break-words font-extrabold leading-tight tabular-nums text-rose-600 dark:text-rose-400 ${getSubKpiFontClass(
+                                            annualDedStr
+                                        )}`}
+                                    >
+                                        {annualDedStr}
+                                    </p>
+                                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                        Effective Tax: {result.effectiveTaxRate.toFixed(2)}% • Marginal:{' '}
+                                        {result.marginalTaxRate.toFixed(1)}%
+                                    </p>
+                                </div>
 
-                        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                                Total Employer Cost (CTC)
-                            </p>
-                            <p className="mt-1 text-xl font-extrabold text-slate-900 dark:text-white">
-                                {formatCurrencyValue(result.annualEmployerCost, activeSymbol)}
-                            </p>
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                +{result.employerBurdenPercent.toFixed(1)}% above gross (
-                                {formatCurrencyValue(result.annualEmployerCost / 12, activeSymbol)}/mo)
-                            </p>
-                        </div>
-                    </div>
+                                <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                        Total Employer Cost (CTC)
+                                    </p>
+                                    <p
+                                        className={`mt-1 break-words font-extrabold leading-tight tabular-nums text-slate-900 dark:text-white ${getSubKpiFontClass(
+                                            annualCtcStr
+                                        )}`}
+                                    >
+                                        {annualCtcStr}
+                                    </p>
+                                    <p className="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">
+                                        +{result.employerBurdenPercent.toFixed(1)}% above gross (
+                                        <span className="tabular-nums">
+                                            {formatCurrencyValue(result.annualEmployerCost / 12, activeSymbol)}/mo
+                                        </span>
+                                        )
+                                    </p>
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                     {/* Stacked Pay Distribution Bar & Action Toolbar */}
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -1339,20 +1385,20 @@ export default function TakeHomePayCalculator() {
                     </div>
 
                     {/* Multi-Period Pay Conversion Table (Unadjusted & PTO-Adjusted) */}
-                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                        <div className="border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+                    <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                        <div className="border-b border-slate-100 px-4 py-3.5 dark:border-slate-800 sm:px-5">
                             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                                Pay Frequency Breakdown (Unadjusted vs. Holidays & Vacation Adjusted)
+                                Pay Frequency Breakdown (Unadjusted vs. Holidays &amp; PTO Adjusted)
                             </h3>
                         </div>
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs sm:text-sm">
-                                <thead className="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+                        <div className="w-full overflow-x-auto">
+                            <table className="w-full border-collapse text-left text-xs">
+                                <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
                                     <tr>
-                                        <th className="px-4 py-2.5 font-semibold">Period</th>
-                                        <th className="px-4 py-2.5 text-right font-semibold">Gross</th>
-                                        <th className="px-4 py-2.5 text-right font-semibold">Net Take-Home</th>
-                                        <th className="px-4 py-2.5 text-right font-semibold">PTO-Adj. Net</th>
+                                        <th className="whitespace-nowrap px-3 py-2.5 font-semibold">Period</th>
+                                        <th className="whitespace-nowrap px-2.5 py-2.5 text-right font-semibold">Gross</th>
+                                        <th className="whitespace-nowrap px-2.5 py-2.5 text-right font-semibold">Net Pay</th>
+                                        <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">PTO-Adj. Net</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1361,29 +1407,31 @@ export default function TakeHomePayCalculator() {
                                             ['hourly', 'Hourly'],
                                             ['daily', 'Daily'],
                                             ['weekly', 'Weekly'],
-                                            ['biweekly', 'Bi-Weekly (26/yr)'],
-                                            ['semimonthly', 'Semi-Monthly (24/yr)'],
-                                            ['monthly', 'Monthly (12/yr)'],
-                                            ['quarterly', 'Quarterly (4/yr)'],
-                                            ['annual', 'Annual (1/yr)'],
+                                            ['biweekly', 'Bi-Weekly (26)'],
+                                            ['semimonthly', 'Semi-Mo (24)'],
+                                            ['monthly', 'Monthly (12)'],
+                                            ['quarterly', 'Quarterly (4)'],
+                                            ['annual', 'Annual'],
                                         ] as Array<[PayFrequency, string]>
                                     ).map(([key, label]) => (
                                         <tr
                                             key={key}
                                             className={
                                                 key === 'monthly' || key === 'annual'
-                                                    ? 'bg-slate-50/50 font-semibold dark:bg-slate-800/30'
+                                                    ? 'bg-slate-50/60 font-semibold dark:bg-slate-800/30'
                                                     : ''
                                             }
                                         >
-                                            <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">{label}</td>
-                                            <td className="px-4 py-2.5 text-right font-mono text-slate-800 dark:text-slate-200">
+                                            <td className="whitespace-nowrap px-3 py-2.5 text-slate-700 dark:text-slate-300">
+                                                {label}
+                                            </td>
+                                            <td className="whitespace-nowrap px-2.5 py-2.5 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
                                                 {formatCurrencyValue(result.grossByPeriod[key], activeSymbol)}
                                             </td>
-                                            <td className="px-4 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
+                                            <td className="whitespace-nowrap px-2.5 py-2.5 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                                                 {formatCurrencyValue(result.netByPeriod[key], activeSymbol)}
                                             </td>
-                                            <td className="px-4 py-2.5 text-right font-mono text-slate-600 dark:text-slate-400">
+                                            <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
                                                 {formatCurrencyValue(result.adjustedNetByPeriod[key], activeSymbol)}
                                             </td>
                                         </tr>
