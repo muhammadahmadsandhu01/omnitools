@@ -471,7 +471,7 @@ export const tools: Tool[] = [
       'Create and download clean A4 PDF invoices in your browser with no signup or watermark. Supports 150+ ISO-4217 currencies, per-line discounts, multiple tax rows, partial payments, IBAN/SWIFT bank details, and CSV/JSON export.',
     isPopular: true,
     status: 'published',
-    seoTitle: 'Free Online Invoice Generator — PDF, CSV (No Signup)',
+    seoTitle: 'Free Online Invoice Generator (PDF & CSV)',
     seoDescription:
       'Create clean A4 PDF invoices free with no signup or watermark. Supports 150+ currencies, IBAN/SWIFT, line discounts, multi-tax, partial payments & CSV/JSON.',
     keywords: [
@@ -522,7 +522,7 @@ export const tools: Tool[] = [
       'Calculate reducing-balance personal, auto, and retail loan payments (monthly, biweekly, weekly) across 154 ISO-4217 currencies. Compare Reduce Term vs. Reduce Payment (Re-Cast) prepayments, model origination and periodic fees, and export an RFC-4180 CSV schedule.',
     isPopular: true,
     status: 'published',
-    seoTitle: 'Loan EMI & Amortization Calculator — Prepayment & CSV',
+    seoTitle: 'Loan EMI & Amortization Calculator (CSV)',
     seoDescription:
       'Calculate personal, auto & retail loan payments in 154 ISO-4217 currencies. Compare reduce-term vs. recast prepayments, weekly/biweekly & CSV export.',
     keywords: [
@@ -578,7 +578,7 @@ export const tools: Tool[] = [
       'Model compound growth with annual step-up contributions, 5 discrete compounding frequencies, AUM fee and tax drag, Fisher real purchasing power, retirement drawdown, and 2,000-path Monte Carlo risk analysis.',
     isPopular: true,
     status: 'published',
-    seoTitle: 'Compound Interest Calculator — Daily, Tax & Inflation',
+    seoTitle: 'Compound Interest & Drawdown Calculator',
     seoDescription:
       'Free daily & monthly compound interest calculator in 180 currencies (ZAR, PHP, NGN, USD). Model tax drag, inflation real value, withdrawals & CSV export.',
     keywords: [
@@ -669,7 +669,7 @@ export const tools: Tool[] = [
       'Calculate Systematic Investment Plan (SIP), one-time lump sum, and hybrid mutual fund returns across 154 currencies with annual step-ups, inflation-adjusted real purchasing power, TER expense ratio, flat maturity tax, 80-iteration Goal Planner, and 3,000-path Monte Carlo simulations.',
     isPopular: true,
     status: 'published',
-    seoTitle: 'Step-Up SIP Calculator — Inflation, Expense Ratio & Tax',
+    seoTitle: 'Step-Up SIP & Mutual Fund Calculator',
     seoDescription:
       'Calculate SIP & lump sum returns in 154 currencies with annual step-up, inflation, TER expense ratio, flat tax, Goal Planner & 3,000 Monte Carlo paths.',
     keywords: [

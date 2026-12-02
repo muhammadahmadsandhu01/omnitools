@@ -30,7 +30,7 @@ export async function GET() {
   let markdown = `# KivaroTools — Enterprise-Grade Client-Side Web Utilities
 
 `;
-  markdown += `> Powerful Tools. Private by Design. KivaroTools (${SITE_URL}) provides 42 free enterprise-grade online tools and 22 statutory country salary calculators (64 total specialized utilities). 100% of file conversions, binary database inspections, cryptographic token debugging, PDF redaction/signing/Bates stamping, code formatting, and financial calculations execute locally in the user's browser with zero server uploads and zero registration walls.
+  markdown += `> Powerful Tools. Private by Design. KivaroTools (${SITE_URL}) provides 43 free enterprise-grade online tools and 22 statutory country salary calculators (65 total specialized utilities). 100% of file conversions, binary database inspections, cryptographic token debugging, PDF redaction/signing/Bates stamping, code formatting, and financial calculations execute locally in the user's browser with zero server uploads and zero registration walls.
 
 `;
 
