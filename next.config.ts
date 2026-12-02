@@ -25,6 +25,30 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // Enforce canonical HTTPS & non-www apex domain (fixes http:// duplicates in GSC)
+      {
+        source: '/:path*',
+        has: [
+          {
+            type: 'header',
+            key: 'x-forwarded-proto',
+            value: 'http',
+          },
+        ],
+        destination: 'https://kivarotools.com/:path*',
+        permanent: true,
+      },
+      {
+        source: '/:path*',
+        has: [
+          {
+            type: 'host',
+            value: 'www.kivarotools.com',
+          },
+        ],
+        destination: 'https://kivarotools.com/:path*',
+        permanent: true,
+      },
       {
         source: '/tools',
         destination: '/',

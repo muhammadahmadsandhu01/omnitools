@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/api/'],
+        disallow: ['/api/', '/health', '/admin', '/checkout'],
       },
       {
         userAgent: [
@@ -47,7 +47,7 @@ export default function robots(): MetadataRoute.Robots {
           'Diffbot',
         ],
         allow: '/',
-        disallow: ['/api/'],
+        disallow: ['/api/', '/health', '/admin', '/checkout'],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,
