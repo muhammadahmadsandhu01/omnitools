@@ -2455,7 +2455,7 @@ export const tools: Tool[] = [
     status: 'published',
     description:
       'Build, validate, and auto-fix llms.txt (v2.1), free llms-full.txt, llms-ctx.txt, and RFC 9309 AI crawler robots.txt files for 45 AI & web search bots locally in your browser from pasted or uploaded sitemap.xml, RSS, HTML, or existing drafts.',
-    seoTitle: 'llms.txt Generator & Validator', // Renders as "llms.txt Generator & Validator | KivaroTools" (44 chars)
+    seoTitle: 'llms.txt Generator, Validator & Checker', // 39 chars (53 chars with | KivaroTools) 
     seoDescription:
       'Build, validate, and auto-fix llms.txt, free llms-full.txt, llms-ctx.txt, and 45-bot AI robots.txt from pasted sitemaps or HTML. Free, no signup.', // 145 chars
     isPopular: true,
