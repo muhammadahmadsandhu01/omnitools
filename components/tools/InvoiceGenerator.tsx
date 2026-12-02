@@ -794,64 +794,73 @@ export default function InvoiceGenerator() {
   /* ------------------------------------------------------------------------ */
 
   const exportCSV = () => {
-    const rows: string[][] = [
-      ['INVOICE METADATA'],
-      ['Invoice Number', meta.invNum],
-      ['Status', meta.status],
-      ['Issue Date', meta.date],
-      ['Due Date', meta.dueDate],
-      ['Payment Terms', meta.paymentTerms],
-      ['PO / Reference', meta.poNumber || ''],
-      ['Currency', currencyCode],
-      [],
-      ['SELLER (FROM)'],
-      ['Company Name', sender.name],
-      ['Address', sender.address],
-      ['Email', sender.email],
-      ['Phone', sender.phone],
-      ['Website', sender.website],
-      ['Tax ID / VAT', sender.taxId],
-      ['Registration No', sender.regNumber],
-      [],
-      ['CLIENT (BILL TO)'],
-      ['Customer Name', client.name],
-      ['Billing Address', client.address],
-      ['Shipping Address', client.shippingAddress || ''],
-      ['Email', client.email],
-      ['Phone', client.phone],
-      ['Tax ID', client.taxId],
-      [],
-      ['LINE ITEMS'],
-      ['#', 'Description', 'Quantity', 'Unit', 'Unit Price', 'Line Discount', 'Taxable', 'Total'],
-      ...computedItems.map((item, idx) => [
-        String(idx + 1),
-        item.desc,
-        String(item.qty),
-        item.unit || '',
-        formatMoney(item.rate, decimals),
-        formatMoney(item.discount, decimals),
-        item.taxable ? 'Yes' : 'No',
-        formatMoney(item.lineTotal, decimals),
-      ]),
-      [],
-      ['FINANCIAL SUMMARY'],
-      ['Subtotal', formatMoney(subtotal, decimals)],
-      ['Discount', `-${formatMoney(discountAmount, decimals)}`],
-      ['Taxable Subtotal', formatMoney(taxableBase, decimals)],
-      ...computedTaxes.map((t) => [`Tax (${t.name} ${t.rate}%)`, formatMoney(t.amount, decimals)]),
-      ['Shipping', formatMoney(shippingAmount, decimals)],
-      [additionalFeeLabel || 'Additional Fee', formatMoney(feeAmount, decimals)],
-      ['Grand Total', formatMoney(grandTotal, decimals)],
-      ['Amount Paid', formatMoney(paidAmount, decimals)],
-      ['Balance Due', formatMoney(balanceDue, decimals)],
-      [],
-      ['PAYMENT & TERMS'],
-      ['Payment Instructions', sender.bank],
-      ['Notes', meta.notes],
-      ['Terms & Conditions', meta.terms],
+    const totalTaxAmount = computedTaxes.reduce((sum, t) => sum + t.amount, 0);
+    const headers = [
+      'Invoice Number',
+      'Status',
+      'Issue Date',
+      'Due Date',
+      'Payment Terms',
+      'PO / Reference',
+      'Currency',
+      'Seller Name',
+      'Seller Email',
+      'Seller Tax ID',
+      'Client Name',
+      'Client Email',
+      'Client Billing Address',
+      'Line #',
+      'Item Description',
+      'Quantity',
+      'Unit',
+      'Unit Price',
+      'Line Discount',
+      'Taxable',
+      'Line Total',
+      'Invoice Subtotal',
+      'Invoice Discount',
+      'Total Tax',
+      'Shipping',
+      additionalFeeLabel || 'Additional Fee',
+      'Grand Total',
+      'Amount Paid',
+      'Balance Due',
     ];
 
-    const csvContent = rows.map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');
+    const lineRows = (computedItems.length > 0 ? computedItems : []).map((item, idx) => [
+      meta.invNum || '',
+      meta.status || '',
+      meta.date ? ` ${meta.date}` : '',
+      meta.dueDate ? ` ${meta.dueDate}` : '',
+      meta.paymentTerms || '',
+      meta.poNumber || '',
+      currencyCode,
+      sender.name || '',
+      sender.email || '',
+      sender.taxId || '',
+      client.name || '',
+      client.email || '',
+      (client.address || '').replace(/\r?\n/g, ', '),
+      String(idx + 1),
+      item.desc || '',
+      String(item.qty),
+      item.unit || '',
+      formatMoney(item.rate, decimals),
+      formatMoney(item.discount, decimals),
+      item.taxable ? 'Yes' : 'No',
+      formatMoney(item.lineTotal, decimals),
+      idx === 0 ? formatMoney(subtotal, decimals) : '',
+      idx === 0 ? formatMoney(discountAmount, decimals) : '',
+      idx === 0 ? formatMoney(totalTaxAmount, decimals) : '',
+      idx === 0 ? formatMoney(shippingAmount, decimals) : '',
+      idx === 0 ? formatMoney(feeAmount, decimals) : '',
+      idx === 0 ? formatMoney(grandTotal, decimals) : '',
+      idx === 0 ? formatMoney(paidAmount, decimals) : '',
+      idx === 0 ? formatMoney(balanceDue, decimals) : '',
+    ]);
+
+    const rows: string[][] = [headers, ...lineRows];
+    const csvContent = '\uFEFF' + rows.map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -861,10 +870,9 @@ export default function InvoiceGenerator() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     showNotice('success', `Exported Invoice_${cleanNum}.csv`);
   };
-
   /* ------------------------------------------------------------------------ */
   /* JSON Export & Import                                                     */
   /* ------------------------------------------------------------------------ */
@@ -947,7 +955,135 @@ export default function InvoiceGenerator() {
   /* ------------------------------------------------------------------------ */
 
   const handlePrint = () => {
-    window.print();
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const pages = Array.from(document.querySelectorAll('.invoice-document'));
+    if (!pages.length) {
+      window.print();
+      return;
+    }
+
+    const styleTags = Array.from(
+      document.querySelectorAll('link[rel="stylesheet"], style')
+    )
+      .map((node) => node.outerHTML)
+      .join('\n');
+
+    const pagesHtml = pages
+      .map((page) => {
+        const clone = page.cloneNode(true) as HTMLElement;
+        clone.style.position = 'relative';
+        clone.style.left = '0';
+        clone.style.top = '0';
+        clone.style.transform = 'none';
+        clone.style.zoom = '1';
+        clone.style.width = '794px';
+        clone.style.height = '1123px';
+        clone.style.minHeight = '1123px';
+        clone.style.margin = '0 auto';
+        clone.style.boxShadow = 'none';
+        return `<div class="print-page-wrapper">${clone.outerHTML}</div>`;
+      })
+      .join('\n');
+
+    const cleanTitle = (meta.invNum || 'INV-0001').replace(/[<>"'&]/g, '');
+    const printHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Invoice ${cleanTitle} — KivaroTools</title>
+  ${styleTags}
+  <style>
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+      color: #0f172a !important;
+      width: 100% !important;
+      height: auto !important;
+      overflow: visible !important;
+    }
+    .print-page-wrapper {
+      width: 210mm;
+      height: 297mm;
+      margin: 0 auto;
+      padding: 0;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+      background: #ffffff;
+    }
+    .print-page-wrapper:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .invoice-document,
+    .invoice-document * {
+      visibility: visible !important;
+    }
+    .invoice-document {
+      position: relative !important;
+      left: 0 !important;
+      top: 0 !important;
+      transform: none !important;
+      width: 210mm !important;
+      height: 297mm !important;
+      min-height: 297mm !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+      background: #ffffff !important;
+    }
+  </style>
+</head>
+<body>
+  ${pagesHtml}
+</body>
+</html>`;
+
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-10000px';
+    iframe.style.top = '0';
+    iframe.style.width = '794px';
+    iframe.style.height = '1123px';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+    document.body.appendChild(iframe);
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    };
+
+    const printDoc = iframe.contentWindow?.document;
+    const frameWindow = iframe.contentWindow;
+    if (!printDoc || !frameWindow) {
+      cleanup();
+      window.print();
+      return;
+    }
+
+    printDoc.open();
+    printDoc.write(printHtml);
+    printDoc.close();
+
+    frameWindow.onafterprint = cleanup;
+
+    const triggerPrint = () => {
+      try {
+        frameWindow.focus();
+        frameWindow.print();
+      } catch {
+        window.print();
+      }
+      setTimeout(cleanup, 60000);
+    };
+
+    setTimeout(triggerPrint, 250);
   };
 
   /* ------------------------------------------------------------------------ */
@@ -956,27 +1092,33 @@ export default function InvoiceGenerator() {
 
   const generatePDF = async () => {
     const pages = Array.from(document.querySelectorAll('.invoice-document'));
-    if (!pages.length) return;
+    if (!pages.length) {
+      showNotice('error', 'Invoice preview is not ready yet. Please try again.');
+      return;
+    }
 
     setIsGenerating(true);
     let staging: HTMLDivElement | null = null;
 
     try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import('html2canvas'),
+        import('jspdf'),
+      ]);
+
+      // Position strictly offscreen (-10000px) so the receipt never flashes behind the page UI
       staging = document.createElement('div');
       staging.id = 'omni-invoice-pdf-staging';
+      staging.setAttribute('aria-hidden', 'true');
       staging.style.position = 'fixed';
-      staging.style.left = '0';
+      staging.style.left = '-10000px';
       staging.style.top = '0';
       staging.style.width = '794px';
       staging.style.height = '1123px';
-      staging.style.zIndex = '-9999';
       staging.style.pointerEvents = 'none';
       staging.style.background = '#ffffff';
       staging.style.overflow = 'hidden';
       document.body.appendChild(staging);
-
-      const html2canvas = (await import('html2canvas')).default;
-      const { jsPDF } = await import('jspdf');
 
       const pdf = new jsPDF({
         unit: 'mm',
@@ -984,6 +1126,10 @@ export default function InvoiceGenerator() {
         orientation: 'portrait',
         compress: true,
       });
+
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
 
       for (let i = 0; i < pages.length; i++) {
         const page = pages[i];
@@ -1003,13 +1149,21 @@ export default function InvoiceGenerator() {
         staging.innerHTML = '';
         staging.appendChild(clone);
 
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
 
         const canvas = await html2canvas(clone, {
           scale: 2,
           useCORS: true,
           backgroundColor: '#ffffff',
           logging: false,
+          width: 794,
+          height: 1123,
+          windowWidth: 794,
+          windowHeight: 1123,
+          scrollX: 0,
+          scrollY: 0,
           onclone: (clonedDoc: Document) => {
             const cvs = clonedDoc.createElement('canvas');
             cvs.width = 1;
@@ -1107,8 +1261,17 @@ export default function InvoiceGenerator() {
       }
 
       const cleanInvNum = (meta.invNum || 'INV-0001').replace(/[^a-zA-Z0-9_-]/g, '_');
-      pdf.save(`Invoice_${cleanInvNum}.pdf`);
-      showNotice('success', `Downloaded Invoice_${cleanInvNum}.pdf`);
+      const fileName = `Invoice_${cleanInvNum}.pdf`;
+      const pdfBlob = pdf.output('blob');
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+      showNotice('success', `Downloaded ${fileName}`);
     } catch (error) {
       console.error('PDF Generation Error:', error);
       showNotice('error', 'Could not generate the PDF. Try using the Print button to Save as PDF.');
@@ -1117,7 +1280,6 @@ export default function InvoiceGenerator() {
       setIsGenerating(false);
     }
   };
-
   if (!isClient) {
     return (
       <div
@@ -1145,8 +1307,8 @@ export default function InvoiceGenerator() {
           role={toast.type === 'error' ? 'alert' : 'status'}
           aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
           className={`fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-xl backdrop-blur-md animate-fadeIn ${toast.type === 'error'
-              ? 'border-red-300 bg-red-50/95 text-red-800 dark:border-red-500/40 dark:bg-red-950/95 dark:text-red-200'
-              : 'border-emerald-300 bg-emerald-50/95 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/95 dark:text-emerald-200'
+            ? 'border-red-300 bg-red-50/95 text-red-800 dark:border-red-500/40 dark:bg-red-950/95 dark:text-red-200'
+            : 'border-emerald-300 bg-emerald-50/95 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/95 dark:text-emerald-200'
             }`}
         >
           {toast.type === 'error' ? (
@@ -1185,14 +1347,14 @@ export default function InvoiceGenerator() {
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${meta.status === 'Paid'
-                          ? 'bg-emerald-500'
-                          : meta.status === 'Partially Paid'
-                            ? 'bg-blue-500'
-                            : meta.status === 'Overdue'
-                              ? 'bg-red-500'
-                              : meta.status === 'Sent'
-                                ? 'bg-violet-500'
-                                : 'bg-slate-400'
+                        ? 'bg-emerald-500'
+                        : meta.status === 'Partially Paid'
+                          ? 'bg-blue-500'
+                          : meta.status === 'Overdue'
+                            ? 'bg-red-500'
+                            : meta.status === 'Sent'
+                              ? 'bg-violet-500'
+                              : 'bg-slate-400'
                         }`}
                     />
                     {meta.status}
@@ -2049,8 +2211,8 @@ export default function InvoiceGenerator() {
                     type="button"
                     onClick={() => handleDiscountTypeChange('percent')}
                     className={`rounded px-2 py-0.5 font-semibold transition ${discountType === 'percent'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
                     % Percent
@@ -2059,8 +2221,8 @@ export default function InvoiceGenerator() {
                     type="button"
                     onClick={() => handleDiscountTypeChange('fixed')}
                     className={`rounded px-2 py-0.5 font-semibold transition ${discountType === 'fixed'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
                     Fixed ({currencySymbol})
@@ -2416,8 +2578,8 @@ export default function InvoiceGenerator() {
                   type="button"
                   onClick={handleZoomFit}
                   className={`rounded px-2.5 py-1 text-[11px] font-bold transition ${zoomMode === 'fit'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   aria-label="Fit invoice to preview"
                   title="Fit document to window"
