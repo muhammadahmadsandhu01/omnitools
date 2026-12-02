@@ -675,6 +675,204 @@ export default function CompoundInterest() {
     } catch { }
   };
 
+  const handlePrintReport = () => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+
+    const escapeHtml = (value: string) =>
+      value
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+    const printedDate = new Date().toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+
+    const scheduleRowsHtml = result.schedule
+      .map(
+        (row) => `
+          <tr>
+            <td class="label-col">Year ${row.year}</td>
+            <td class="num">${escapeHtml(formatMoney(row.openingBalance, currency))}</td>
+            <td class="num">${escapeHtml(formatMoney(row.contributions, currency))}</td>
+            <td class="num gain">${escapeHtml(formatMoney(row.grossGrowth, currency))}</td>
+            <td class="num drag">${escapeHtml(formatMoney(row.feesPaid + row.taxesPaid, currency))}</td>
+            <td class="num bal">${escapeHtml(formatMoney(row.closingBalance, currency))}</td>
+            ${showInflation ? `<td class="num">${escapeHtml(formatMoney(row.realPurchasingPower, currency))}</td>` : ""}
+          </tr>`
+      )
+      .join("");
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Compound Interest Projection (${result.yearsUsed} Years) — KivaroTools</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      font-size: 11.5px;
+      line-height: 1.45;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2px solid #1d4ed8;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+    .brand { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #1d4ed8; }
+    h1 { margin: 4px 0 2px; font-size: 20px; font-weight: 800; color: #0f172a; }
+    .subtitle { font-size: 11px; color: #475569; margin: 0; }
+    .meta { text-align: right; font-size: 11px; color: #475569; }
+    .meta strong { color: #0f172a; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+    .kpi.highlight { border-color: #93c5fd; background: #eff6ff; }
+    .kpi-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; }
+    .kpi-value { font-size: 15px; font-weight: 800; color: #0f172a; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .kpi.highlight .kpi-value { color: #1d4ed8; }
+    .kpi-sub { font-size: 10px; color: #475569; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .section-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #334155; margin: 0 0 8px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 11px; }
+    thead { display: table-header-group; }
+    thead th { text-align: left; padding: 7px 6px; border-bottom: 2px solid #cbd5e1; background: #f8fafc; font-size: 10px; text-transform: uppercase; color: #475569; }
+    thead th.num, tbody td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody td { padding: 6px; border-bottom: 1px solid #e2e8f0; }
+    tr { page-break-inside: avoid; }
+    td.label-col { font-weight: 600; color: #0f172a; }
+    td.gain { color: #047857; }
+    td.drag { color: #be123c; }
+    td.bal { font-weight: 800; color: #0f172a; }
+    .footer { border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; gap: 16px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">KivaroTools &middot; Compound Interest &amp; Wealth Report</div>
+      <h1>${result.yearsUsed}-Year Investment Projection (${escapeHtml(currency.code)})</h1>
+      <p class="subtitle">Compounding: ${escapeHtml(String(compounding))} &middot; Contributions: ${escapeHtml(String(contributionFrequency))} &middot; CAGR: ${result.cagr.toFixed(2)}%</p>
+    </div>
+    <div class="meta">
+      <div>Generated: <strong>${escapeHtml(printedDate)}</strong></div>
+      <div>Source: <strong>kivarotools.com</strong></div>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi highlight">
+      <div class="kpi-label">Final Future Value</div>
+      <div class="kpi-value">${escapeHtml(formatMoney(result.futureValue, currency))}</div>
+      <div class="kpi-sub">After-Tax: ${escapeHtml(formatMoney(result.afterTaxFutureValue, currency))}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Total Invested</div>
+      <div class="kpi-value">${escapeHtml(formatMoney(result.totalInvested, currency))}</div>
+      <div class="kpi-sub">Initial: ${escapeHtml(formatMoney(result.initialInvestment, currency))}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Net Compound Gains</div>
+      <div class="kpi-value">${escapeHtml(formatMoney(result.netGains, currency))}</div>
+      <div class="kpi-sub">Gross Gains: ${escapeHtml(formatMoney(result.grossGains, currency))}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">${showInflation ? "Real Purchasing Power" : "Fees &amp; Taxes Paid"}</div>
+      <div class="kpi-value">${showInflation
+        ? escapeHtml(formatMoney(result.inflationAdjustedValue, currency))
+        : escapeHtml(formatMoney(result.totalFeesPaid + result.totalTaxesPaid, currency))
+      }</div>
+      <div class="kpi-sub">Fees: ${escapeHtml(formatMoney(result.totalFeesPaid, currency))} &middot; Tax: ${escapeHtml(formatMoney(result.totalTaxesPaid, currency))}</div>
+    </div>
+  </div>
+
+  <h2 class="section-title">Year-by-Year Growth Schedule</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Year</th>
+        <th class="num">Opening</th>
+        <th class="num">Contributions</th>
+        <th class="num">Gross Growth</th>
+        <th class="num">Fees + Tax</th>
+        <th class="num">Closing Balance</th>
+        ${showInflation ? '<th class="num">Real Value</th>' : ""}
+      </tr>
+    </thead>
+    <tbody>
+      ${scheduleRowsHtml}
+    </tbody>
+  </table>
+
+  <div class="footer">
+    <div>Projection estimate for educational &amp; financial planning purposes only; not investment or tax advice.</div>
+    <div>https://kivarotools.com/finance/compound-interest</div>
+  </div>
+</body>
+</html>`;
+
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    iframe.style.visibility = "hidden";
+    document.body.appendChild(iframe);
+
+    const cleanup = () => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    };
+
+    const printDoc = iframe.contentWindow?.document;
+    if (!printDoc || !iframe.contentWindow) {
+      cleanup();
+      window.print();
+      return;
+    }
+
+    printDoc.open();
+    printDoc.write(html);
+    printDoc.close();
+
+    const frameWindow = iframe.contentWindow;
+    let cleanedUp = false;
+    const safeCleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      cleanup();
+    };
+    frameWindow.onafterprint = safeCleanup;
+
+    setTimeout(() => {
+      try {
+        frameWindow.focus();
+        frameWindow.print();
+      } catch {
+        window.print();
+      }
+      setTimeout(safeCleanup, 60000);
+    }, 150);
+  };
+
   const downloadCSV = () => {
     const csvContent = generateCsvReport(result, currency.symbol);
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
@@ -870,7 +1068,7 @@ export default function CompoundInterest() {
           )}
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={handlePrintReport}
             className="print:hidden inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 transition hover:border-blue-400 hover:text-slate-900 dark:hover:border-blue-500/50 dark:hover:text-white whitespace-nowrap"
             title="Print or save projection summary as PDF via browser print"
           >
@@ -1057,8 +1255,8 @@ export default function CompoundInterest() {
                       type="button"
                       onClick={() => setContributionTiming(item)}
                       className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${contributionTiming === item
-                          ? "border-blue-500/50 bg-blue-600/15 text-blue-600 dark:text-blue-300 font-bold"
-                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
+                        ? "border-blue-500/50 bg-blue-600/15 text-blue-600 dark:text-blue-300 font-bold"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
                         }`}
                     >
                       {item === "end" ? "End of period" : "Beginning"}
@@ -1834,8 +2032,8 @@ export default function CompoundInterest() {
                   type="button"
                   onClick={() => setActiveTab("chart")}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${activeTab === "chart"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                     }`}
                 >
                   Chart
@@ -1844,8 +2042,8 @@ export default function CompoundInterest() {
                   type="button"
                   onClick={() => setActiveTab("schedule")}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${activeTab === "schedule"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                     }`}
                 >
                   Schedule
@@ -1854,8 +2052,8 @@ export default function CompoundInterest() {
                   type="button"
                   onClick={() => setActiveTab("monte-carlo")}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${activeTab === "monte-carlo"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                     }`}
                 >
                   Risk / Monte Carlo
@@ -1864,8 +2062,8 @@ export default function CompoundInterest() {
                   type="button"
                   onClick={() => setActiveTab("stress-test")}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${activeTab === "stress-test"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                     }`}
                 >
                   Stress Tests
@@ -1874,8 +2072,8 @@ export default function CompoundInterest() {
                   type="button"
                   onClick={() => setActiveTab("methodology")}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${activeTab === "methodology"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                     }`}
                 >
                   Audit & Formulas
@@ -1884,8 +2082,8 @@ export default function CompoundInterest() {
                   type="button"
                   onClick={() => setActiveTab("plan-io")}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${activeTab === "plan-io"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                     }`}
                 >
                   Plan Presets & JSON
@@ -2196,8 +2394,8 @@ export default function CompoundInterest() {
                         className="h-full rounded-full bg-blue-600 transition-all"
                         style={{
                           width: `${goalValue > 0
-                              ? monteCarloResult.probabilityOfGoalSuccess
-                              : monteCarloResult.probabilityOfLongevitySuccess
+                            ? monteCarloResult.probabilityOfGoalSuccess
+                            : monteCarloResult.probabilityOfLongevitySuccess
                             }%`,
                         }}
                       />

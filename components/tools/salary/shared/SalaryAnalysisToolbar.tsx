@@ -76,6 +76,7 @@ export interface SalaryInsightsAndExportSuiteProps {
    ========================================================================= */
 
 function formatMoney(amount: number, currency: string, symbol: string, decimals: number = 0): string {
+  void currency;
   const spacing = symbol.length > 1 ? ' ' : '';
   if (!isFinite(amount) || isNaN(amount)) return `${symbol}${spacing}0`;
   const formatted = amount.toLocaleString('en-US', {
@@ -88,6 +89,21 @@ function formatMoney(amount: number, currency: string, symbol: string, decimals:
 function formatPct(rate: number): string {
   if (!isFinite(rate) || isNaN(rate)) return '0.0%';
   return `${rate.toFixed(1)}%`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function csvSafeCell(value: string | number): string {
+  const str = String(value);
+  const guarded = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${guarded.replace(/"/g, '""')}"`;
 }
 
 /* =========================================================================
@@ -122,11 +138,10 @@ export function SalaryPresetBar({
               <button
                 type="button"
                 onClick={() => setDrawerOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg transition-colors ${
-                  isDeductionActive || drawerOpen
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg transition-colors ${isDeductionActive || drawerOpen
                     ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-bold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                  }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 <span>{preTaxDeductionLabel.split('/')[0].trim()}</span>
@@ -229,7 +244,7 @@ export function SalaryInsightsAndExportSuite({
   const socialPct = annualGross > 0 ? (socialIns / annualGross) * 100 : 0;
   const preTaxPct = annualGross > 0 ? (preTax / annualGross) * 100 : 0;
 
-  // 7-Period Compensation Breakdown
+  // 9-Period Compensation Breakdown
   const periods = useMemo(() => {
     if (annualGross <= 0) return [];
     return [
@@ -277,7 +292,7 @@ export function SalaryInsightsAndExportSuite({
     });
   }, [countryName, taxYear, rulesetId, annualGross, netPay, incomeTax, socialIns, preTax, result, currency, symbol, decimals, netPct, taxPct, socialPct, preTaxPct]);
 
-  // CSV Export Handler
+  // CSV Export Handler (Formula-Injection Safe)
   const handleExportCsv = useCallback(() => {
     const headers = ['Frequency', 'Gross Salary', 'Income Tax', 'Social Security', 'Pre-Tax Deductions', 'Net Take-Home'];
     const rows = periods.map((p) => [
@@ -289,7 +304,10 @@ export function SalaryInsightsAndExportSuite({
       p.net.toFixed(decimals),
     ]);
 
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csvContent = [
+      headers.map(csvSafeCell).join(','),
+      ...rows.map((r) => r.map(csvSafeCell).join(',')),
+    ].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -301,10 +319,321 @@ export function SalaryInsightsAndExportSuite({
     URL.revokeObjectURL(url);
   }, [countryName, taxYear, periods, decimals]);
 
-  // Print Handler
+  // Dedicated 1-Page Printable Payslip Summary (Prints ONLY the report via hidden iframe, never the full browser page)
   const handlePrint = useCallback(() => {
-    window.print();
-  }, []);
+    if (typeof window === 'undefined' || typeof document === 'undefined' || annualGross <= 0) {
+      return;
+    }
+
+    const printedDate = new Date().toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+
+    const safeCountry = escapeHtml(countryName);
+    const safeYear = escapeHtml(taxYear);
+    const safeCurrency = escapeHtml(currency);
+    const safeRuleset = rulesetId ? escapeHtml(rulesetId) : '';
+    const totalDeductions = Math.max(0, result.annualTotalDeductions || incomeTax + socialIns + preTax);
+    const hasEmployerCost =
+      typeof result.annualEmployerCost === 'number' && result.annualEmployerCost > 0;
+    const hasEmployerSocial =
+      typeof result.annualEmployerSocial === 'number' && result.annualEmployerSocial > 0;
+
+    const periodRowsHtml = periods
+      .map(
+        (row) => `
+          <tr>
+            <td class="label-col">${escapeHtml(row.label)}</td>
+            <td class="num">${escapeHtml(formatMoney(row.gross, currency, symbol, decimals))}</td>
+            <td class="num tax">&minus;${escapeHtml(formatMoney(row.tax, currency, symbol, decimals))}</td>
+            <td class="num social">${row.social > 0 ? `&minus;${escapeHtml(formatMoney(row.social, currency, symbol, decimals))}` : '&mdash;'}</td>
+            ${preTax > 0 ? `<td class="num pretax">&minus;${escapeHtml(formatMoney(row.preTax, currency, symbol, decimals))}</td>` : ''}
+            <td class="num net">${escapeHtml(formatMoney(row.net, currency, symbol, decimals))}</td>
+          </tr>`
+      )
+      .join('');
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${safeCountry} Salary &amp; Payroll Summary (${safeYear}) — KivaroTools</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2px solid #1d4ed8;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+    .brand { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #1d4ed8; }
+    h1 { margin: 4px 0 2px; font-size: 20px; font-weight: 800; color: #0f172a; }
+    .subtitle { font-size: 11px; color: #475569; margin: 0; }
+    .meta { text-align: right; font-size: 11px; color: #475569; }
+    .meta strong { color: #0f172a; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #f8fafc;
+    }
+    .kpi.highlight {
+      border-color: #93c5fd;
+      background: #eff6ff;
+    }
+    .kpi-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; }
+    .kpi-value { font-size: 16px; font-weight: 800; color: #0f172a; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .kpi.highlight .kpi-value { color: #1d4ed8; }
+    .kpi-sub { font-size: 10px; color: #475569; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .bar-wrap { margin-bottom: 16px; }
+    .section-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #334155; margin: 0 0 8px; }
+    .bar {
+      display: flex;
+      height: 14px;
+      border-radius: 7px;
+      overflow: hidden;
+      background: #e2e8f0;
+      margin-bottom: 6px;
+    }
+    .bar-net { background: #10b981; }
+    .bar-tax { background: #f43f5e; }
+    .bar-social { background: #f59e0b; }
+    .bar-pretax { background: #8b5cf6; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: #334155; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; margin-right: 5px; vertical-align: middle; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 11.5px; }
+    thead th {
+      text-align: left;
+      padding: 8px 8px;
+      border-bottom: 2px solid #cbd5e1;
+      background: #f8fafc;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #475569;
+    }
+    thead th.num { text-align: right; }
+    tbody td {
+      padding: 7px 8px;
+      border-bottom: 1px solid #e2e8f0;
+      font-variant-numeric: tabular-nums;
+    }
+    td.label-col { font-weight: 600; color: #0f172a; }
+    td.num { text-align: right; }
+    td.tax { color: #be123c; }
+    td.social { color: #b45309; }
+    td.pretax { color: #6d28d9; }
+    td.net { font-weight: 800; color: #047857; }
+    .summary-box {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      margin-bottom: 16px;
+      font-size: 11px;
+    }
+    .summary-item span { display: block; color: #64748b; font-size: 10px; }
+    .summary-item strong { color: #0f172a; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .footer {
+      border-top: 1px solid #e2e8f0;
+      padding-top: 10px;
+      font-size: 10px;
+      color: #64748b;
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">KivaroTools &middot; Payroll &amp; Tax Summary</div>
+      <h1>${safeCountry} Salary Breakdown (${safeYear})</h1>
+      <p class="subtitle">Currency: ${safeCurrency}${safeRuleset ? ` &middot; Statutory Ruleset: ${safeRuleset}` : ''}</p>
+    </div>
+    <div class="meta">
+      <div>Generated: <strong>${escapeHtml(printedDate)}</strong></div>
+      <div>Source: <strong>kivarotools.com</strong></div>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Annual Gross</div>
+      <div class="kpi-value">${escapeHtml(formatMoney(annualGross, currency, symbol, decimals))}</div>
+      <div class="kpi-sub">${escapeHtml(formatMoney(annualGross / 12, currency, symbol, decimals))} / mo</div>
+    </div>
+    <div class="kpi highlight">
+      <div class="kpi-label">Annual Net Take-Home</div>
+      <div class="kpi-value">${escapeHtml(formatMoney(netPay, currency, symbol, decimals))}</div>
+      <div class="kpi-sub">${escapeHtml(formatMoney(netPay / 12, currency, symbol, decimals))} / mo (${escapeHtml(formatPct(netPct))})</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Total Deductions</div>
+      <div class="kpi-value">${escapeHtml(formatMoney(totalDeductions, currency, symbol, decimals))}</div>
+      <div class="kpi-sub">Tax ${escapeHtml(formatPct(taxPct))} &middot; Social ${escapeHtml(formatPct(socialPct))}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">${hasEmployerCost ? 'Total Employer Cost' : 'Effective Tax Rate'}</div>
+      <div class="kpi-value">${hasEmployerCost
+        ? escapeHtml(formatMoney(result.annualEmployerCost!, currency, symbol, decimals))
+        : escapeHtml(formatPct(result.effectiveTaxRate ?? taxPct))
+      }</div>
+      <div class="kpi-sub">${hasEmployerCost
+        ? `${escapeHtml(formatMoney(result.annualEmployerCost! / 12, currency, symbol, decimals))} / mo`
+        : `Marginal: ${escapeHtml(formatPct(result.marginalRate ?? 0))}`
+      }</div>
+    </div>
+  </div>
+
+  <div class="bar-wrap">
+    <h2 class="section-title">Gross Earnings Allocation</h2>
+    <div class="bar">
+      ${netPct > 0 ? `<div class="bar-net" style="width:${netPct.toFixed(2)}%"></div>` : ''}
+      ${taxPct > 0 ? `<div class="bar-tax" style="width:${taxPct.toFixed(2)}%"></div>` : ''}
+      ${socialPct > 0 ? `<div class="bar-social" style="width:${socialPct.toFixed(2)}%"></div>` : ''}
+      ${preTaxPct > 0 ? `<div class="bar-pretax" style="width:${preTaxPct.toFixed(2)}%"></div>` : ''}
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:#10b981"></i>Net Pay: <strong>${escapeHtml(formatPct(netPct))}</strong></span>
+      <span><i class="dot" style="background:#f43f5e"></i>Income Tax: <strong>${escapeHtml(formatMoney(incomeTax, currency, symbol, decimals))}</strong> (${escapeHtml(formatPct(taxPct))})</span>
+      ${socialIns > 0 ? `<span><i class="dot" style="background:#f59e0b"></i>Social / Levies: <strong>${escapeHtml(formatMoney(socialIns, currency, symbol, decimals))}</strong> (${escapeHtml(formatPct(socialPct))})</span>` : ''}
+      ${preTax > 0 ? `<span><i class="dot" style="background:#8b5cf6"></i>Pre-Tax: <strong>${escapeHtml(formatMoney(preTax, currency, symbol, decimals))}</strong> (${escapeHtml(formatPct(preTaxPct))})</span>` : ''}
+    </div>
+  </div>
+
+  <h2 class="section-title">Periodic Compensation Schedule (${safeYear})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Frequency</th>
+        <th class="num">Gross</th>
+        <th class="num">Income Tax</th>
+        <th class="num">Social / Levies</th>
+        ${preTax > 0 ? '<th class="num">Pre-Tax</th>' : ''}
+        <th class="num">Net Take-Home</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${periodRowsHtml}
+    </tbody>
+  </table>
+
+  <div class="summary-box">
+    <div class="summary-item">
+      <span>Effective Income Tax Rate</span>
+      <strong>${escapeHtml(formatPct(result.effectiveTaxRate ?? taxPct))}</strong>
+    </div>
+    <div class="summary-item">
+      <span>Total Statutory Retention</span>
+      <strong>${escapeHtml(formatPct(result.effectiveTotalRate ?? (annualGross > 0 ? (totalDeductions / annualGross) * 100 : 0)))}</strong>
+    </div>
+    <div class="summary-item">
+      <span>${hasEmployerSocial ? 'Employer Social Contributions' : 'Marginal Tax Bracket'}</span>
+      <strong>${hasEmployerSocial
+        ? escapeHtml(formatMoney(result.annualEmployerSocial!, currency, symbol, decimals))
+        : escapeHtml(formatPct(result.marginalRate ?? 0))
+      }</strong>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div>Estimate for financial planning only; not formal tax, accounting, or legal advice.</div>
+    <div>https://kivarotools.com/finance/salary-calculator</div>
+  </div>
+</body>
+</html>`;
+
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+    document.body.appendChild(iframe);
+
+    const cleanup = () => {
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    };
+
+    const printDoc = iframe.contentWindow?.document;
+    if (!printDoc || !iframe.contentWindow) {
+      cleanup();
+      window.print();
+      return;
+    }
+
+    printDoc.open();
+    printDoc.write(html);
+    printDoc.close();
+
+    const frameWindow = iframe.contentWindow;
+    let cleanedUp = false;
+    const safeCleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      cleanup();
+    };
+
+    frameWindow.onafterprint = safeCleanup;
+
+    setTimeout(() => {
+      try {
+        frameWindow.focus();
+        frameWindow.print();
+      } catch {
+        window.print();
+      }
+      setTimeout(safeCleanup, 60000);
+    }, 150);
+  }, [
+    countryName,
+    taxYear,
+    currency,
+    symbol,
+    decimals,
+    rulesetId,
+    annualGross,
+    netPay,
+    incomeTax,
+    socialIns,
+    preTax,
+    netPct,
+    taxPct,
+    socialPct,
+    preTaxPct,
+    periods,
+    result,
+  ]);
 
   // Target Net Reverse Solver (Binary Search)
   const targetSolution = useMemo(() => {
@@ -490,7 +819,7 @@ export function SalaryInsightsAndExportSuite({
                 type="button"
                 onClick={handlePrint}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors"
-                title="Print / Save PDF"
+                title="Print / Save 1-Page Payslip PDF"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print</span>
@@ -587,11 +916,10 @@ export function SalaryInsightsAndExportSuite({
                         setTargetFreq(f);
                       }
                     }}
-                    className={`py-2 px-2 rounded-xl text-xs font-bold capitalize border transition-all ${
-                      targetFreq === f
+                    className={`py-2 px-2 rounded-xl text-xs font-bold capitalize border transition-all ${targetFreq === f
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                         : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
-                    }`}
+                      }`}
                   >
                     {f}
                   </button>

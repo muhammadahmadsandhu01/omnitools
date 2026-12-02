@@ -987,46 +987,47 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
     "currency": "SAR",
     "symbol": "SAR",
     "decimals": 2,
-    "status": "LIMITED",
-    "statusLabel": "0% PIT + GOSI Statutory Scope",
+    "status": "VERIFIED",
+    "statusLabel": "Verified Statutory (0% PIT + Dual 2026 GOSI)",
     "freshness": "CURRENT",
     "defaultTaxYear": "2026",
     "supportedTaxYears": [
-      "2026",
-      "2025"
+      "2026"
     ],
     "hasRegions": false,
     "rulesetId": "SA-GOSI-2026.1",
-    "ruleVersion": "GOSI Social Insurance Law (Royal Decree M/33 & M/224) & SANED Regulations",
-    "lastVerifiedDate": "2026-10-10",
-    "sourceAuthority": "General Organization for Social Insurance (GOSI)",
+    "ruleVersion": "GOSI Social Insurance Law (Royal Decree M/33 & M/273 — Jul 2026 Schedule) & ZATCA 0% PIT",
+    "lastVerifiedDate": "2026-12-01",
+    "sourceAuthority": "General Organization for Social Insurance (GOSI) & ZATCA",
     "sources": [
       {
         "authority": "General Organization for Social Insurance (GOSI)",
-        "title": "GOSI Contribution Rates (Annuity & SANED Statutory Schedule)",
+        "title": "GOSI Contribution Rates (Legacy & Post-3 Jul 2024 New Social Insurance Law)",
         "url": "https://www.gosi.gov.sa/en/ContributionRates",
         "sourceType": "STATUTORY_INSTITUTION",
-        "publicationDate": "2024-07-01",
-        "effectiveDate": "2024-07-01",
-        "lastVerifiedDate": "2026-10-10"
+        "publicationDate": "2024-07-03",
+        "effectiveDate": "2026-07-01",
+        "lastVerifiedDate": "2026-12-01"
       },
       {
         "authority": "Zakat, Tax and Customs Authority (ZATCA)",
-        "title": "ZATCA Income Tax Regulations (0% PIT for Individuals)",
-        "url": "https://zatca.gov.sa/en/RulesRegulations/Taxes/Pages/default.aspx",
+        "title": "ZATCA Income Tax Regulations (0% Personal Income Tax on Salaries)",
+        "url": "https://zatca.gov.sa/en/Pages/IncomeTax.aspx",
         "sourceType": "TAX_AUTHORITY",
         "publicationDate": "2024-07-01",
-        "effectiveDate": "2024-07-01",
-        "lastVerifiedDate": "2026-10-10"
+        "effectiveDate": "2026-01-01",
+        "lastVerifiedDate": "2026-12-01"
       }
     ],
-    "calculationScope": "0% personal income tax on employment earnings. GOSI social insurance for Saudi nationals: 9.75% employee contribution (9% Annuities + 0.75% SANED unemployment insurance, established Jan 1, 2022) and 11.75% employer contribution (9% Annuities + 0.75% SANED + 2% Occupational Hazards), capped at SAR 45,000/month (SAR 540,000/year). Expatriate workers: 0% PIT and 0% employee GOSI, with 2% employer Occupational Hazards (capped at SAR 45,000/month).",
+    "calculationScope": "0% personal income tax on employment salaries. Models all three 2026 GOSI cohorts on Basic Salary + Housing Allowance (SAR 1,500/mo floor, SAR 45,000/mo or SAR 540,000/yr cap): Expatriates (0% employee / 2% employer Occupational Hazards), Legacy Saudi Nationals first registered before 3 July 2024 (9.75% employee / 11.75% employer), and New-System Saudi Nationals first registered on/after 3 July 2024 (10.75% employee / 12.75% employer active 1 July 2026 – 30 June 2027).",
     "knownExclusions": [
-      "Zakat obligations for Saudi businesses",
-      "Expatriate dependent levy payments",
-      "Private medical insurance policy premium deductions"
+      "End-of-Service Benefits (EOSB) gratuity accruals under Saudi Labor Law Articles 84–85",
+      "Expatriate family/dependent Iqama renewal levies (SAR 400/month per dependent)",
+      "Corporate/business Zakat obligations and self-employed zakat filings",
+      "SANED unemployment benefit payout calculations (models the 0.75% contribution only)",
+      "Private medical insurance premiums and non-cash benefits in kind"
     ],
-    "disclaimerNote": "0% Personal Income Tax. Models GOSI social insurance for Saudi Nationals (9.75% employee rate established 2022: 9% Annuity + 0.75% SANED; 11.75% employer) capped at SAR 45,000/month. 2% Employer Occupational Hazard for Expatriates.",
+    "disclaimerNote": "0% Personal Income Tax. Models 2026 GOSI rates for Expatriates (0% emp / 2% er), Legacy Saudi Nationals (9.75% / 11.75%), and Post-3 July 2024 New-System Saudi Nationals (10.75% / 12.75% effective 1 July 2026), subject to SAR 1,500/mo min and SAR 45,000/mo cap on Basic + Housing.",
     "popular": true
   },
   "FR": {

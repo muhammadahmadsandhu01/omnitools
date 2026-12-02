@@ -287,6 +287,19 @@ export default function TakeHomePayCalculator() {
         return compareCustomSalaries(result, offerBResult);
     }, [result, offerBResult]);
 
+    // Visual Breakdown Bar Percentages
+    const barShares = useMemo(() => {
+        const gross = result.annualTotalGross;
+        if (gross <= 0) {
+            return { net: 0, tax: 0, social: 0, other: 0 };
+        }
+        const net = (result.annualNet / gross) * 100;
+        const tax = (result.annualIncomeTax / gross) * 100;
+        const social = (result.annualEmployeeSocial / gross) * 100;
+        const other = ((result.annualPreTaxDeductions + result.annualPostTaxDeductions) / gross) * 100;
+        return { net, tax, social, other };
+    }, [result]);
+
     // Bracket Handlers
     const addBracket = () => {
         const last = progressiveBrackets[progressiveBrackets.length - 1];
@@ -376,6 +389,252 @@ export default function TakeHomePayCalculator() {
         }
     };
 
+    const handlePrintSummary = () => {
+        if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+        const escapeHtml = (value: string) =>
+            value
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+
+        const printedDate = new Date().toLocaleDateString('en-US', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+        });
+
+        const periodDefs: Array<{ key: keyof typeof result.netByPeriod; label: string }> = [
+            { key: 'hourly', label: 'Hourly' },
+            { key: 'daily', label: 'Daily' },
+            { key: 'weekly', label: 'Weekly' },
+            { key: 'biweekly', label: 'Bi-Weekly (26)' },
+            { key: 'semimonthly', label: 'Semi-Mo (24)' },
+            { key: 'monthly', label: 'Monthly (12)' },
+            { key: 'quarterly', label: 'Quarterly (4)' },
+            { key: 'annual', label: 'Annual' },
+        ];
+
+        const periodRowsHtml = periodDefs
+            .filter(({ key }) => typeof result.netByPeriod[key] === 'number')
+            .map(({ key, label }) => {
+                const grossVal = result.grossByPeriod[key] ?? 0;
+                const netVal = result.netByPeriod[key] ?? 0;
+                const adjVal = result.adjustedNetByPeriod?.[key] ?? netVal;
+                return `
+                  <tr>
+                    <td class="label-col">${escapeHtml(label)}</td>
+                    <td class="num">${escapeHtml(formatCurrencyValue(grossVal, activeSymbol))}</td>
+                    <td class="num net">${escapeHtml(formatCurrencyValue(netVal, activeSymbol))}</td>
+                    <td class="num">${escapeHtml(formatCurrencyValue(adjVal, activeSymbol))}</td>
+                  </tr>`;
+            })
+            .join('');
+
+        const modeLabel = mode === 'gross-to-net' ? 'Gross to Net' : 'Reverse Net to Gross';
+        const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Take-Home Pay Summary — ${escapeHtml(selectedCountry.name)} — KivaroTools</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2px solid #1d4ed8;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+    .brand { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #1d4ed8; }
+    h1 { margin: 4px 0 2px; font-size: 20px; font-weight: 800; color: #0f172a; }
+    .subtitle { font-size: 11px; color: #475569; margin: 0; }
+    .meta { text-align: right; font-size: 11px; color: #475569; }
+    .meta strong { color: #0f172a; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+    .kpi.highlight { border-color: #93c5fd; background: #eff6ff; }
+    .kpi-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; }
+    .kpi-value { font-size: 15px; font-weight: 800; color: #0f172a; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .kpi.highlight .kpi-value { color: #1d4ed8; }
+    .kpi-sub { font-size: 10px; color: #475569; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .section-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #334155; margin: 0 0 8px; }
+    .bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #e2e8f0; margin-bottom: 6px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: #334155; margin-bottom: 16px; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; margin-right: 5px; vertical-align: middle; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 11.5px; }
+    thead th { text-align: left; padding: 8px; border-bottom: 2px solid #cbd5e1; background: #f8fafc; font-size: 10.5px; text-transform: uppercase; color: #475569; }
+    thead th.num, tbody td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
+    td.label-col { font-weight: 600; color: #0f172a; }
+    td.net { font-weight: 800; color: #047857; }
+    .summary-box {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      margin-bottom: 16px;
+      font-size: 11px;
+    }
+    .summary-item span { display: block; color: #64748b; font-size: 10px; }
+    .summary-item strong { color: #0f172a; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .footer { border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; gap: 16px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">KivaroTools &middot; Take-Home Pay Summary</div>
+      <h1>${escapeHtml(selectedCountry.name)} (${escapeHtml(selectedCountry.code)})</h1>
+      <p class="subtitle">Mode: ${escapeHtml(modeLabel)} &middot; Currency: ${escapeHtml(activeCurrency)}</p>
+    </div>
+    <div class="meta">
+      <div>Generated: <strong>${escapeHtml(printedDate)}</strong></div>
+      <div>Source: <strong>kivarotools.com</strong></div>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Annual Gross</div>
+      <div class="kpi-value">${escapeHtml(formatCurrencyValue(result.annualTotalGross, activeSymbol))}</div>
+      <div class="kpi-sub">${escapeHtml(formatCurrencyValue(result.grossByPeriod.monthly, activeSymbol))} / mo</div>
+    </div>
+    <div class="kpi highlight">
+      <div class="kpi-label">Annual Net Take-Home</div>
+      <div class="kpi-value">${escapeHtml(formatCurrencyValue(result.annualNet, activeSymbol))}</div>
+      <div class="kpi-sub">${escapeHtml(formatCurrencyValue(result.netByPeriod.monthly, activeSymbol))} / mo (${result.netRetentionPercent.toFixed(1)}%)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Total Deductions</div>
+      <div class="kpi-value">${escapeHtml(formatCurrencyValue(result.annualTotalDeductions, activeSymbol))}</div>
+      <div class="kpi-sub">Tax ${result.effectiveTaxRate.toFixed(1)}% eff. &middot; Marginal ${result.marginalTaxRate.toFixed(1)}%</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Total Employer Cost</div>
+      <div class="kpi-value">${escapeHtml(formatCurrencyValue(result.annualEmployerCost, activeSymbol))}</div>
+      <div class="kpi-sub">+${result.employerBurdenPercent.toFixed(2)}% employer burden</div>
+    </div>
+  </div>
+
+  <h2 class="section-title">Gross Allocation Breakdown</h2>
+  <div class="bar">
+    <div style="width:${barShares.net.toFixed(2)}%;background:#10b981"></div>
+    <div style="width:${barShares.tax.toFixed(2)}%;background:#f43f5e"></div>
+    <div style="width:${barShares.social.toFixed(2)}%;background:#f59e0b"></div>
+    <div style="width:${barShares.other.toFixed(2)}%;background:#6366f1"></div>
+  </div>
+  <div class="legend">
+    <span><i class="dot" style="background:#10b981"></i>Net Pay: <strong>${escapeHtml(formatCurrencyValue(result.annualNet, activeSymbol))}</strong> (${barShares.net.toFixed(1)}%)</span>
+    <span><i class="dot" style="background:#f43f5e"></i>Income Tax: <strong>${escapeHtml(formatCurrencyValue(result.annualIncomeTax, activeSymbol))}</strong> (${barShares.tax.toFixed(1)}%)</span>
+    <span><i class="dot" style="background:#f59e0b"></i>Employee Social: <strong>${escapeHtml(formatCurrencyValue(result.annualEmployeeSocial, activeSymbol))}</strong> (${barShares.social.toFixed(1)}%)</span>
+    <span><i class="dot" style="background:#6366f1"></i>Custom Deductions: <strong>${escapeHtml(formatCurrencyValue(result.annualPreTaxDeductions + result.annualPostTaxDeductions, activeSymbol))}</strong> (${barShares.other.toFixed(1)}%)</span>
+  </div>
+
+  <h2 class="section-title">Pay-Period Breakdown</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Pay Period</th>
+        <th class="num">Gross Pay</th>
+        <th class="num">Net Take-Home</th>
+        <th class="num">Time-Off Adjusted Net</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${periodRowsHtml}
+    </tbody>
+  </table>
+
+  <div class="summary-box">
+    <div class="summary-item">
+      <span>Effective Tax Rate</span>
+      <strong>${result.effectiveTaxRate.toFixed(2)}%</strong>
+    </div>
+    <div class="summary-item">
+      <span>Marginal Tax Rate</span>
+      <strong>${result.marginalTaxRate.toFixed(2)}%</strong>
+    </div>
+    <div class="summary-item">
+      <span>Net Retention Rate</span>
+      <strong>${result.netRetentionPercent.toFixed(2)}%</strong>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div>Estimate for personal budgeting &amp; compensation planning only; not formal tax or legal advice.</div>
+    <div>https://kivarotools.com/finance/take-home-pay-calculator</div>
+  </div>
+</body>
+</html>`;
+
+        const iframe = document.createElement('iframe');
+        iframe.setAttribute('aria-hidden', 'true');
+        iframe.style.position = 'fixed';
+        iframe.style.right = '0';
+        iframe.style.bottom = '0';
+        iframe.style.width = '0';
+        iframe.style.height = '0';
+        iframe.style.border = '0';
+        iframe.style.visibility = 'hidden';
+        document.body.appendChild(iframe);
+
+        const cleanup = () => {
+            if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        };
+
+        const printDoc = iframe.contentWindow?.document;
+        if (!printDoc || !iframe.contentWindow) {
+            cleanup();
+            window.print();
+            return;
+        }
+
+        printDoc.open();
+        printDoc.write(html);
+        printDoc.close();
+
+        const frameWindow = iframe.contentWindow;
+        let cleanedUp = false;
+        const safeCleanup = () => {
+            if (cleanedUp) return;
+            cleanedUp = true;
+            cleanup();
+        };
+        frameWindow.onafterprint = safeCleanup;
+
+        setTimeout(() => {
+            try {
+                frameWindow.focus();
+                frameWindow.print();
+            } catch {
+                window.print();
+            }
+            setTimeout(safeCleanup, 60000);
+        }, 150);
+    };
+
     const handleReset = () => {
         setMode('gross-to-net');
         setAmountInput('5000');
@@ -403,19 +662,6 @@ export default function TakeHomePayCalculator() {
         setEmployerFixedBenefitsInput('0');
         setCustomCurrencyOverride(false);
     };
-
-    // Visual Breakdown Bar Percentages
-    const barShares = useMemo(() => {
-        const gross = result.annualTotalGross;
-        if (gross <= 0) {
-            return { net: 0, tax: 0, social: 0, other: 0 };
-        }
-        const net = (result.annualNet / gross) * 100;
-        const tax = (result.annualIncomeTax / gross) * 100;
-        const social = (result.annualEmployeeSocial / gross) * 100;
-        const other = ((result.annualPreTaxDeductions + result.annualPostTaxDeductions) / gross) * 100;
-        return { net, tax, social, other };
-    }, [result]);
 
     return (
         <div className="space-y-6">
@@ -493,8 +739,8 @@ export default function TakeHomePayCalculator() {
                                             type="button"
                                             onClick={() => setRegionFilter(reg)}
                                             className={`rounded-lg px-2 py-1 text-xs font-medium transition ${regionFilter === reg
-                                                    ? 'bg-blue-600 text-white'
-                                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                                                ? 'bg-blue-600 text-white'
+                                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                                                 }`}
                                         >
                                             {reg === 'ALL' ? 'All Regions' : reg}
@@ -515,8 +761,8 @@ export default function TakeHomePayCalculator() {
                                                 type="button"
                                                 onClick={() => handleSelectCountry(c)}
                                                 className={`flex w-full items-center justify-between px-2.5 py-2 text-left text-sm transition hover:bg-blue-50 dark:hover:bg-slate-800 ${c.code === selectedCode
-                                                        ? 'bg-blue-50/80 font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                                                        : 'text-slate-800 dark:text-slate-200'
+                                                    ? 'bg-blue-50/80 font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                                                    : 'text-slate-800 dark:text-slate-200'
                                                     }`}
                                             >
                                                 <span className="flex items-center gap-2 truncate">
@@ -544,8 +790,8 @@ export default function TakeHomePayCalculator() {
                                 type="button"
                                 onClick={() => setMode('gross-to-net')}
                                 className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition sm:text-sm ${mode === 'gross-to-net'
-                                        ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                                    ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                                     }`}
                             >
                                 <Calculator className="h-4 w-4 shrink-0" />
@@ -555,8 +801,8 @@ export default function TakeHomePayCalculator() {
                                 type="button"
                                 onClick={() => setMode('net-to-gross')}
                                 className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition sm:text-sm ${mode === 'net-to-gross'
-                                        ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                                    ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                                     }`}
                             >
                                 <ArrowLeftRight className="h-4 w-4 shrink-0" />
@@ -566,8 +812,8 @@ export default function TakeHomePayCalculator() {
                                 type="button"
                                 onClick={() => setCompareEnabled((v) => !v)}
                                 className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition sm:text-sm ${compareEnabled
-                                        ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
-                                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                                     }`}
                             >
                                 <Scale className="h-4 w-4 shrink-0" />
@@ -590,8 +836,8 @@ export default function TakeHomePayCalculator() {
                                     type="button"
                                     onClick={() => handleSelectCountry(c)}
                                     className={`rounded-lg px-2 py-1 text-xs font-medium transition ${selectedCode === c.code
-                                            ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200'
-                                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                                        ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200'
+                                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                                         }`}
                                 >
                                     {c.flag} {c.code}
@@ -738,8 +984,8 @@ export default function TakeHomePayCalculator() {
                                     type="button"
                                     onClick={() => setTaxModel('flat')}
                                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${taxModel === 'flat'
-                                            ? 'bg-white text-blue-600 shadow-sm dark:bg-slate-700 dark:text-blue-300'
-                                            : 'text-slate-600 dark:text-slate-400'
+                                        ? 'bg-white text-blue-600 shadow-sm dark:bg-slate-700 dark:text-blue-300'
+                                        : 'text-slate-600 dark:text-slate-400'
                                         }`}
                                 >
                                     Flat %
@@ -748,8 +994,8 @@ export default function TakeHomePayCalculator() {
                                     type="button"
                                     onClick={() => setTaxModel('progressive')}
                                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${taxModel === 'progressive'
-                                            ? 'bg-white text-blue-600 shadow-sm dark:bg-slate-700 dark:text-blue-300'
-                                            : 'text-slate-600 dark:text-slate-400'
+                                        ? 'bg-white text-blue-600 shadow-sm dark:bg-slate-700 dark:text-blue-300'
+                                        : 'text-slate-600 dark:text-slate-400'
                                         }`}
                                 >
                                     Progressive Slabs
@@ -1324,7 +1570,7 @@ export default function TakeHomePayCalculator() {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => window.print()}
+                                    onClick={handlePrintSummary}
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 >
                                     <Printer className="h-3.5 w-3.5" /> Print
@@ -1585,8 +1831,8 @@ export default function TakeHomePayCalculator() {
                                             </td>
                                             <td
                                                 className={`px-3 py-2 text-right font-mono ${comparisonDelta.monthlyNetDiff >= 0
-                                                        ? 'text-emerald-700 dark:text-emerald-400'
-                                                        : 'text-rose-600 dark:text-rose-400'
+                                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                                    : 'text-rose-600 dark:text-rose-400'
                                                     }`}
                                             >
                                                 {comparisonDelta.monthlyNetDiff >= 0 ? '+' : ''}
@@ -1603,8 +1849,8 @@ export default function TakeHomePayCalculator() {
                                             </td>
                                             <td
                                                 className={`px-3 py-2 text-right font-mono font-semibold ${comparisonDelta.annualNetDiff >= 0
-                                                        ? 'text-emerald-700 dark:text-emerald-400'
-                                                        : 'text-rose-600 dark:text-rose-400'
+                                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                                    : 'text-rose-600 dark:text-rose-400'
                                                     }`}
                                             >
                                                 {comparisonDelta.annualNetDiff >= 0 ? '+' : ''}
