@@ -1081,7 +1081,7 @@ export const GLOBAL_COUNTRIES: Record<string, CountryDefinition> = {
       {
         "authority": "Agirc-Arrco",
         "title": "Cotisations au régime Agirc-Arrco 2026 (Tranches 1 & 2, CEG, CET, APEC)",
-        "url": "https://reglementation.agirc-arrco.fr/home/baremes/listes-area/baremes-1/cotisations-au-regime-agirc-arrco-en-2026.html",
+        "url": "https://www.agirc-arrco.fr/",
         "sourceType": "STATUTORY_INSTITUTION",
         "publicationDate": "2025-10-30",
         "effectiveDate": "2026-01-01",

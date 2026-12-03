@@ -469,7 +469,7 @@ export default function FranceSalaryCalculatorSeo() {
           </a>
           , and{' '}
           <a
-            href="https://reglementation.agirc-arrco.fr/home/baremes/listes-area/baremes-1/cotisations-au-regime-agirc-arrco-en-2026.html"
+            href="https://www.agirc-arrco.fr/"
             target="_blank"
             rel="noopener noreferrer"
             className="text-blue-600 dark:text-blue-400 underline"

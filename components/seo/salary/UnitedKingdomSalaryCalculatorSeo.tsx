@@ -528,7 +528,7 @@ export default function UnitedKingdomSalaryCalculatorSeo() {
             22-Country Salary Hub
           </Link>
           <Link
-            href="/finance/contractor-vs-employee"
+            href="/finance/contractor-vs-employee-calculator"
             className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:underline"
           >
             Contractor vs. Employee Calculator (IR35 / Umbrella)
