@@ -570,6 +570,54 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'sa-provisional-tax-calculator',
+    name: 'South Africa Provisional Tax (IRP6) Calculator',
+    slug: 'sa-provisional-tax-calculator',
+    categoryId: 'finance',
+    description:
+      'Enterprise-grade South Africa 2026/27 & 2025/26 SARS Provisional Tax (IRP6) calculator for Individuals, Small Business Corporations (SBC Sec 12E), and 27% Companies. Models 1st, 2nd, and voluntary 3rd top-up payments, Section 11F RA caps (R430,000), Section 6A/6B medical credits, Section 10(1)(i) interest, CGT inclusion, Paragraph 20(2B) penalties, and Section 89quat interest locally in your browser.',
+    isPopular: true,
+    status: 'published', // Live karte waqt 'published' kar dein
+    seoTitle: 'SA Provisional Tax Calculator (IRP6) 2026/27',
+    seoDescription:
+      'Free South Africa 2026/27 SARS IRP6 provisional tax calculator. Model 1st, 2nd & 3rd payments, SBC tax, Sec 6A/6B credits, and Para 20 penalties.',
+    keywords: [
+      'provisional tax calculator south africa',
+      'sars provisional tax calculator',
+      'irp6 calculator',
+      'irp6 provisional tax calculator',
+      'provisional tax calculator 2026 2027',
+      'sars irp6 calculator 2027',
+      'first provisional tax payment calculator',
+      'second provisional tax payment calculator',
+      'provisional tax top up payment',
+      'provisional tax penalty calculator',
+      'sars underestimation penalty calculator',
+      'paragraph 20 underestimation penalty',
+      'sars basic amount calculator',
+      'small business corporation tax calculator',
+      'sbc provisional tax calculator',
+      'company provisional tax calculator south africa',
+    ],
+    featureList: [
+      '2026/27 (Budget 2026) and 2025/26 SARS individual, SBC (Sec 12E), and 27% company tax tables',
+      '1st (31 Aug 2026), 2nd (26 Feb 2027), and 3rd voluntary top-up (30 Sep 2027) schedule',
+      'Section 11F RA cap (27.5% up to R430,000), Section 6A MTC, and full Section 6B AMTC',
+      'Section 10(1)(i) local interest exemption and CGT annual exclusion (R50,000) & inclusion',
+      'Paragraph 20 (Code 9990), Paragraph 20(2B) late-penalty offset, and Section 89quat interest (Code 9988)',
+      '100% client-side execution with Copy, Print, and RFC-4180 formula-safe CSV export',
+    ],
+    relatedToolSlugs: [
+      'salary-calculator',
+      'contractor-vs-employee-calculator',
+      'invoice-generator',
+      'compound-interest',
+      'saas-burn-rate-calculator',
+    ],
+    applicationCategory: 'FinanceApplication',
+  },
+
+  {
     id: 'compound-interest',
     name: 'Compound Interest, Wealth Accumulation & Retirement Drawdown Calculator',
     slug: 'compound-interest',

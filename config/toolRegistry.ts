@@ -9,6 +9,7 @@ import EmiCalculator from '@/components/tools/EmiCalculator';
 import ContractorVsEmployeeCalculator from '@/components/tools/ContractorVsEmployeeCalculator';
 import MortgageCalculator from '@/components/tools/MortgageCalculator';
 import CompoundInterest from '@/components/tools/CompoundInterest';
+import SaProvisionalTaxCalculator from '@/components/tools/SaProvisionalTaxCalculator';
 import SipCalculator from '@/components/tools/SipCalculator';
 import TakeHomePayCalculator from '@/components/tools/take-home-pay-calculator/TakeHomePayCalculator';
 import SalaryCalculator from '@/components/tools/SalaryCalculator';
@@ -56,6 +57,7 @@ import EmiCalculatorSeo from '@/components/seo/EmiCalculatorSeo';
 import ContractorVsEmployeeSeo from '@/components/seo/ContractorVsEmployeeSeo';
 import MortgageCalculatorSeo from '@/components/seo/MortgageCalculatorSeo';
 import CompoundInterestSeo from '@/components/seo/CompoundInterestSeo';
+import SaProvisionalTaxCalculatorSeo from '@/components/seo/SaProvisionalTaxCalculatorSeo';
 import SipCalculatorSeo from '@/components/seo/SipCalculatorSeo';
 import TakeHomePayCalculatorSeo from '@/components/seo/TakeHomePayCalculatorSeo';
 import SalaryCalculatorSeo from '@/components/seo/SalaryCalculatorSeo';
@@ -104,6 +106,8 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'emi-calculator': EmiCalculator,
   'mortgage-calculator': MortgageCalculator,
   'compound-interest': CompoundInterest,
+  'sa-provisional-tax-calculator': SaProvisionalTaxCalculator,
+  'sars-irp6-calculator': SaProvisionalTaxCalculator, // Optional alias
   'sip-calculator': SipCalculator,
   'take-home-pay-calculator': TakeHomePayCalculator,
   'salary-calculator': SalaryCalculator,
@@ -252,6 +256,8 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'emi-calculator': EmiCalculatorSeo,
   'mortgage-calculator': MortgageCalculatorSeo,
   'compound-interest': CompoundInterestSeo,
+  'sa-provisional-tax-calculator': SaProvisionalTaxCalculatorSeo,
+  'sars-irp6-calculator': SaProvisionalTaxCalculatorSeo, // Optional alias
   'sip-calculator': SipCalculatorSeo,
   'take-home-pay-calculator': TakeHomePayCalculatorSeo,
   'salary-calculator': SalaryCalculatorSeo,
