@@ -152,8 +152,13 @@ export default function SaProvisionalTaxCalculator() {
 
     const config = SARS_TAX_YEARS[form.taxYear];
 
-    const engineInput: ProvisionalTaxInput = useMemo(
-        () => ({
+    const engineInput: ProvisionalTaxInput = useMemo(() => {
+        const parsedFullYearPaye = parseNum(form.payePaidFullYear);
+        const parsedPeriod1Paye = form.payePaidPeriod1.trim()
+            ? parseNum(form.payePaidPeriod1)
+            : Math.round((parsedFullYearPaye / 2) * 100) / 100;
+
+        return {
             taxYear: form.taxYear,
             entityType: form.entityType,
             ageGroup: form.ageGroup,
@@ -168,8 +173,8 @@ export default function SaProvisionalTaxCalculator() {
             annualMedicalAidContributions: parseNum(form.annualMedicalAidContributions),
             qualifyingOutOfPocketMedical: parseNum(form.qualifyingOutOfPocketMedical),
             hasDisability: form.hasDisability,
-            payePaidPeriod1: parseNum(form.payePaidPeriod1),
-            payePaidFullYear: parseNum(form.payePaidFullYear),
+            payePaidPeriod1: parsedPeriod1Paye,
+            payePaidFullYear: parsedFullYearPaye,
             foreignTaxCredits: parseNum(form.foreignTaxCredits),
             actualPeriod1PaidOverride: parseNullableNum(form.actualPeriod1PaidOverride),
             basicAmountBase: parseNum(form.basicAmountBase),
@@ -179,14 +184,14 @@ export default function SaProvisionalTaxCalculator() {
             isSecondPaymentLate: form.isSecondPaymentLate,
             monthsUnpaidAfterEffectiveDate: Math.floor(parseNum(form.monthsUnpaidAfterEffectiveDate)),
             section89QuatAnnualRatePercent: parseNum(form.section89QuatAnnualRatePercent) || 11.25,
-        }),
-        [form]
-    );
+        };
+    }, [form]);
 
     const hasAnyIncome =
         engineInput.estimatedNonPayeIncome > 0 ||
         engineInput.annualSalaryRemuneration > 0 ||
         engineInput.localInterestIncome > 0 ||
+        engineInput.foreignInterestIncome > 0 ||
         engineInput.grossCapitalGain > 0;
 
     const result = useMemo(() => calculateProvisionalTax(engineInput), [engineInput]);
@@ -263,8 +268,8 @@ export default function SaProvisionalTaxCalculator() {
                                 type="button"
                                 onClick={() => setField('taxYear', yr)}
                                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${form.taxYear === yr
-                                        ? 'bg-blue-600 text-white'
-                                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                                    ? 'bg-blue-600 text-white'
+                                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                                     }`}
                             >
                                 {SARS_TAX_YEARS[yr].shortLabel}
@@ -327,8 +332,8 @@ export default function SaProvisionalTaxCalculator() {
                                         type="button"
                                         onClick={() => setField('entityType', ent.id)}
                                         className={`px-2 py-2 rounded-xl border text-center transition-colors cursor-pointer ${form.entityType === ent.id
-                                                ? 'bg-blue-600 text-white border-blue-600'
-                                                : 'bg-gray-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
+                                            ? 'bg-blue-600 text-white border-blue-600'
+                                            : 'bg-gray-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
                                             }`}
                                     >
                                         <div className="inline-flex items-center gap-1 text-xs font-semibold">
@@ -337,8 +342,8 @@ export default function SaProvisionalTaxCalculator() {
                                         </div>
                                         <div
                                             className={`text-[11px] ${form.entityType === ent.id
-                                                    ? 'text-blue-100'
-                                                    : 'text-slate-500 dark:text-slate-400'
+                                                ? 'text-blue-100'
+                                                : 'text-slate-500 dark:text-slate-400'
                                                 }`}
                                         >
                                             {ent.sub}
@@ -378,15 +383,15 @@ export default function SaProvisionalTaxCalculator() {
                                         type="button"
                                         onClick={() => setField('ageGroup', opt.id)}
                                         className={`px-2 py-2 rounded-xl border text-center transition-colors cursor-pointer ${form.ageGroup === opt.id
-                                                ? 'bg-blue-600 text-white border-blue-600'
-                                                : 'bg-gray-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
+                                            ? 'bg-blue-600 text-white border-blue-600'
+                                            : 'bg-gray-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-blue-400'
                                             }`}
                                     >
                                         <div className="text-xs font-semibold">{opt.label}</div>
                                         <div
                                             className={`text-[11px] ${form.ageGroup === opt.id
-                                                    ? 'text-blue-100'
-                                                    : 'text-slate-500 dark:text-slate-400'
+                                                ? 'text-blue-100'
+                                                : 'text-slate-500 dark:text-slate-400'
                                                 }`}
                                         >
                                             {opt.sub}
@@ -652,7 +657,7 @@ export default function SaProvisionalTaxCalculator() {
                                                     type="number"
                                                     inputMode="decimal"
                                                     min={0}
-                                                    placeholder="Optional"
+                                                    placeholder="Auto (50% of full-year PAYE)"
                                                     value={form.payePaidPeriod1}
                                                     onChange={(e) => setField('payePaidPeriod1', e.target.value)}
                                                     className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-[#0a0f1a] text-slate-900 dark:text-white text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -877,8 +882,8 @@ export default function SaProvisionalTaxCalculator() {
                             {/* Paragraph 20 Status Banner */}
                             <div
                                 className={`rounded-2xl p-4 border flex items-start gap-3 ${result.penaltySimulation.isAtRisk
-                                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                                        : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                                    ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                                    : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
                                     }`}
                             >
                                 {result.penaltySimulation.isAtRisk ? (
@@ -921,8 +926,8 @@ export default function SaProvisionalTaxCalculator() {
                                                 type="button"
                                                 onClick={() => setActiveTab(tab.id)}
                                                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${activeTab === tab.id
-                                                        ? 'bg-blue-600 text-white'
-                                                        : 'bg-gray-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                                                    ? 'bg-blue-600 text-white'
+                                                    : 'bg-gray-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
                                                     }`}
                                             >
                                                 {tab.label}

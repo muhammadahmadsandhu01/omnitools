@@ -346,10 +346,10 @@ export default function SaProvisionalTaxCalculatorSeo() {
                                 Salary + Side Hustle <span className="text-slate-400 font-normal">(R136k PAYE)</span>
                             </td>
                             <td className="p-3">R780,000</td>
-                            <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">R190,341.00</td>
-                            <td className="p-3 text-blue-600 dark:text-blue-400 font-semibold">R27,170.50</td>
-                            <td className="p-3 font-semibold">R27,170.50</td>
-                            <td className="p-3 text-right">24.4% / 39%</td>
+                            <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">R200,233.00</td>
+                            <td className="p-3 text-blue-600 dark:text-blue-400 font-semibold">R32,116.50</td>
+                            <td className="p-3 font-semibold">R32,116.50</td>
+                            <td className="p-3 text-right">25.7% / 39%</td>
                         </tr>
                         <tr>
                             <td className="p-3 font-medium text-slate-900 dark:text-slate-100">
