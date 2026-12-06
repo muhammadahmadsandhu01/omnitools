@@ -7,6 +7,7 @@ import SaasBurnRateCalculator from '@/components/tools/SaasBurnRateCalculator';
 import PreciousMetals from '@/components/tools/PreciousMetals';
 import BankStatementConverter from '@/components/tools/BankStatementConverter';
 import EmiCalculator from '@/components/tools/EmiCalculator';
+import EInvoiceViewerValidator from '@/components/tools/EInvoiceViewerValidator';
 import McpAiToolSchemaBuilder from '@/components/tools/McpAiToolSchemaBuilder';
 import ContractorVsEmployeeCalculator from '@/components/tools/ContractorVsEmployeeCalculator';
 import MortgageCalculator from '@/components/tools/MortgageCalculator';
@@ -58,6 +59,7 @@ import SaasBurnRateCalculatorSeo from '@/components/seo/SaasBurnRateCalculatorSe
 import PreciousMetalsSeo from '@/components/seo/PreciousMetalsSeo';
 import BankStatementConverterSeo from '@/components/seo/BankStatementConverterSeo';
 import EmiCalculatorSeo from '@/components/seo/EmiCalculatorSeo';
+import EInvoiceViewerValidatorSeo from '@/components/seo/EInvoiceViewerValidatorSeo';
 import ContractorVsEmployeeSeo from '@/components/seo/ContractorVsEmployeeSeo';
 import MortgageCalculatorSeo from '@/components/seo/MortgageCalculatorSeo';
 import CompoundInterestSeo from '@/components/seo/CompoundInterestSeo';
@@ -139,6 +141,12 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'bank-statement-to-excel': BankStatementConverter, // Alias
   'pdf-bank-statement-to-csv': BankStatementConverter, // Alias
   'bank-statement-to-qbo': BankStatementConverter, // Alias
+  'e-invoice-viewer-validator': EInvoiceViewerValidator,
+  'ubl-invoice-viewer': EInvoiceViewerValidator, // Alias
+  'xrechnung-viewer': EInvoiceViewerValidator, // Alias
+  'zugferd-facturx-viewer': EInvoiceViewerValidator, // Alias
+  'zatca-xml-validator': EInvoiceViewerValidator, // Alias
+  'peppol-invoice-viewer': EInvoiceViewerValidator, // Alias
 
   // Developer
   'json-formatter': JsonFormatter,
@@ -303,6 +311,12 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'bank-statement-to-excel': BankStatementConverterSeo, // Alias
   'pdf-bank-statement-to-csv': BankStatementConverterSeo, // Alias
   'bank-statement-to-qbo': BankStatementConverterSeo, // Alias
+  'e-invoice-viewer-validator': EInvoiceViewerValidatorSeo,
+  'ubl-invoice-viewer': EInvoiceViewerValidatorSeo, // Alias
+  'xrechnung-viewer': EInvoiceViewerValidatorSeo, // Alias
+  'zugferd-facturx-viewer': EInvoiceViewerValidatorSeo, // Alias
+  'zatca-xml-validator': EInvoiceViewerValidatorSeo, // Alias
+  'peppol-invoice-viewer': EInvoiceViewerValidatorSeo, // Alias
 
   // Developer
   'json-formatter': JsonFormatterSeo,

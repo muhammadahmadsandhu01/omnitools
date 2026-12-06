@@ -272,6 +272,47 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'e-invoice-viewer-validator',
+    name: 'Universal E-Invoice Viewer & Validator — XRechnung, Peppol, Factur-X, ZUGFeRD & ZATCA',
+    slug: 'e-invoice-viewer-validator',
+    categoryId: 'document',
+    description:
+      'Open, validate, print, and batch-export UBL 2.1 (Peppol BIS 3.0, XRechnung, Saudi ZATCA Phase 2), UN/CEFACT CII (ZUGFeRD, Factur-X), and hybrid PDF/A-3 e-invoices 100% locally in your browser with integer-cent math reconciliation, IBAN Mod-97 verification, and 3-sheet Excel (.xlsx) export.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'E-Invoice Viewer & Validator — XRechnung, Peppol, Factur-X & ZATCA',
+    seoDescription:
+      'Free browser-local e-invoice viewer & validator for XRechnung, Peppol BIS 3.0, ZUGFeRD, Factur-X PDF/A-3 & ZATCA Phase 2 QR. Zero uploads + batch Excel export.',
+    keywords: [
+      'e-invoice viewer online free',
+      'xrechnung viewer online no upload',
+      'peppol bis 3.0 ubl xml viewer validator',
+      'zugferd factur-x pdf viewer online',
+      'zatca phase 2 xml qr validator viewer',
+      'ubl 2.1 invoice to excel csv converter',
+      'en 16931 e-invoice math validator',
+      'client side e-invoice reader europe',
+      'batch xml e-invoice to xlsx converter',
+      'zatca tlv base64 qr decoder online',
+    ],
+    featureList: [
+      '100% Browser-Local Parser for OASIS UBL 2.1 (Peppol, XRechnung, ZATCA), UN/CEFACT CII (ZUGFeRD/Factur-X) & Hybrid PDF/A-3',
+      '25-Rule EN 16931 / Peppol / XRechnung / ZATCA Auditor with Exact Integer-Cent Math Tie-Out & ISO 13616 IBAN Mod-97 Check',
+      'Built-In ZATCA Phase 1 & Phase 2 Base64 TLV QR Decoder (Tags 1–9) + Embedded XML Attachment Extractor',
+      'Plain-English UN/ECE Rec 20 Unit & UNCL5305 VAT Code Translator + Print/Save-as-PDF Paper Invoice Layout',
+      'Free Multi-Invoice Batch Mode (Up to 50 Files) -> 3-Sheet Enterprise Excel (.xlsx), RFC-4180 CSV & JSON Export',
+    ],
+    relatedToolSlugs: [
+      'invoice-generator',
+      'pdf-scrubber',
+      'pdf-to-excel',
+      'pdf-merge-split',
+      'bank-statement-converter',
+    ],
+    applicationCategory: 'BusinessApplication',
+  },
+
+  {
     id: 'saas-burn-rate-calculator',
     name: 'SaaS Burn Rate, Runway & Equity Dilution Calculator',
     slug: 'saas-burn-rate-calculator',
