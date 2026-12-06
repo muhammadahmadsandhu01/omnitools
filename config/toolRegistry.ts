@@ -5,6 +5,7 @@ import type { ComponentType } from 'react';
 // ============================================================
 import SaasBurnRateCalculator from '@/components/tools/SaasBurnRateCalculator';
 import PreciousMetals from '@/components/tools/PreciousMetals';
+import BankStatementConverter from '@/components/tools/BankStatementConverter';
 import EmiCalculator from '@/components/tools/EmiCalculator';
 import ContractorVsEmployeeCalculator from '@/components/tools/ContractorVsEmployeeCalculator';
 import MortgageCalculator from '@/components/tools/MortgageCalculator';
@@ -53,6 +54,7 @@ import MetaGenerator from '@/components/tools/MetaGenerator';
 // ============================================================
 import SaasBurnRateCalculatorSeo from '@/components/seo/SaasBurnRateCalculatorSeo';
 import PreciousMetalsSeo from '@/components/seo/PreciousMetalsSeo';
+import BankStatementConverterSeo from '@/components/seo/BankStatementConverterSeo';
 import EmiCalculatorSeo from '@/components/seo/EmiCalculatorSeo';
 import ContractorVsEmployeeSeo from '@/components/seo/ContractorVsEmployeeSeo';
 import MortgageCalculatorSeo from '@/components/seo/MortgageCalculatorSeo';
@@ -128,6 +130,11 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   's-corp-tax-calculator': ContractorVsEmployeeCalculator, // Alias
   't4-vs-incorporated-calculator': ContractorVsEmployeeCalculator, // Alias
   'eor-cost-calculator': ContractorVsEmployeeCalculator, // Alias
+  'bank-statement-converter': BankStatementConverter,
+  'bank-statement-to-csv': BankStatementConverter, // Alias
+  'bank-statement-to-excel': BankStatementConverter, // Alias
+  'pdf-bank-statement-to-csv': BankStatementConverter, // Alias
+  'bank-statement-to-qbo': BankStatementConverter, // Alias
 
   // Developer
   'json-formatter': JsonFormatter,
@@ -278,6 +285,11 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   's-corp-tax-calculator': ContractorVsEmployeeSeo, // Alias
   't4-vs-incorporated-calculator': ContractorVsEmployeeSeo, // Alias
   'eor-cost-calculator': ContractorVsEmployeeSeo, // Alias
+  'bank-statement-converter': BankStatementConverterSeo,
+  'bank-statement-to-csv': BankStatementConverterSeo, // Alias
+  'bank-statement-to-excel': BankStatementConverterSeo, // Alias
+  'pdf-bank-statement-to-csv': BankStatementConverterSeo, // Alias
+  'bank-statement-to-qbo': BankStatementConverterSeo, // Alias
 
   // Developer
   'json-formatter': JsonFormatterSeo,

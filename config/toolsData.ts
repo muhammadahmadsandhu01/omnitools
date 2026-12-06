@@ -570,6 +570,50 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'bank-statement-converter',
+    name: 'Bank Statement PDF to Clean CSV, Excel & QBO Converter — Local & Reconciled',
+    slug: 'bank-statement-converter',
+    categoryId: 'document',
+    description:
+      'Convert digital PDF bank statements from any bank worldwide into clean Excel (.xlsx), RFC-4180 CSV, QuickBooks (.qbo/CSV), Xero, and Wave files 100% locally in your browser with automatic multi-line stitching, live balance reconciliation, and zero server uploads.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'Bank Statement PDF to CSV, Excel & QBO (Free, Local)',
+    seoDescription:
+      'Convert PDF bank statements to clean Excel, CSV, QuickBooks (.qbo), and Xero locally in your browser. Zero uploads, unlimited pages & live balance reconciliation.',
+    keywords: [
+      'bank statement pdf to csv converter free',
+      'convert bank statement pdf to excel locally',
+      'pdf bank statement to qbo quickbooks converter',
+      'bank statement to xero csv converter free',
+      'private bank statement converter no upload',
+      'client side bank statement pdf to excel',
+      'unlimited bank statement pdf to csv free',
+      'reconcile bank statement pdf to excel',
+      'multi month bank statement pdf merger csv',
+      'password protected bank statement pdf to excel',
+    ],
+    featureList: [
+      '100% Browser-Local PDF Bank Statement Extraction (Zero Server Uploads, Unlimited Pages, Password-Protected PDF Support)',
+      'Global Date (DMY/MDY/ISO + Year Rollover) & Multi-Locale Number Engine (US/UK, European 1.234,56, South Asian Lakh/Crore, DR/CR)',
+      'Automatic Multi-Line Wrapped Description Stitcher & Repeating Header/Footer Boilerplate Stripper',
+      'Live Integer-Cent Mathematical Balance Reconciliation (Row-by-Row Verification + Statement Opening/Closing Tie-Out)',
+      'Multi-Month Batch Merger (Up to 24 Statements) with Deterministic Duplicate Detection & Inline Editable Ledger',
+      '8 Enterprise Export Presets: 3-Sheet Excel (.xlsx), RFC-4180 CSV, QuickBooks 3/4-Col CSV, Xero CSV, Wave CSV, OFX 2.1.1 / .QBO XML & JSON',
+      'Optional 1-Click IBAN/Card PII Masking & CWE-1236 Spreadsheet Formula Injection Defense',
+    ],
+    relatedToolSlugs: [
+      'pdf-scrubber',
+      'pdf-to-excel',
+      'excel-to-pdf',
+      'pdf-merge-split',
+      'invoice-generator',
+      'json-converter',
+    ],
+    applicationCategory: 'FinanceApplication',
+  },
+
+  {
     id: 'sa-provisional-tax-calculator',
     name: 'South Africa Provisional Tax (IRP6) Calculator',
     slug: 'sa-provisional-tax-calculator',
