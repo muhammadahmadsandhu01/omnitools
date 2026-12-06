@@ -1207,6 +1207,48 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'csp-security-headers-builder',
+    name: 'CSP & HTTP Security Headers Builder — OWASP A+ Linter & 10-Target Exporter',
+    slug: 'csp-security-headers-builder',
+    categoryId: 'developer',
+    description:
+      'Build, reverse-parse, and audit Content-Security-Policy (CSP Level 3), HSTS, Permissions-Policy, and COOP/COEP/CORP headers locally in your browser. Generate SHA-256/384/512 inline hashes, 128-bit CSPRNG nonces, and export configs for Next.js, Cloudflare, Nginx, Apache, Vercel, Netlify, Express Helmet, and AWS CloudFront.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'CSP & HTTP Security Headers Builder (OWASP A+)',
+    seoDescription:
+      'Free client-side Content-Security-Policy (CSP) & HTTP security headers builder, 18-rule OWASP linter, SHA-256 hash/nonce studio, and Next.js/Nginx/Cloudflare exporter.',
+    keywords: [
+      'csp generator online',
+      'content security policy builder',
+      'http security headers generator',
+      'csp evaluator online free',
+      'nextjs security headers config generator',
+      'cloudflare workers security headers generator',
+      'nginx security headers generator',
+      'csp sha256 inline script hash generator',
+      'permissions policy header generator',
+      'owasp security headers linter',
+    ],
+    featureList: [
+      'Visual CSP Level 3 Builder & Reverse HTTP Header Parser (Paste curl -I or Raw CSP to Audit)',
+      '18-Rule OWASP & Google CSP Evaluator Vulnerability Linter (A+ to F Grade, 0–100 Score, 1-Click Auto-Harden)',
+      '12 Merge-Safe Service Presets (Strict Zero-Trust, Next.js, GA4, AdSense, Google Fonts, Stripe, Cloudflare, YouTube, Sentry, Supabase, PostHog, Auth0)',
+      'Client-Side Web Crypto SHA-256 / SHA-384 / SHA-512 Inline Script Hasher & 128-Bit CSPRNG Nonce Generator',
+      '10 Production Exporters: Next.js, Cloudflare Pages _headers, Cloudflare Workers, Nginx, Apache .htaccess, Vercel, Netlify, Express Helmet v8, AWS CloudFront & Raw HTTP',
+    ],
+    relatedToolSlugs: [
+      'jwt-debugger',
+      'har-analyzer',
+      'openapi-to-typescript',
+      'password-generator',
+      'cron-expression-generator',
+      'llms-txt-generator',
+    ],
+    applicationCategory: 'DeveloperApplication',
+  },
+
+  {
     id: 'svg-optimizer',
     name: 'SVG Optimizer, Code Cleaner & Vector Minifier',
     slug: 'svg-optimizer',

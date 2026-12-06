@@ -22,6 +22,7 @@ import SvgOptimizer from '@/components/tools/SvgOptimizer';
 import CronExpressionGenerator from '@/components/tools/CronExpressionGenerator';
 import PasswordGenerator from '@/components/tools/PasswordGenerator';
 import JsonConverter from '@/components/tools/JsonConverter';
+import CspSecurityHeadersBuilder from '@/components/tools/CspSecurityHeadersBuilder';
 import SqliteExplorer from '@/components/tools/SqliteExplorer';
 import Base64Encoder from '@/components/tools/Base64Encoder';
 import SqlFormatter from '@/components/tools/SqlFormatter';
@@ -66,6 +67,7 @@ import SalaryCalculatorSeo from '@/components/seo/SalaryCalculatorSeo';
 import CryptoConverterSeo from '@/components/seo/CryptoConverterSeo';
 import InvoiceGeneratorSeo from '@/components/seo/InvoiceGeneratorSeo';
 import JsonFormatterSeo from '@/components/seo/JsonFormatterSeo';
+import CspSecurityHeadersBuilderSeo from '@/components/seo/CspSecurityHeadersBuilderSeo';
 import OpenapiToTypescriptSeo from '@/components/seo/OpenapiToTypescriptSeo';
 import SvgOptimizerSeo from '@/components/seo/SvgOptimizerSeo';
 import CronExpressionGeneratorSeo from '@/components/seo/CronExpressionGeneratorSeo';
@@ -187,6 +189,11 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'aws-eventbridge-cron': CronExpressionGenerator, // Alias
   'kubernetes-cronjob-generator': CronExpressionGenerator, // Alias
   'cron-to-systemd': CronExpressionGenerator, // Alias
+  'csp-security-headers-builder': CspSecurityHeadersBuilder,
+  'csp-generator': CspSecurityHeadersBuilder, // Alias
+  'security-headers-generator': CspSecurityHeadersBuilder, // Alias
+  'http-security-headers': CspSecurityHeadersBuilder, // Alias
+  'csp-evaluator': CspSecurityHeadersBuilder, // Alias
 
   // Document
   'pdf-merge-split': PdfMergeSplit,
@@ -342,6 +349,11 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'aws-eventbridge-cron': CronExpressionGeneratorSeo, // Alias
   'kubernetes-cronjob-generator': CronExpressionGeneratorSeo, // Alias
   'cron-to-systemd': CronExpressionGeneratorSeo, // Alias
+  'csp-security-headers-builder': CspSecurityHeadersBuilderSeo,
+  'csp-generator': CspSecurityHeadersBuilderSeo, // Alias
+  'security-headers-generator': CspSecurityHeadersBuilderSeo, // Alias
+  'http-security-headers': CspSecurityHeadersBuilderSeo, // Alias
+  'csp-evaluator': CspSecurityHeadersBuilderSeo, // Alias
 
   // Document
   'pdf-merge-split': PdfMergeSplitSeo,
