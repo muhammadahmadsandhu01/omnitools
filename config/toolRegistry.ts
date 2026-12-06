@@ -7,6 +7,7 @@ import SaasBurnRateCalculator from '@/components/tools/SaasBurnRateCalculator';
 import PreciousMetals from '@/components/tools/PreciousMetals';
 import BankStatementConverter from '@/components/tools/BankStatementConverter';
 import EmiCalculator from '@/components/tools/EmiCalculator';
+import McpAiToolSchemaBuilder from '@/components/tools/McpAiToolSchemaBuilder';
 import ContractorVsEmployeeCalculator from '@/components/tools/ContractorVsEmployeeCalculator';
 import MortgageCalculator from '@/components/tools/MortgageCalculator';
 import CompoundInterest from '@/components/tools/CompoundInterest';
@@ -67,6 +68,7 @@ import SalaryCalculatorSeo from '@/components/seo/SalaryCalculatorSeo';
 import CryptoConverterSeo from '@/components/seo/CryptoConverterSeo';
 import InvoiceGeneratorSeo from '@/components/seo/InvoiceGeneratorSeo';
 import JsonFormatterSeo from '@/components/seo/JsonFormatterSeo';
+import McpAiToolSchemaBuilderSeo from '@/components/seo/McpAiToolSchemaBuilderSeo';
 import CspSecurityHeadersBuilderSeo from '@/components/seo/CspSecurityHeadersBuilderSeo';
 import OpenapiToTypescriptSeo from '@/components/seo/OpenapiToTypescriptSeo';
 import SvgOptimizerSeo from '@/components/seo/SvgOptimizerSeo';
@@ -194,6 +196,10 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'security-headers-generator': CspSecurityHeadersBuilder, // Alias
   'http-security-headers': CspSecurityHeadersBuilder, // Alias
   'csp-evaluator': CspSecurityHeadersBuilder, // Alias
+  'mcp-ai-tool-schema-builder': McpAiToolSchemaBuilder,
+  'mcp-schema-builder': McpAiToolSchemaBuilder, // Alias
+  'ai-tool-schema-generator': McpAiToolSchemaBuilder, // Alias
+  'openai-function-schema-builder': McpAiToolSchemaBuilder, // Alias
 
   // Document
   'pdf-merge-split': PdfMergeSplit,
@@ -354,6 +360,10 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'security-headers-generator': CspSecurityHeadersBuilderSeo, // Alias
   'http-security-headers': CspSecurityHeadersBuilderSeo, // Alias
   'csp-evaluator': CspSecurityHeadersBuilderSeo, // Alias
+  'mcp-ai-tool-schema-builder': McpAiToolSchemaBuilderSeo,
+  'mcp-schema-builder': McpAiToolSchemaBuilderSeo, // Alias
+  'ai-tool-schema-generator': McpAiToolSchemaBuilderSeo, // Alias
+  'openai-function-schema-builder': McpAiToolSchemaBuilderSeo, // Alias
 
   // Document
   'pdf-merge-split': PdfMergeSplitSeo,

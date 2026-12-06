@@ -1042,6 +1042,48 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'mcp-ai-tool-schema-builder',
+    name: 'AI Tool & MCP JSON Schema Builder — OpenAI Strict, Claude, Gemini & Zod',
+    slug: 'mcp-ai-tool-schema-builder',
+    categoryId: 'developer',
+    description:
+      'Build, lint, validate, and compile Model Context Protocol (MCP), OpenAI Strict Function Calling, Anthropic Claude, and Google Gemini tool schemas 100% locally in your browser. Includes 3-way reverse import, live tool-call payload validator, prompt token estimator, and 10 TypeScript/Python SDK exporters.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'AI Tool & MCP JSON Schema Builder (OpenAI, Claude, Gemini)',
+    seoDescription:
+      'Free client-side MCP & AI tool JSON Schema builder and validator. Lint OpenAI strict mode, test LLM payloads, and export MCP SDK, FastMCP, Zod & Pydantic v2.',
+    keywords: [
+      'mcp json schema builder',
+      'model context protocol tool schema generator',
+      'openai function calling schema builder strict',
+      'anthropic claude tool use schema generator',
+      'google gemini function declaration generator',
+      'ai tool json schema validator online',
+      'fastmcp python tool generator',
+      'vercel ai sdk zod tool builder',
+      'json to mcp tool schema converter',
+      'openai strict mode additionalproperties validator',
+    ],
+    featureList: [
+      'Visual Recursive Nested JSON Schema Builder with MCP Tool Annotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)',
+      'Multi-Provider Compatibility Linter (MCP, OpenAI Strict, Anthropic Claude & Google Gemini) + 1-Click Auto-Fix & Prompt Token Estimator',
+      '3-Way Reverse Importer: Paste Sample JSON Payloads or Existing OpenAI / Claude / MCP / Gemini Schemas',
+      'Live Recursive Tool-Call Payload Validator & 1-Click Valid Mock Arguments Generator',
+      '10 Production Exporters: MCP JSON, MCP TypeScript SDK, FastMCP Python, OpenAI Strict, Claude, Gemini, Vercel AI SDK v4, Zod, Pydantic v2 & TypeScript Interface',
+    ],
+    relatedToolSlugs: [
+      'openapi-to-typescript',
+      'json-formatter',
+      'llms-txt-generator',
+      'jwt-debugger',
+      'har-analyzer',
+      'csp-security-headers-builder',
+    ],
+    applicationCategory: 'DeveloperApplication',
+  },
+
+  {
     id: 'openapi-to-typescript',
     name: 'OpenAPI (Swagger) to TypeScript, Zod & Mock Generator',
     slug: 'openapi-to-typescript',
