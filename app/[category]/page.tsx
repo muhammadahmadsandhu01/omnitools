@@ -52,8 +52,9 @@ const PDF_SCRUBBER_GSC_TOKENS = new Set([
   'Info',
   'Metadata',
   'Outlines',
+  'WinAnsiEncoding',
+  'FlateDecode',
 ]);
-const PDF_WORD_GSC_TOKENS = new Set(['WinAnsiEncoding', 'FlateDecode']);
 const LLMS_GSC_TOKENS = new Set(['admin', 'checkout', 'ai.txt', 'llms-full.txt', 'llms-ctx.txt']);
 
 type CategoryPageProps = {
@@ -86,9 +87,6 @@ export async function generateMetadata({
   }
   if (PDF_SCRUBBER_GSC_TOKENS.has(categorySlug)) {
     permanentRedirect('/document/pdf-scrubber');
-  }
-  if (PDF_WORD_GSC_TOKENS.has(categorySlug)) {
-    permanentRedirect('/document/pdf-to-word');
   }
   if (LLMS_GSC_TOKENS.has(categorySlug)) {
     permanentRedirect('/seo/llms-txt-generator');
@@ -219,9 +217,6 @@ export default async function CategoryPage({
   }
   if (PDF_SCRUBBER_GSC_TOKENS.has(categorySlug)) {
     permanentRedirect('/document/pdf-scrubber');
-  }
-  if (PDF_WORD_GSC_TOKENS.has(categorySlug)) {
-    permanentRedirect('/document/pdf-to-word');
   }
   if (LLMS_GSC_TOKENS.has(categorySlug)) {
     permanentRedirect('/seo/llms-txt-generator');

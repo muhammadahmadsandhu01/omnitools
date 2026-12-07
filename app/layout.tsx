@@ -126,7 +126,7 @@ export const metadata: Metadata = {
       { url: '/kivaro-logo-96.png', sizes: '96x96', type: 'image/png' },
       { url: '/kivaro-logo-192.png', sizes: '192x192', type: 'image/png' },
       { url: '/kivaro-logo-512.png', sizes: '512x512', type: 'image/png' },
-      { url: '/favicon.ico?v=3', sizes: '48x48', type: 'image/x-icon' },
+      { url: '/favicon.ico', sizes: '48x48', type: 'image/x-icon' },
     ],
     shortcut: ['/kivaro-logo-48.png'],
     apple: [
@@ -176,6 +176,8 @@ const footerCategories = [
 
 const popularFooterTools = [
   { name: 'Salary Calculator (22 Countries)', href: '/finance/salary-calculator' },
+  { name: 'SA Provisional Tax (IRP6) Calculator', href: '/finance/sa-provisional-tax-calculator' },
+  { name: 'Precious Metals & Scrap Gold Calculator', href: '/finance/precious-metals' },
   { name: 'Contractor vs. Employee (W2/1099/IR35)', href: '/finance/contractor-vs-employee-calculator' },
   { name: 'SaaS Burn Rate & SAFE Dilution', href: '/finance/saas-burn-rate-calculator' },
   { name: 'Mortgage Calculator (PITI & PMI)', href: '/finance/mortgage-calculator' },

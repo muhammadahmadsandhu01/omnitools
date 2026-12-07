@@ -922,7 +922,7 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
                                     character tables or layers.
                                 </td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Emits standard <code>/WinAnsiEncoding</code> Type1 fonts with zero custom CMap streams or OCG layers.
+                                    Emits standard <code>WinAnsiEncoding</code> Type1 fonts with zero custom CMap streams or OCG layers.
                                 </td>
                             </tr>
                         </tbody>
