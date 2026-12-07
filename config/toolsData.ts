@@ -311,6 +311,46 @@ export const tools: Tool[] = [
     ],
     applicationCategory: 'BusinessApplication',
   },
+  {
+    id: 'global-iban-swift-vat-routing-validator',
+    name: 'Global IBAN, SWIFT/BIC, VAT ID & Routing Number Validator + Batch Cleaner',
+    slug: 'global-iban-swift-vat-routing-validator',
+    categoryId: 'finance',
+    description:
+      'Validate and batch-clean up to 25,000 IBANs (89 countries, ISO 13616 Mod-97 & SEPA), SWIFT/BIC codes (ISO 9362 + Test-BIC fraud alert), Global VAT/GST/GSTIN/ABN/EIN tax IDs, and US ABA, UK Sort Code, AU BSB, India IFSC & Canada EFT routing numbers 100% locally in your browser.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'Global IBAN, SWIFT/BIC, VAT ID & Routing Number Validator',
+    seoDescription:
+      'Free browser-local IBAN (89 countries), SWIFT/BIC, EU/UK VAT, India GSTIN, AU ABN & US ABA routing validator + bulk CSV/Excel cleaner with 3-sheet export.',
+    keywords: [
+      'bulk iban validator csv excel',
+      'global iban swift bic vat validator',
+      'iban mod 97 checksum checker 89 countries',
+      'swift bic test code fraud checker',
+      'eu uk vat number format checksum validator',
+      'india gstin luhn mod 36 validator',
+      'australia abn mod 89 validator',
+      'us aba routing number checksum validator',
+      'iban swift country mismatch batch checker',
+      'payment file vendor bank details cleaner',
+    ],
+    featureList: [
+      '89 Official IBAN Countries (ISO 13616 Mod-97-10, SEPA Detection, Anatomy Split & Automatic Check-Digit Repair Hints)',
+      'SWIFT/BIC (ISO 9362 across 240+ ISO Countries) with Test/Training BIC ("0") Fraud Alerts & Passive BIC Detection',
+      '35+ Global Tax IDs: EU-27 + UK VAT (Algorithmic Checksums), India GSTIN (Luhn Mod-36), Australia ABN (Mod-89), US EIN, UAE/KSA TRN, CH UID, CA BN & ZA VAT',
+      '6 Domestic Bank Rails: US ABA Routing (Fed Mod-10), UK Sort Code, Australia BSB, India IFSC & Canada EFT Transit',
+      'Enterprise Batch CSV/Excel Cleaner (25,000+ Rows): Deduplication, IBAN-vs-SWIFT Country Mismatch Detection & 3-Sheet CWE-1236-Safe Excel/CSV/JSON Export',
+    ],
+    relatedToolSlugs: [
+      'e-invoice-viewer-validator',
+      'bank-statement-converter',
+      'invoice-generator',
+      'saas-pricing-ltv-cac-modeler',
+      'contractor-vs-employee-calculator',
+    ],
+    applicationCategory: 'FinanceApplication',
+  },
 
   {
     id: 'saas-pricing-ltv-cac-modeler',

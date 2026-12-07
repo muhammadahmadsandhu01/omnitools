@@ -7,6 +7,7 @@ import SaasBurnRateCalculator from '@/components/tools/SaasBurnRateCalculator';
 import PreciousMetals from '@/components/tools/PreciousMetals';
 import BankStatementConverter from '@/components/tools/BankStatementConverter';
 import EmiCalculator from '@/components/tools/EmiCalculator';
+import GlobalPaymentValidator from '@/components/tools/GlobalPaymentValidator';
 import SaasPricingLtvCacModeler from '@/components/tools/SaasPricingLtvCacModeler';
 import EInvoiceViewerValidator from '@/components/tools/EInvoiceViewerValidator';
 import McpAiToolSchemaBuilder from '@/components/tools/McpAiToolSchemaBuilder';
@@ -60,6 +61,7 @@ import SaasBurnRateCalculatorSeo from '@/components/seo/SaasBurnRateCalculatorSe
 import PreciousMetalsSeo from '@/components/seo/PreciousMetalsSeo';
 import BankStatementConverterSeo from '@/components/seo/BankStatementConverterSeo';
 import EmiCalculatorSeo from '@/components/seo/EmiCalculatorSeo';
+import GlobalPaymentValidatorSeo from '@/components/seo/GlobalPaymentValidatorSeo';
 import SaasPricingLtvCacModelerSeo from '@/components/seo/SaasPricingLtvCacModelerSeo';
 import EInvoiceViewerValidatorSeo from '@/components/seo/EInvoiceViewerValidatorSeo';
 import ContractorVsEmployeeSeo from '@/components/seo/ContractorVsEmployeeSeo';
@@ -153,6 +155,11 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'saas-pricing-calculator': SaasPricingLtvCacModeler, // Alias
   'ai-cogs-margin-calculator': SaasPricingLtvCacModeler, // Alias
   'ltv-cac-payback-calculator': SaasPricingLtvCacModeler, // Alias
+  'global-iban-swift-vat-routing-validator': GlobalPaymentValidator,
+  'iban-validator': GlobalPaymentValidator, // Alias
+  'swift-bic-validator': GlobalPaymentValidator, // Alias
+  'vat-id-validator': GlobalPaymentValidator, // Alias
+  'routing-number-validator': GlobalPaymentValidator, // Alias
 
   // Developer
   'json-formatter': JsonFormatter,
@@ -327,6 +334,11 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'saas-pricing-calculator': SaasPricingLtvCacModelerSeo, // Alias
   'ai-cogs-margin-calculator': SaasPricingLtvCacModelerSeo, // Alias
   'ltv-cac-payback-calculator': SaasPricingLtvCacModelerSeo, // Alias
+  'global-iban-swift-vat-routing-validator': GlobalPaymentValidatorSeo,
+  'iban-validator': GlobalPaymentValidatorSeo, // Alias
+  'swift-bic-validator': GlobalPaymentValidatorSeo, // Alias
+  'vat-id-validator': GlobalPaymentValidatorSeo, // Alias
+  'routing-number-validator': GlobalPaymentValidatorSeo, // Alias
 
   // Developer
   'json-formatter': JsonFormatterSeo,
