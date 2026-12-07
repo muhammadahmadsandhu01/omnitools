@@ -1999,6 +1999,44 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'pdf-compare',
+    name: 'Private PDF Redline Compare & Visual Diff Studio',
+    slug: 'pdf-compare',
+    categoryId: 'document',
+    description:
+      'Compare two PDF files locally in your browser with true PDF.js pixel rasterization, Myers word-level legal redline, moved-clause detection, smart page alignment, high-risk currency/clause alerts, and Red/Cyan visual overlay.',
+    isPopular: false,
+    status: 'draft',
+    seoTitle: 'PDF Redline Compare & Visual Diff — Private',
+    seoDescription:
+      'Compare two PDFs 100% locally in your browser with zero uploads. Spot word-level redlines, moved clauses, currency/date risk alerts, and Red/Cyan visual diffs.',
+    keywords: [
+      'compare two pdf files online free',
+      'private pdf compare no upload',
+      'pdf redline compare tool',
+      'legal contract redline pdf comparison',
+      'pdf visual diff overlay online',
+      'compare pdf side by side free',
+      'detect moved clauses in pdf contract',
+      'compare pdf changes export excel csv',
+    ],
+    featureList: [
+      '100% client-side PDF.js ToUnicode CMap extraction & true pixel rasterization (images, logos, signatures, charts & fonts) with native PDF 1.7 fallback',
+      'Myers word-level legal redline, Needleman-Wunsch smart page alignment, and cross-page Moved-Clause Detection',
+      'Automated High-Risk Delta Radar flagging modified currency amounts, percentages, deadlines, obligation verbs, and negation flips',
+      '5 synchronized views (Unified Redline, Side-by-Side Split, Red/Cyan AEC Overlay & Heatmap, Curtain Slider, Filterable Change Ledger + Metadata Diff)',
+      '4 enterprise exports: Printable Redline HTML report, CWE-1236 formula-safe CSV, native Excel (.xlsx) workbook, and SHA-256 JSON Audit Certificate',
+    ],
+    relatedToolSlugs: [
+      'pdf-scrubber',
+      'pdf-signer-bates-stamper',
+      'pdf-merge-split',
+      'pdf-to-word',
+    ],
+    applicationCategory: 'BusinessApplication',
+  },
+
+  {
     id: 'e-invoice-viewer-validator',
     name: 'Universal E-Invoice Viewer & Validator — XRechnung, Peppol, Factur-X, ZUGFeRD & ZATCA',
     slug: 'e-invoice-viewer-validator',

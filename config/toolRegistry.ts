@@ -40,6 +40,7 @@ import HarAnalyzer from '@/components/tools/HarAnalyzer';
 import ImageToPdf from '@/components/tools/ImageToPdf';
 import PdfToWord from '@/components/tools/PdfToWord';
 import WordToPdf from '@/components/tools/WordToPdf';
+import PdfRedlineCompareStudio from '@/components/tools/PdfRedlineCompareStudio';
 import PdfToExcel from '@/components/tools/PdfToExcel';
 import ExcelToPdf from '@/components/tools/ExcelToPdf';
 import PdfToPpt from '@/components/tools/PdfToPpt';
@@ -97,6 +98,7 @@ import ImageToPdfSeo from '@/components/seo/ImageToPdfSeo';
 import PdfToWordSeo from '@/components/seo/PdfToWordSeo';
 import WordToPdfSeo from '@/components/seo/WordToPdfSeo';
 import PdfToExcelSeo from '@/components/seo/PdfToExcelSeo';
+import PdfRedlineCompareSeo from '@/components/seo/PdfRedlineCompareSeo';
 import ExcelToPdfSeo from '@/components/seo/ExcelToPdfSeo';
 import PdfToPptSeo from '@/components/seo/PdfToPptSeo';
 import PdfToJpgSeo from '@/components/seo/PdfToJpgSeo';
@@ -269,6 +271,10 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'batch-pdf-invoice-receipt-extractor': BatchInvoiceExtractor,
   'pdf-invoice-to-excel': BatchInvoiceExtractor, // Alias
   'receipt-to-excel': BatchInvoiceExtractor, // Alias
+  'pdf-compare': PdfRedlineCompareStudio,
+  'pdf-redline-compare': PdfRedlineCompareStudio, // Alias
+  'compare-pdf': PdfRedlineCompareStudio, // Alias
+  'pdf-visual-diff': PdfRedlineCompareStudio, // Alias
 
   // Media
   'webp-to-jpg-png': WebpToJpgPng,
@@ -455,6 +461,10 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'batch-pdf-invoice-receipt-extractor': BatchInvoiceExtractorSeo,
   'pdf-invoice-to-excel': BatchInvoiceExtractorSeo, // Alias
   'receipt-to-excel': BatchInvoiceExtractorSeo, // Alias
+  'pdf-compare': PdfRedlineCompareSeo,
+  'pdf-redline-compare': PdfRedlineCompareSeo, // Alias
+  'compare-pdf': PdfRedlineCompareSeo, // Alias
+  'pdf-visual-diff': PdfRedlineCompareSeo, // Alias
 
 
   // Media
