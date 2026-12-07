@@ -311,6 +311,48 @@ export const tools: Tool[] = [
     ],
     applicationCategory: 'BusinessApplication',
   },
+
+  {
+    id: 'global-customs-duty-landed-cost-calculator',
+    name: 'Global Cross-Border Customs Duty, Import VAT/GST & Landed Cost Calculator',
+    slug: 'global-customs-duty-landed-cost-calculator',
+    categoryId: 'finance',
+    description:
+      'Calculate multi-SKU import customs duty, Import VAT/GST, FOB vs. CIF valuation, 2026 EU €3/item & US de minimis rules, US MPF/HMF, India SWS+IGST, Pakistan CD/ST/Sec 148, DDP vs. DAP/DDU refusal risk, and 40%/50%/60% retail margin pricing locally with 3-sheet Excel export.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'Global Customs Duty, Import VAT/GST & Landed Cost Calculator',
+    seoDescription:
+      'Free 2026 multi-SKU import duty, VAT/GST & landed cost calculator. Automatic FOB vs CIF valuation, EU €3 rule, US MPF/HMF, DDP vs DDU & 3-sheet Excel export.',
+    keywords: [
+      'global customs duty landed cost calculator',
+      'import vat gst calculator 2026',
+      'eu 150 euro duty exemption 3 euro flat duty calculator',
+      'us de minimis suspended tariff mpf hmf calculator',
+      'multi sku landed cost allocation calculator',
+      'ddp vs ddu dap true landed cost calculator',
+      'fob vs cif customs valuation calculator',
+      'india bcd sws igst import duty calculator',
+      'pakistan customs duty sales tax sec 148 calculator',
+      'ecommerce landed cost per unit margin pricing',
+    ],
+    featureList: [
+      '14 Global Import Regimes + Custom Country with Automatic FOB (US/CA/AU/ZA) vs. CIF (EU/UK/AE/SA/IN/PK/JP/SG/CH/BR) Legal Valuation',
+      'Up-to-Date 2026 Rules: EU July 2026 €3/Item B2C Duty, US De Minimis Suspension + MPF/HMF, UK £135 Rule, India SWS+IGST, Pakistan CD+ST+Sec 148 & South Africa 10% ATV Uplift',
+      'Multi-SKU Cost Allocation (By Value or Weight), B2B Recoverable VAT/GST Toggle & 40%/50%/60% Retail Margin Pricing Solver',
+      'DDP vs. DAP/DDU Buyer Refusal Risk Simulator, +100% Tariff Shock Stress Test & 6-Market Side-by-Side Comparison Charts',
+      '3-Sheet Importer Excel (.xlsx), RFC-4180 CSV & JSON Export (CWE-1236 Safe, 100% Browser-Local)',
+    ],
+    relatedToolSlugs: [
+      'global-iban-swift-vat-routing-validator',
+      'e-invoice-viewer-validator',
+      'invoice-generator',
+      'saas-pricing-ltv-cac-modeler',
+      'bank-statement-converter',
+    ],
+    applicationCategory: 'FinanceApplication',
+  },
+
   {
     id: 'global-iban-swift-vat-routing-validator',
     name: 'Global IBAN, SWIFT/BIC, VAT ID & Routing Number Validator + Batch Cleaner',

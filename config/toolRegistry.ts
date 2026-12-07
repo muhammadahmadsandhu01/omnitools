@@ -7,6 +7,7 @@ import SaasBurnRateCalculator from '@/components/tools/SaasBurnRateCalculator';
 import PreciousMetals from '@/components/tools/PreciousMetals';
 import BankStatementConverter from '@/components/tools/BankStatementConverter';
 import EmiCalculator from '@/components/tools/EmiCalculator';
+import GlobalLandedCostCalculator from '@/components/tools/GlobalLandedCostCalculator';
 import GlobalPaymentValidator from '@/components/tools/GlobalPaymentValidator';
 import SaasPricingLtvCacModeler from '@/components/tools/SaasPricingLtvCacModeler';
 import EInvoiceViewerValidator from '@/components/tools/EInvoiceViewerValidator';
@@ -61,6 +62,7 @@ import SaasBurnRateCalculatorSeo from '@/components/seo/SaasBurnRateCalculatorSe
 import PreciousMetalsSeo from '@/components/seo/PreciousMetalsSeo';
 import BankStatementConverterSeo from '@/components/seo/BankStatementConverterSeo';
 import EmiCalculatorSeo from '@/components/seo/EmiCalculatorSeo';
+import GlobalLandedCostCalculatorSeo from '@/components/seo/GlobalLandedCostCalculatorSeo';
 import GlobalPaymentValidatorSeo from '@/components/seo/GlobalPaymentValidatorSeo';
 import SaasPricingLtvCacModelerSeo from '@/components/seo/SaasPricingLtvCacModelerSeo';
 import EInvoiceViewerValidatorSeo from '@/components/seo/EInvoiceViewerValidatorSeo';
@@ -160,6 +162,10 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'swift-bic-validator': GlobalPaymentValidator, // Alias
   'vat-id-validator': GlobalPaymentValidator, // Alias
   'routing-number-validator': GlobalPaymentValidator, // Alias
+  'global-customs-duty-landed-cost-calculator': GlobalLandedCostCalculator,
+  'customs-duty-calculator': GlobalLandedCostCalculator, // Alias
+  'landed-cost-calculator': GlobalLandedCostCalculator, // Alias
+  'import-vat-calculator': GlobalLandedCostCalculator, // Alias
 
   // Developer
   'json-formatter': JsonFormatter,
@@ -339,6 +345,10 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'swift-bic-validator': GlobalPaymentValidatorSeo, // Alias
   'vat-id-validator': GlobalPaymentValidatorSeo, // Alias
   'routing-number-validator': GlobalPaymentValidatorSeo, // Alias
+  'global-customs-duty-landed-cost-calculator': GlobalLandedCostCalculatorSeo,
+  'customs-duty-calculator': GlobalLandedCostCalculatorSeo, // Alias
+  'landed-cost-calculator': GlobalLandedCostCalculatorSeo, // Alias
+  'import-vat-calculator': GlobalLandedCostCalculatorSeo, // Alias
 
   // Developer
   'json-formatter': JsonFormatterSeo,
