@@ -272,47 +272,6 @@ export const tools: Tool[] = [
   },
 
   {
-    id: 'e-invoice-viewer-validator',
-    name: 'Universal E-Invoice Viewer & Validator — XRechnung, Peppol, Factur-X, ZUGFeRD & ZATCA',
-    slug: 'e-invoice-viewer-validator',
-    categoryId: 'document',
-    description:
-      'Open, validate, print, and batch-export UBL 2.1 (Peppol BIS 3.0, XRechnung, Saudi ZATCA Phase 2), UN/CEFACT CII (ZUGFeRD, Factur-X), and hybrid PDF/A-3 e-invoices 100% locally in your browser with integer-cent math reconciliation, IBAN Mod-97 verification, and 3-sheet Excel (.xlsx) export.',
-    isPopular: true,
-    status: 'draft', // Flip to 'published' after AdSense review completes
-    seoTitle: 'E-Invoice Viewer & Validator — XRechnung, Peppol, Factur-X & ZATCA',
-    seoDescription:
-      'Free browser-local e-invoice viewer & validator for XRechnung, Peppol BIS 3.0, ZUGFeRD, Factur-X PDF/A-3 & ZATCA Phase 2 QR. Zero uploads + batch Excel export.',
-    keywords: [
-      'e-invoice viewer online free',
-      'xrechnung viewer online no upload',
-      'peppol bis 3.0 ubl xml viewer validator',
-      'zugferd factur-x pdf viewer online',
-      'zatca phase 2 xml qr validator viewer',
-      'ubl 2.1 invoice to excel csv converter',
-      'en 16931 e-invoice math validator',
-      'client side e-invoice reader europe',
-      'batch xml e-invoice to xlsx converter',
-      'zatca tlv base64 qr decoder online',
-    ],
-    featureList: [
-      '100% Browser-Local Parser for OASIS UBL 2.1 (Peppol, XRechnung, ZATCA), UN/CEFACT CII (ZUGFeRD/Factur-X) & Hybrid PDF/A-3',
-      '25-Rule EN 16931 / Peppol / XRechnung / ZATCA Auditor with Exact Integer-Cent Math Tie-Out & ISO 13616 IBAN Mod-97 Check',
-      'Built-In ZATCA Phase 1 & Phase 2 Base64 TLV QR Decoder (Tags 1–9) + Embedded XML Attachment Extractor',
-      'Plain-English UN/ECE Rec 20 Unit & UNCL5305 VAT Code Translator + Print/Save-as-PDF Paper Invoice Layout',
-      'Free Multi-Invoice Batch Mode (Up to 50 Files) -> 3-Sheet Enterprise Excel (.xlsx), RFC-4180 CSV & JSON Export',
-    ],
-    relatedToolSlugs: [
-      'invoice-generator',
-      'pdf-scrubber',
-      'pdf-to-excel',
-      'pdf-merge-split',
-      'bank-statement-converter',
-    ],
-    applicationCategory: 'BusinessApplication',
-  },
-
-  {
     id: 'global-customs-duty-landed-cost-calculator',
     name: 'Global Cross-Border Customs Duty, Import VAT/GST & Landed Cost Calculator',
     slug: 'global-customs-duty-landed-cost-calculator',
@@ -1999,6 +1958,85 @@ export const tools: Tool[] = [
       'Preflight %PDF- magic-byte & encryption inspection plus post-generation output PDF integrity verification',
     ],
     relatedToolSlugs: ['pdf-signer-bates-stamper', 'pdf-scrubber', 'image-to-pdf', 'invoice-generator', 'image-compressor', 'webp-to-jpg-png'],
+  },
+
+  {
+    id: 'batch-pdf-invoice-receipt-extractor',
+    name: 'Batch PDF Invoice & Receipt Data Extractor to Clean Excel/CSV',
+    slug: 'batch-pdf-invoice-receipt-extractor',
+    categoryId: 'document',
+    description:
+      'Extract vendor, invoice number, dates, currency, subtotal, VAT/GST tax, tip, line items, and expense categories from unlimited digital PDFs and scanned receipt images (JPG/PNG) locally in your browser. Includes automatic math cross-checks, duplicate detection, inline cell editing, and 6 accounting exports (3-Sheet Excel, QuickBooks Online, Xero, Expensify, CSV, JSON).',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'Batch PDF Invoice & Receipt Extractor to Excel / CSV (Free)',
+    seoDescription:
+      'Free browser-local batch PDF invoice & receipt OCR extractor. Auto-extract totals, VAT/GST, line items, detect duplicates & export to Excel, QuickBooks or Xero.',
+    keywords: [
+      'batch pdf invoice to excel extractor free',
+      'extract receipt data to csv excel ocr',
+      'bulk invoice pdf to quickbooks xero csv',
+      'browser local invoice ocr extractor privacy',
+      'pdf invoice line items to excel spreadsheet',
+      'european comma decimal invoice extractor',
+      'duplicate invoice detector batch excel',
+      'thermal receipt scanner to expensify csv',
+    ],
+    featureList: [
+      '100% Browser-Local Dual Extraction: Coordinate-Aware Digital PDF Parser (pdfjs-dist) + Local WASM OCR (tesseract.js) for Scanned PDFs & Receipt Photos',
+      '14 Global Fields + Line Items + 10 Expense Categories across 15 Currencies with European Comma-Decimal (1.234,56 €) & DD/MM vs. MM/DD Date Control',
+      'CFO Audit Layer: Automatic Subtotal + Tax + Tip === Total Math Check, 0–100% Confidence Score, Duplicate Invoice Detector & Inline Cell Editor',
+      '6 CWE-1236-Safe Accounting Exports: 3-Sheet Accountant Excel (.xlsx), QuickBooks Online CSV, Xero Bills CSV, Expensify/Concur CSV, Clean CSV & JSON',
+    ],
+    relatedToolSlugs: [
+      'bank-statement-converter',
+      'e-invoice-viewer-validator',
+      'global-iban-swift-vat-routing-validator',
+      'invoice-generator',
+      'pdf-to-excel',
+    ],
+    applicationCategory: 'BusinessApplication',
+  },
+
+  {
+    id: 'e-invoice-viewer-validator',
+    name: 'Universal E-Invoice Viewer & Validator — XRechnung, Peppol, Factur-X, ZUGFeRD & ZATCA',
+    slug: 'e-invoice-viewer-validator',
+    categoryId: 'document',
+    description:
+      'Open, validate, print, and batch-export UBL 2.1 (Peppol BIS 3.0, XRechnung, Saudi ZATCA Phase 2), UN/CEFACT CII (ZUGFeRD, Factur-X), and hybrid PDF/A-3 e-invoices 100% locally in your browser with integer-cent math reconciliation, IBAN Mod-97 verification, and 3-sheet Excel (.xlsx) export.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'E-Invoice Viewer & Validator — XRechnung, Peppol, Factur-X & ZATCA',
+    seoDescription:
+      'Free browser-local e-invoice viewer & validator for XRechnung, Peppol BIS 3.0, ZUGFeRD, Factur-X PDF/A-3 & ZATCA Phase 2 QR. Zero uploads + batch Excel export.',
+    keywords: [
+      'e-invoice viewer online free',
+      'xrechnung viewer online no upload',
+      'peppol bis 3.0 ubl xml viewer validator',
+      'zugferd factur-x pdf viewer online',
+      'zatca phase 2 xml qr validator viewer',
+      'ubl 2.1 invoice to excel csv converter',
+      'en 16931 e-invoice math validator',
+      'client side e-invoice reader europe',
+      'batch xml e-invoice to xlsx converter',
+      'zatca tlv base64 qr decoder online',
+    ],
+    featureList: [
+      '100% Browser-Local Parser for OASIS UBL 2.1 (Peppol, XRechnung, ZATCA), UN/CEFACT CII (ZUGFeRD/Factur-X) & Hybrid PDF/A-3',
+      '25-Rule EN 16931 / Peppol / XRechnung / ZATCA Auditor with Exact Integer-Cent Math Tie-Out & ISO 13616 IBAN Mod-97 Check',
+      'Built-In ZATCA Phase 1 & Phase 2 Base64 TLV QR Decoder (Tags 1–9) + Embedded XML Attachment Extractor',
+      'Plain-English UN/ECE Rec 20 Unit & UNCL5305 VAT Code Translator + Print/Save-as-PDF Paper Invoice Layout',
+      'Free Multi-Invoice Batch Mode (Up to 50 Files) -> 3-Sheet Enterprise Excel (.xlsx), RFC-4180 CSV & JSON Export',
+    ],
+    relatedToolSlugs: [
+      'invoice-generator',
+      'pdf-scrubber',
+      'pdf-to-excel',
+      'pdf-merge-split',
+      'bank-statement-converter',
+    ],
+    applicationCategory: 'BusinessApplication',
   },
 
   {

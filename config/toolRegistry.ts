@@ -34,6 +34,7 @@ import SqlFormatter from '@/components/tools/SqlFormatter';
 import RegexTester from '@/components/tools/RegexTester';
 import ParquetViewer from '@/components/tools/ParquetViewer';
 import PdfMergeSplit from '@/components/tools/PdfMergeSplit';
+import BatchInvoiceExtractor from '@/components/tools/BatchInvoiceExtractor';
 import PdfScrubber from '@/components/tools/PdfScrubber';
 import HarAnalyzer from '@/components/tools/HarAnalyzer';
 import ImageToPdf from '@/components/tools/ImageToPdf';
@@ -89,6 +90,7 @@ import SqlFormatterSeo from '@/components/seo/SqlFormatterSeo';
 import RegexTesterSeo from '@/components/seo/RegexTesterSeo';
 import ParquetViewerSeo from '@/components/seo/ParquetViewerSeo';
 import PdfMergeSplitSeo from '@/components/seo/PdfMergeSplitSeo';
+import BatchInvoiceExtractorSeo from '@/components/seo/BatchInvoiceExtractorSeo';
 import PdfScrubberSeo from '@/components/seo/PdfScrubberSeo';
 import HarAnalyzerSeo from '@/components/seo/HarAnalyzerSeo';
 import ImageToPdfSeo from '@/components/seo/ImageToPdfSeo';
@@ -264,6 +266,9 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'bates-stamping': PdfSignerBatesStudio, // Alias
   'pdf-exhibit-stamp': PdfSignerBatesStudio, // Alias
   'pdf-digital-signer': PdfSignerBatesStudio, // Alias
+  'batch-pdf-invoice-receipt-extractor': BatchInvoiceExtractor,
+  'pdf-invoice-to-excel': BatchInvoiceExtractor, // Alias
+  'receipt-to-excel': BatchInvoiceExtractor, // Alias
 
   // Media
   'webp-to-jpg-png': WebpToJpgPng,
@@ -447,6 +452,9 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'bates-stamping': PdfSignerBatesStudioSeo, // Alias
   'pdf-exhibit-stamp': PdfSignerBatesStudioSeo, // Alias
   'pdf-digital-signer': PdfSignerBatesStudioSeo, // Alias
+  'batch-pdf-invoice-receipt-extractor': BatchInvoiceExtractorSeo,
+  'pdf-invoice-to-excel': BatchInvoiceExtractorSeo, // Alias
+  'receipt-to-excel': BatchInvoiceExtractorSeo, // Alias
 
 
   // Media
