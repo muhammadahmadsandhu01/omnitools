@@ -7,6 +7,7 @@ import SaasBurnRateCalculator from '@/components/tools/SaasBurnRateCalculator';
 import PreciousMetals from '@/components/tools/PreciousMetals';
 import BankStatementConverter from '@/components/tools/BankStatementConverter';
 import EmiCalculator from '@/components/tools/EmiCalculator';
+import SaasPricingLtvCacModeler from '@/components/tools/SaasPricingLtvCacModeler';
 import EInvoiceViewerValidator from '@/components/tools/EInvoiceViewerValidator';
 import McpAiToolSchemaBuilder from '@/components/tools/McpAiToolSchemaBuilder';
 import ContractorVsEmployeeCalculator from '@/components/tools/ContractorVsEmployeeCalculator';
@@ -59,6 +60,7 @@ import SaasBurnRateCalculatorSeo from '@/components/seo/SaasBurnRateCalculatorSe
 import PreciousMetalsSeo from '@/components/seo/PreciousMetalsSeo';
 import BankStatementConverterSeo from '@/components/seo/BankStatementConverterSeo';
 import EmiCalculatorSeo from '@/components/seo/EmiCalculatorSeo';
+import SaasPricingLtvCacModelerSeo from '@/components/seo/SaasPricingLtvCacModelerSeo';
 import EInvoiceViewerValidatorSeo from '@/components/seo/EInvoiceViewerValidatorSeo';
 import ContractorVsEmployeeSeo from '@/components/seo/ContractorVsEmployeeSeo';
 import MortgageCalculatorSeo from '@/components/seo/MortgageCalculatorSeo';
@@ -147,6 +149,10 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'zugferd-facturx-viewer': EInvoiceViewerValidator, // Alias
   'zatca-xml-validator': EInvoiceViewerValidator, // Alias
   'peppol-invoice-viewer': EInvoiceViewerValidator, // Alias
+  'saas-pricing-ltv-cac-modeler': SaasPricingLtvCacModeler,
+  'saas-pricing-calculator': SaasPricingLtvCacModeler, // Alias
+  'ai-cogs-margin-calculator': SaasPricingLtvCacModeler, // Alias
+  'ltv-cac-payback-calculator': SaasPricingLtvCacModeler, // Alias
 
   // Developer
   'json-formatter': JsonFormatter,
@@ -317,6 +323,10 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'zugferd-facturx-viewer': EInvoiceViewerValidatorSeo, // Alias
   'zatca-xml-validator': EInvoiceViewerValidatorSeo, // Alias
   'peppol-invoice-viewer': EInvoiceViewerValidatorSeo, // Alias
+  'saas-pricing-ltv-cac-modeler': SaasPricingLtvCacModelerSeo,
+  'saas-pricing-calculator': SaasPricingLtvCacModelerSeo, // Alias
+  'ai-cogs-margin-calculator': SaasPricingLtvCacModelerSeo, // Alias
+  'ltv-cac-payback-calculator': SaasPricingLtvCacModelerSeo, // Alias
 
   // Developer
   'json-formatter': JsonFormatterSeo,

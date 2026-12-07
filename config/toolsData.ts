@@ -313,6 +313,47 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'saas-pricing-ltv-cac-modeler',
+    name: 'SaaS Pricing Tier, AI COGS Margin & LTV:CAC Payback Modeler',
+    slug: 'saas-pricing-ltv-cac-modeler',
+    categoryId: 'finance',
+    description:
+      'Model 4-tier SaaS pricing (Free, Starter, Pro, Enterprise), bottom-up AI token COGS with prompt caching & hybrid model routing, P50 vs. P90 heavy-user break-even caps, LTV:CAC ratio, CAC payback months, NRR, and 24-month cohort cash flow locally in your browser with 3-sheet Excel (.xlsx) export.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' after AdSense review completes
+    seoTitle: 'SaaS Pricing, AI COGS Margin & LTV:CAC Payback Modeler',
+    seoDescription:
+      'Free CFO-grade SaaS pricing tier & AI token COGS calculator. Model P50 vs. P90 whale margins, prompt caching, LTV:CAC, payback months & export 3-sheet Excel.',
+    keywords: [
+      'saas pricing tier calculator',
+      'ai saas gross margin cogs calculator',
+      'ltv cac payback period calculator saas',
+      'ai token cost pricing modeler',
+      'saas unit economics calculator excel',
+      'p90 heavy user break even requests calculator',
+      'stripe vs paddle merchant of record saas margin',
+      'saas annual prepay cac payback calculator',
+      'hybrid llm model routing margin calculator',
+      'net revenue retention nrr cohort modeler',
+    ],
+    featureList: [
+      '4-Tier Hybrid Pricing (Free, Starter, Pro, Enterprise) with Automatic Free-Tier Subsidy Allocation & 10 Currencies',
+      'Bottom-Up AI Inference COGS: Input/Output Tokens, Prompt Cache Hit Rate %, Hybrid Model Routing & +200% API Price-Shock Stress Test',
+      'P50 Median vs. P90 Whale Underwater Alerts, Exact Break-Even Request Caps & Target-Margin Price Solver',
+      'CFO Unit Economics: Blended Gross Margin, True LTV, LTV:CAC, CAC Payback, Annual Prepay Cash Boost, NRR & 24-Month Cohort Charts',
+      'Investor-Ready 3-Sheet Excel (.xlsx), RFC-4180 CSV & JSON Export (CWE-1236 Safe, 100% Browser-Local)',
+    ],
+    relatedToolSlugs: [
+      'saas-burn-rate-calculator',
+      'contractor-vs-employee-calculator',
+      'invoice-generator',
+      'compound-interest',
+      'crypto-converter',
+    ],
+    applicationCategory: 'FinanceApplication',
+  },
+
+  {
     id: 'saas-burn-rate-calculator',
     name: 'SaaS Burn Rate, Runway & Equity Dilution Calculator',
     slug: 'saas-burn-rate-calculator',
