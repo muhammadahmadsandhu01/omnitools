@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useId } from 'react';
+import React, { useState, useRef, useId, useMemo } from 'react';
 import {
     UploadCloud,
     FileText,
@@ -18,12 +18,15 @@ import {
     Paperclip,
     Search,
     Loader2,
+    Copy,
+    Check,
 } from 'lucide-react';
 import {
     MAX_EINVOICE_BATCH,
     buildSampleEInvoiceXml,
     decodeZatcaQrBase64,
     exportEInvoicesBatch,
+    formatXmlPretty,
     parseEInvoiceFile,
     parseEInvoiceXml,
     type ParsedEInvoice,
@@ -50,6 +53,7 @@ export default function EInvoiceViewerValidator() {
     const [error, setError] = useState<string | null>(null);
     const [statusMessage, setStatusMessage] = useState<string>('');
     const [xmlSearch, setXmlSearch] = useState<string>('');
+    const [copiedXml, setCopiedXml] = useState<boolean>(false);
 
     // Standalone ZATCA Base64 TLV QR Decoder state
     const [manualQrInput, setManualQrInput] = useState<string>('');
@@ -57,6 +61,7 @@ export default function EInvoiceViewerValidator() {
     const [manualQrError, setManualQrError] = useState<string | null>(null);
 
     const activeInvoice = invoices[selectedIndex] || null;
+    const prettyXml = useMemo(() => (activeInvoice ? formatXmlPretty(activeInvoice.rawXml) : ''), [activeInvoice]);
 
     const handleFiles = async (fileList: FileList | File[]) => {
         const incoming = Array.from(fileList).slice(0, MAX_EINVOICE_BATCH);
@@ -159,6 +164,18 @@ export default function EInvoiceViewerValidator() {
         setStatusMessage(`Decoded ZATCA ${decoded.phase} QR code locally.`);
     };
 
+    const handleCopyPrettyXml = async () => {
+        if (!prettyXml) return;
+        try {
+            await navigator.clipboard.writeText(prettyXml);
+            setCopiedXml(true);
+            setStatusMessage('Copied formatted XML to clipboard.');
+            setTimeout(() => setCopiedXml(false), 1800);
+        } catch {
+            setStatusMessage('Clipboard access blocked by browser.');
+        }
+    };
+
     return (
         <div className="w-full max-w-7xl mx-auto space-y-6">
             <div className="sr-only" role="status" aria-live="polite">
@@ -170,7 +187,7 @@ export default function EInvoiceViewerValidator() {
                 <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-emerald-900 dark:text-emerald-200">
                     <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span>
-                        <strong>100% Browser-Local E-Invoice Reader &amp; Validator:</strong> Supports UBL 2.1 (Peppol, XRechnung, ZATCA Phase 2), UN/CEFACT CII (ZUGFeRD, Factur-X) &amp; Hybrid PDF/A-3 with zero server uploads.
+                        <strong>100% Browser-Local E-Invoice Reader &amp; 25-Rule Auditor:</strong> Supports UBL 2.1 (Peppol, XRechnung, ZATCA Phase 2), UN/CEFACT CII (ZUGFeRD, Factur-X) &amp; Hybrid PDF/A-3 with zero server uploads.
                     </span>
                 </div>
                 {invoices.length > 0 && (
@@ -209,8 +226,8 @@ export default function EInvoiceViewerValidator() {
                     }}
                     onClick={() => fileInputRef.current?.click()}
                     className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 sm:px-6 py-8 text-center transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${isDragging
-                            ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30'
-                            : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-[#0a0f1a]/60 hover:border-blue-500'
+                        ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30'
+                        : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-[#0a0f1a]/60 hover:border-blue-500'
                         }`}
                 >
                     <input
@@ -222,6 +239,7 @@ export default function EInvoiceViewerValidator() {
                         className="hidden"
                         onChange={(e) => {
                             if (e.target.files?.length) void handleFiles(e.target.files);
+                            e.target.value = '';
                         }}
                     />
                     <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600/10 text-blue-600 dark:text-blue-400 mb-3">
@@ -231,7 +249,7 @@ export default function EInvoiceViewerValidator() {
                         Drop up to {MAX_EINVOICE_BATCH} E-Invoice XML or Hybrid PDF/A-3 files here
                     </p>
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
-                        Auto-detects XRechnung, Peppol BIS 3.0, ZUGFeRD 2.x, Factur-X, NLCIUS, and Saudi ZATCA Phase 2. Batch-exports consolidated 3-sheet Excel (.xlsx), CSV, and JSON.
+                        Auto-detects XRechnung, Peppol BIS 3.0, ZUGFeRD 2.x, Factur-X (/AF &amp; /Kids PDF/A-3), NLCIUS, and Saudi ZATCA Phase 2. Batch-exports consolidated 3-sheet Excel (.xlsx), CSV, and JSON.
                     </p>
                 </div>
 
@@ -278,8 +296,8 @@ export default function EInvoiceViewerValidator() {
                         <div className="flex flex-wrap items-center gap-3">
                             <div
                                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${activeInvoice.isValid
-                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                                        : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                    : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
                                     }`}
                             >
                                 {activeInvoice.isValid ? (
@@ -349,8 +367,8 @@ export default function EInvoiceViewerValidator() {
                                     type="button"
                                     onClick={() => setSelectedIndex(idx)}
                                     className={`rounded-xl px-3 py-1.5 text-xs font-semibold border transition ${selectedIndex === idx
-                                            ? 'bg-blue-600 text-white border-blue-600'
-                                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                        ? 'bg-blue-600 text-white border-blue-600'
+                                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                                         }`}
                                 >
                                     {inv.invoiceNumber || inv.sourceFileName} ({inv.isValid ? 'OK' : 'ERR'})
@@ -365,7 +383,7 @@ export default function EInvoiceViewerValidator() {
                             {(
                                 [
                                     ['invoice', 'Readable Paper Invoice', FileText],
-                                    ['audit', `Compliance & Math Audit (${activeInvoice.findings.length})`, ShieldCheck],
+                                    ['audit', `25-Rule Compliance Audit (${activeInvoice.findings.length})`, ShieldCheck],
                                     ['qr', 'ZATCA QR & Attachments', QrCode],
                                     ['xml', 'Formatted XML Inspector', Code2],
                                 ] as const
@@ -375,8 +393,8 @@ export default function EInvoiceViewerValidator() {
                                     type="button"
                                     onClick={() => setActiveTab(tabId)}
                                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === tabId
-                                            ? 'bg-blue-600 text-white'
-                                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        ? 'bg-blue-600 text-white'
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                         }`}
                                 >
                                     <Icon className="w-3.5 h-3.5" />
@@ -396,11 +414,18 @@ export default function EInvoiceViewerValidator() {
                                         <h2 className="mt-1 text-2xl font-black text-slate-900 dark:text-white">
                                             Invoice #{activeInvoice.invoiceNumber}
                                         </h2>
-                                        {activeInvoice.buyerReference && (
-                                            <div className="mt-1 text-xs text-slate-500">
-                                                Buyer Ref / Leitweg-ID: <span className="font-mono font-semibold">{activeInvoice.buyerReference}</span>
-                                            </div>
-                                        )}
+                                        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                                            {activeInvoice.buyerReference && (
+                                                <span>
+                                                    Buyer Ref / Leitweg-ID: <span className="font-mono font-semibold">{activeInvoice.buyerReference}</span>
+                                                </span>
+                                            )}
+                                            {activeInvoice.orderReference && (
+                                                <span>
+                                                    PO / Order Ref: <span className="font-mono font-semibold">{activeInvoice.orderReference}</span>
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                     <div className="text-left sm:text-right text-xs space-y-1">
                                         <div>
@@ -432,6 +457,12 @@ export default function EInvoiceViewerValidator() {
                                                 VAT ID: <strong>{activeInvoice.seller.vatId}</strong>
                                             </div>
                                         )}
+                                        {activeInvoice.seller.email && (
+                                            <div className="text-slate-500">Email: {activeInvoice.seller.email}</div>
+                                        )}
+                                        {activeInvoice.seller.endpointId && (
+                                            <div className="font-mono text-[11px] text-slate-500">Endpoint: {activeInvoice.seller.endpointId}</div>
+                                        )}
                                     </div>
 
                                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-4 space-y-1 text-xs">
@@ -445,6 +476,12 @@ export default function EInvoiceViewerValidator() {
                                             <div className="pt-1 font-mono text-slate-600 dark:text-slate-300">
                                                 VAT ID: <strong>{activeInvoice.buyer.vatId}</strong>
                                             </div>
+                                        )}
+                                        {activeInvoice.buyer.email && (
+                                            <div className="text-slate-500">Email: {activeInvoice.buyer.email}</div>
+                                        )}
+                                        {activeInvoice.buyer.endpointId && (
+                                            <div className="font-mono text-[11px] text-slate-500">Endpoint: {activeInvoice.buyer.endpointId}</div>
                                         )}
                                     </div>
                                 </div>
@@ -463,11 +500,11 @@ export default function EInvoiceViewerValidator() {
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                                            {activeInvoice.lines.map((ln) => (
-                                                <tr key={ln.id}>
+                                            {activeInvoice.lines.map((ln, idx) => (
+                                                <tr key={`${ln.id}_${idx}`}>
                                                     <td className="py-2.5 px-3 font-mono text-slate-500">{ln.id}</td>
                                                     <td className="py-2.5 px-3">
-                                                        <div className="font-semibold text-slate-900 dark:text-white">{ln.name}</div>
+                                                        <div className="font-semibold text-slate-900 dark:text-white">{ln.name || '(Unnamed Line Item)'}</div>
                                                         {ln.description && <div className="text-[11px] text-slate-500">{ln.description}</div>}
                                                     </td>
                                                     <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
@@ -493,13 +530,14 @@ export default function EInvoiceViewerValidator() {
                                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 text-xs space-y-1.5">
                                         <div className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">Payment Details</div>
                                         <div>Method: <strong>{activeInvoice.payment.meansLabel || '—'}</strong></div>
+                                        {activeInvoice.payment.accountName && <div>Account Name: <strong>{activeInvoice.payment.accountName}</strong></div>}
                                         {activeInvoice.payment.iban && (
                                             <div className="flex flex-wrap items-center gap-2 font-mono">
                                                 <span>IBAN: <strong>{activeInvoice.payment.iban}</strong></span>
                                                 <span
                                                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${activeInvoice.payment.ibanValid
-                                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                                                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                                        : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
                                                         }`}
                                                 >
                                                     {activeInvoice.payment.ibanValid ? 'Mod-97 Valid' : 'Invalid Checksum'}
@@ -513,14 +551,39 @@ export default function EInvoiceViewerValidator() {
                                     </div>
 
                                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-4 space-y-2 text-xs">
+                                        {(activeInvoice.mathAudit.allowanceTotalAmount > 0 || activeInvoice.mathAudit.chargeTotalAmount > 0) && (
+                                            <>
+                                                <div className="flex justify-between text-slate-500">
+                                                    <span>Sum of Line Net</span>
+                                                    <span className="font-mono">{formatMoney(activeInvoice.mathAudit.sumOfLineNet, activeInvoice.currencyCode)}</span>
+                                                </div>
+                                                {activeInvoice.mathAudit.allowanceTotalAmount > 0 && (
+                                                    <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
+                                                        <span>Document Allowances (Discount)</span>
+                                                        <span className="font-mono">-{formatMoney(activeInvoice.mathAudit.allowanceTotalAmount, activeInvoice.currencyCode)}</span>
+                                                    </div>
+                                                )}
+                                                {activeInvoice.mathAudit.chargeTotalAmount > 0 && (
+                                                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                                                        <span>Document Charges</span>
+                                                        <span className="font-mono">+{formatMoney(activeInvoice.mathAudit.chargeTotalAmount, activeInvoice.currencyCode)}</span>
+                                                    </div>
+                                                )}
+                                            </>
+                                        )}
                                         <div className="flex justify-between">
                                             <span className="text-slate-500">Tax Exclusive (Net)</span>
                                             <span className="font-mono font-semibold">{formatMoney(activeInvoice.mathAudit.taxExclusiveAmount, activeInvoice.currencyCode)}</span>
                                         </div>
                                         {activeInvoice.vatBreakdown.map((v, i) => (
-                                            <div key={i} className="flex justify-between text-slate-600 dark:text-slate-400">
-                                                <span>VAT {v.rate}% ({v.categoryLabel})</span>
-                                                <span className="font-mono">{formatMoney(v.taxAmount, activeInvoice.currencyCode)}</span>
+                                            <div key={i} className="space-y-0.5">
+                                                <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                                                    <span>VAT {v.rate}% ({v.categoryLabel})</span>
+                                                    <span className="font-mono">{formatMoney(v.taxAmount, activeInvoice.currencyCode)}</span>
+                                                </div>
+                                                {v.exemptionReason && (
+                                                    <div className="text-[10px] text-slate-400 italic">Reason: {v.exemptionReason}</div>
+                                                )}
                                             </div>
                                         ))}
                                         <div className="flex justify-between border-t border-slate-200 dark:border-slate-700 pt-2 font-semibold">
@@ -578,7 +641,7 @@ export default function EInvoiceViewerValidator() {
                                     <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-5 flex items-center gap-3 text-emerald-900 dark:text-emerald-200">
                                         <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
                                         <div>
-                                            <div className="font-bold text-sm">All EN 16931 / Math / IBAN &amp; Profile Checks Passed</div>
+                                            <div className="font-bold text-sm">All 25 EN 16931 / Line-Math / VAT / IBAN &amp; Profile Checks Passed</div>
                                             <p className="text-xs">Zero mathematical or mandatory-field compliance errors detected.</p>
                                         </div>
                                     </div>
@@ -589,8 +652,8 @@ export default function EInvoiceViewerValidator() {
                                                 <div className="flex items-center gap-2">
                                                     <span
                                                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${f.severity === 'error'
-                                                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
-                                                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
                                                             }`}
                                                     >
                                                         {f.severity}
@@ -620,8 +683,20 @@ export default function EInvoiceViewerValidator() {
                                     </h3>
                                     {activeInvoice.zatcaQr ? (
                                         <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 text-xs space-y-1.5">
-                                            <div className="font-bold text-emerald-700 dark:text-emerald-300">
-                                                Embedded {activeInvoice.zatcaQr.phase} QR Decoded
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                                    Embedded {activeInvoice.zatcaQr.phase} QR Decoded
+                                                </span>
+                                                {activeInvoice.zatcaQr.matchesXmlTotals !== null && (
+                                                    <span
+                                                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${activeInvoice.zatcaQr.matchesXmlTotals
+                                                            ? 'bg-emerald-600 text-white'
+                                                            : 'bg-rose-600 text-white'
+                                                            }`}
+                                                    >
+                                                        {activeInvoice.zatcaQr.matchesXmlTotals ? 'QR Matches XML Totals' : 'QR / XML Total Mismatch!'}
+                                                    </span>
+                                                )}
                                             </div>
                                             <div>Tag 1 (Seller): <strong>{activeInvoice.zatcaQr.sellerName}</strong></div>
                                             <div className="font-mono">Tag 2 (VAT ID): <strong>{activeInvoice.zatcaQr.vatNumber}</strong> ({activeInvoice.zatcaQr.isValidVat15 ? 'Valid 15-digit' : 'Invalid'})</div>
@@ -632,6 +707,12 @@ export default function EInvoiceViewerValidator() {
                                             )}
                                             {activeInvoice.zatcaQr.ecdsaSignature && (
                                                 <div className="font-mono break-all">Tag 7 (ECDSA Sig): {activeInvoice.zatcaQr.ecdsaSignature.slice(0, 48)}…</div>
+                                            )}
+                                            {activeInvoice.zatcaQr.publicKey && (
+                                                <div className="font-mono break-all">Tag 8 (Public Key): {activeInvoice.zatcaQr.publicKey.slice(0, 48)}…</div>
+                                            )}
+                                            {activeInvoice.zatcaQr.zatcaStamp && (
+                                                <div className="font-mono break-all">Tag 9 (ZATCA Stamp): {activeInvoice.zatcaQr.zatcaStamp.slice(0, 48)}…</div>
                                             )}
                                         </div>
                                     ) : (
@@ -657,7 +738,8 @@ export default function EInvoiceViewerValidator() {
                                         {manualQrResult && (
                                             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1 font-mono">
                                                 <div>{manualQrResult.phase} · {manualQrResult.sellerName}</div>
-                                                <div>VAT: {manualQrResult.vatNumber} · Total: {manualQrResult.invoiceTotal} (VAT {manualQrResult.vatTotal})</div>
+                                                <div>VAT: {manualQrResult.vatNumber} ({manualQrResult.isValidVat15 ? 'Valid 15-digit' : 'Invalid'})</div>
+                                                <div>Total: {manualQrResult.invoiceTotal} (VAT {manualQrResult.vatTotal})</div>
                                             </div>
                                         )}
                                     </div>
@@ -700,27 +782,37 @@ export default function EInvoiceViewerValidator() {
                             </div>
                         )}
 
-                        {/* TAB 4: Searchable XML Inspector */}
+                        {/* TAB 4: Searchable Pretty-Printed XML Inspector */}
                         {activeTab === 'xml' && (
                             <div className="p-5 space-y-3">
-                                <div className="relative max-w-md">
-                                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                                    <input
-                                        type="text"
-                                        value={xmlSearch}
-                                        onChange={(e) => setXmlSearch(e.target.value)}
-                                        placeholder="Filter XML lines (e.g. IBAN, TaxAmount, Leitweg)..."
-                                        className="min-w-0 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-9 pr-3 py-2 text-xs"
-                                    />
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="relative flex-1 min-w-[220px] max-w-md">
+                                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                        <input
+                                            type="text"
+                                            value={xmlSearch}
+                                            onChange={(e) => setXmlSearch(e.target.value)}
+                                            placeholder="Filter formatted XML lines (e.g. IBAN, TaxAmount, Leitweg)..."
+                                            className="min-w-0 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-9 pr-3 py-2 text-xs"
+                                        />
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleCopyPrettyXml()}
+                                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 transition"
+                                    >
+                                        {copiedXml ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                                        {copiedXml ? 'Copied XML' : 'Copy Formatted XML'}
+                                    </button>
                                 </div>
                                 <pre className="overflow-x-auto max-h-[480px] rounded-2xl bg-slate-950 text-slate-100 p-4 font-mono text-xs leading-relaxed">
                                     <code>
                                         {xmlSearch.trim()
-                                            ? activeInvoice.rawXml
+                                            ? prettyXml
                                                 .split('\n')
                                                 .filter((ln) => ln.toLowerCase().includes(xmlSearch.trim().toLowerCase()))
                                                 .join('\n') || '(No matching XML lines)'
-                                            : activeInvoice.rawXml}
+                                            : prettyXml}
                                     </code>
                                 </pre>
                             </div>

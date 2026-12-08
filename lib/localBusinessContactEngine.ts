@@ -26,7 +26,7 @@
  *      GeoJSON (.geojson), and JSON (.json).
  */
 
-export const LOCAL_BUSINESS_ENGINE_VERSION = '3.0.0-global';
+export const LOCAL_BUSINESS_ENGINE_VERSION = '3.1.0-global';
 export const MAX_SAFE_PASTE_BYTES = 15 * 1024 * 1024; // 15 MB
 
 export type IndustrySectorId =
@@ -2382,6 +2382,33 @@ export function computeRecordCompleteness(record: {
 // 7. ENGINE 1: OPENSTREETMAP OVERPASS QL BUILDER & LIVE CORS CLIENT
 // ============================================================================
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 15000,
+  externalSignal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
 export const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
@@ -2393,6 +2420,7 @@ export function buildOverpassBusinessQuery(params: {
   radiusKm: number;
   professionIds: string[];
   maxResults?: number;
+  onlyWithContact?: boolean;
 }): string {
   const radiusMeters = Math.max(500, Math.min(50000, Math.round(params.radiusKm * 1000)));
   const lat = Number((Number(params.latitude) || 30.1575).toFixed(5));
@@ -2415,8 +2443,11 @@ export function buildOverpassBusinessQuery(params: {
       const sig = `${rule.key}=${rule.value}`;
       if (!seenRule.has(sig)) {
         seenRule.add(sig);
+        const contactFilter = params.onlyWithContact
+          ? '[~"^(phone|contact:phone|email|contact:email|contact:whatsapp|website|contact:website)$"~"."]'
+          : '';
         tagClauses.push(
-          `  nwr["${rule.key}"="${rule.value}"](around:${radiusMeters},${lat},${lon});`
+          `  nwr["${rule.key}"="${rule.value}"]${contactFilter}(around:${radiusMeters},${lat},${lon});`
         );
       }
     }
@@ -2594,7 +2625,8 @@ export function parseOverpassElementsToRecords(
 
 export async function resolveCityCoordinatesViaNominatim(
   cityName: string,
-  countryHint = ''
+  countryHint = '',
+  signal?: AbortSignal
 ): Promise<{
   latitude: number;
   longitude: number;
@@ -2625,9 +2657,12 @@ export async function resolveCityCoordinatesViaNominatim(
     const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&addressdetails=1&q=${encodeURIComponent(
       query
     )}`;
-    const res = await fetch(url, {
-      headers: { Accept: 'application/json' },
-    });
+    const res = await fetchWithTimeout(
+      url,
+      { headers: { Accept: 'application/json' } },
+      10000,
+      signal
+    );
     if (!res.ok) return null;
     const arr = (await res.json()) as Array<{
       lat?: string;
@@ -2673,6 +2708,8 @@ export async function fetchLiveOverpassBusinesses(params: {
   countryName: string;
   countryCode: SupportedCountryCode;
   maxResults?: number;
+  onlyWithContact?: boolean;
+  signal?: AbortSignal;
 }): Promise<{
   records: BusinessContactRecord[];
   overpassQl: string;
@@ -2684,18 +2721,24 @@ export async function fetchLiveOverpassBusinesses(params: {
     radiusKm: params.radiusKm,
     professionIds: params.professionIds,
     maxResults: params.maxResults || 250,
+    onlyWithContact: params.onlyWithContact,
   });
 
   let lastError: Error | null = null;
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      const response = await fetchWithTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body: `data=${encodeURIComponent(overpassQl)}`,
         },
-        body: `data=${encodeURIComponent(overpassQl)}`,
-      });
+        22000,
+        params.signal
+      );
       if (!response.ok) {
         throw new Error(`Overpass HTTP ${response.status}`);
       }
@@ -2718,6 +2761,9 @@ export async function fetchLiveOverpassBusinesses(params: {
         endpointUsed: endpoint,
       };
     } catch (err) {
+      if (params.signal?.aborted) {
+        throw new Error('Live Overpass query cancelled by user.');
+      }
       lastError = err instanceof Error ? err : new Error(String(err));
     }
   }
@@ -3594,9 +3640,11 @@ export async function verifyEmailDomainMx(domain: string): Promise<{
     const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(
       cleanDomain
     )}&type=MX`;
-    const res = await fetch(url, {
-      headers: { Accept: 'application/dns-json' },
-    });
+    const res = await fetchWithTimeout(
+      url,
+      { headers: { Accept: 'application/dns-json' } },
+      6000
+    );
     if (!res.ok) {
       return { domain: cleanDomain, hasMx: false, mxRecords: [] };
     }
@@ -3614,6 +3662,36 @@ export async function verifyEmailDomainMx(domain: string): Promise<{
   } catch {
     return { domain: cleanDomain, hasMx: false, mxRecords: [] };
   }
+}
+
+export async function verifyDomainsMxBatch(
+  domains: string[],
+  concurrency = 5,
+  onProgress?: (completed: number, total: number, res: { domain: string; hasMx: boolean; mxRecords: string[] }) => void
+): Promise<Record<string, { hasMx: boolean; mxRecords: string[] }>> {
+  const unique = Array.from(
+    new Set(domains.map((d) => d.trim().toLowerCase()).filter((d) => d && d.includes('.')))
+  );
+  const results: Record<string, { hasMx: boolean; mxRecords: string[] }> = {};
+  if (unique.length === 0) return results;
+
+  let cursor = 0;
+  let completed = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), unique.length);
+
+  const worker = async () => {
+    while (cursor < unique.length) {
+      const idx = cursor++;
+      const dom = unique[idx];
+      const res = await verifyEmailDomainMx(dom);
+      results[dom] = { hasMx: res.hasMx, mxRecords: res.mxRecords };
+      completed++;
+      onProgress?.(completed, unique.length, res);
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
 }
 
 // ============================================================================
@@ -3640,13 +3718,15 @@ function escapeCsvField(value: string | number | null | undefined): string {
 }
 
 export function exportBusinessContactsCsv(
-  records: BusinessContactRecord[]
+  records: BusinessContactRecord[],
+  mxStatusMap?: Record<string, boolean | undefined>
 ): string {
   const headers = [
     'Business Name',
     'Profession / Category',
     'Industry Sector',
     'Primary Email',
+    'Domain MX Verified',
     'All Emails',
     'Primary Phone (E.164)',
     'Local Phone Display',
@@ -3664,32 +3744,44 @@ export function exportBusinessContactsCsv(
     'Data Source',
   ];
 
-  const rows = records.map((r) => [
-    r.businessName,
-    r.professionLabel,
-    r.sectorLabel,
-    r.emails[0]?.email || '',
-    r.emails.map((e) => e.email).join('; '),
-    r.phones[0]?.e164 || '',
-    r.phones.map((p) => p.localDisplay).join('; '),
-    r.phones[0]?.whatsappUrl || '',
-    r.website,
-    r.streetAddress,
-    r.city,
-    r.country,
-    r.openingHours,
-    r.latitude ?? '',
-    r.longitude ?? '',
-    r.distanceKm ?? '',
-    r.googleMapsUrl,
-    r.completenessScore,
-    r.sourceType,
-  ]);
+  const rows = records.map((r) => {
+    const primaryDomain = r.emails[0]?.domain?.toLowerCase() || '';
+    const mxVal = primaryDomain && mxStatusMap && primaryDomain in mxStatusMap
+      ? mxStatusMap[primaryDomain]
+        ? 'Verified'
+        : 'No MX'
+      : 'Unchecked';
+    return [
+      r.businessName,
+      r.professionLabel,
+      r.sectorLabel,
+      r.emails[0]?.email || '',
+      primaryDomain ? mxVal : '',
+      r.emails.map((e) => e.email).join('; '),
+      r.phones[0]?.e164 || '',
+      r.phones.map((p) => p.localDisplay).join('; '),
+      r.phones[0]?.whatsappUrl || '',
+      r.website,
+      r.streetAddress,
+      r.city,
+      r.country,
+      r.openingHours,
+      r.latitude ?? '',
+      r.longitude ?? '',
+      r.distanceKm ?? '',
+      r.googleMapsUrl,
+      r.completenessScore,
+      r.sourceType,
+    ];
+  });
 
-  return [
-    headers.map(escapeCsvField).join(','),
-    ...rows.map((row) => row.map(escapeCsvField).join(',')),
-  ].join('\r\n');
+  return (
+    '\uFEFF' +
+    [
+      headers.map(escapeCsvField).join(','),
+      ...rows.map((row) => row.map(escapeCsvField).join(',')),
+    ].join('\r\n')
+  );
 }
 
 export function exportBusinessContactsJson(
@@ -3707,6 +3799,15 @@ export function exportBusinessContactsJson(
   );
 }
 
+function escapeVCardText(val: string): string {
+  return String(val || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .trim();
+}
+
 export function exportBusinessContactsVCard(
   records: BusinessContactRecord[]
 ): string {
@@ -3714,13 +3815,16 @@ export function exportBusinessContactsVCard(
 
   for (const r of records) {
     if (r.phones.length === 0 && r.emails.length === 0) continue;
-    const safeName = r.businessName.replace(/[\r\n;]/g, ' ').trim();
+    const safeName = escapeVCardText(r.businessName);
+    const safeProf = escapeVCardText(r.professionLabel);
+    const safeCity = escapeVCardText(r.city);
     const lines = [
       'BEGIN:VCARD',
       'VERSION:3.0',
+      `N:;${safeName};;;`,
       `FN:${safeName}`,
-      `ORG:${safeName};${r.professionLabel}`,
-      `TITLE:${r.professionLabel} (${r.city})`,
+      `ORG:${safeName};${safeProf}`,
+      `TITLE:${safeProf} (${safeCity})`,
     ];
 
     for (const p of r.phones) {
@@ -3731,18 +3835,18 @@ export function exportBusinessContactsVCard(
       lines.push(`EMAIL;TYPE=INTERNET,WORK:${e.email}`);
     }
     if (r.website) {
-      lines.push(`URL:${r.website}`);
+      lines.push(`URL:${r.website.replace(/[\r\n]/g, '')}`);
     }
     if (r.streetAddress || r.city) {
       lines.push(
-        `ADR;TYPE=WORK:;;${r.streetAddress.replace(/;/g, ',')};${r.city};;${r.postcode};${r.country}`
+        `ADR;TYPE=WORK:;;${escapeVCardText(r.streetAddress)};${safeCity};;${escapeVCardText(r.postcode)};${escapeVCardText(r.country)}`
       );
     }
     if (r.latitude !== null && r.longitude !== null) {
       lines.push(`GEO:${r.latitude};${r.longitude}`);
     }
     lines.push(
-      `NOTE:Extracted via KivaroTools Business & Contact Studio | Category: ${r.professionLabel} | Maps: ${r.googleMapsUrl}`
+      `NOTE:${escapeVCardText(`Extracted via KivaroTools Business & Contact Studio | Category: ${r.professionLabel} | Maps: ${r.googleMapsUrl}`)}`
     );
     lines.push('END:VCARD');
     cards.push(lines.join('\r\n'));
@@ -3856,7 +3960,8 @@ function computeCrc32(bytes: Uint8Array): number {
 }
 
 export function exportBusinessContactsXlsx(
-  result: ContactExtractionResult
+  result: ContactExtractionResult,
+  mxStatusMap?: Record<string, boolean | undefined>
 ): Uint8Array {
   const summaryRows: Array<Array<string | number>> = [
     ['KivaroTools Local Business, Profession & Contact Intelligence Workbook'],
@@ -3911,6 +4016,7 @@ export function exportBusinessContactsXlsx(
       'Profession / Category',
       'Sector',
       'Primary Email',
+      'Domain MX Verified',
       'All Emails',
       'Primary Phone (E.164)',
       'Local Phone',
@@ -3931,6 +4037,13 @@ export function exportBusinessContactsXlsx(
       r.professionLabel,
       r.sectorLabel,
       r.emails[0]?.email || '',
+      r.emails[0]?.domain && mxStatusMap && r.emails[0].domain.toLowerCase() in mxStatusMap
+        ? mxStatusMap[r.emails[0].domain.toLowerCase()]
+          ? 'Verified'
+          : 'No MX'
+        : r.emails[0]?.domain
+          ? 'Unchecked'
+          : '',
       r.emails.map((e) => e.email).join('; '),
       r.phones[0]?.e164 || '',
       r.phones.map((p) => p.localDisplay).join('; '),

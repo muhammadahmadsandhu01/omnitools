@@ -1,20 +1,15 @@
 import React from 'react';
 import Link from 'next/link';
 import {
-  ShieldCheck,
   ShieldAlert,
   Cpu,
   Layers,
   Terminal,
   HelpCircle,
   Sparkles,
-  FileSpreadsheet,
   Search,
-  Code2,
   Eye,
   Unlock,
-  CheckCircle2,
-  AlertTriangle,
 } from 'lucide-react';
 
 export interface FaqItem {

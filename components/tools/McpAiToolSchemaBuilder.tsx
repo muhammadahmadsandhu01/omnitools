@@ -46,7 +46,7 @@ const EXPORT_TARGETS: Array<{ id: AiExportTargetId; label: string }> = [
     { id: 'openai_strict', label: 'OpenAI Strict JSON' },
     { id: 'anthropic_claude', label: 'Anthropic Claude' },
     { id: 'google_gemini', label: 'Google Gemini' },
-    { id: 'vercel_ai_sdk', label: 'Vercel AI SDK v4' },
+    { id: 'vercel_ai_sdk', label: 'Vercel AI SDK' },
     { id: 'zod_ts', label: 'Zod Schema (.ts)' },
     { id: 'pydantic_v2', label: 'Pydantic v2 (.py)' },
     { id: 'typescript_interface', label: 'TypeScript Interface' },
@@ -207,10 +207,14 @@ export default function McpAiToolSchemaBuilder() {
     };
 
     const handleCopyCode = async () => {
-        await navigator.clipboard.writeText(exported.code);
-        setCopiedCode(true);
-        setStatusMessage(`Copied ${exported.fileName} to clipboard.`);
-        setTimeout(() => setCopiedCode(false), 2000);
+        try {
+            await navigator.clipboard.writeText(exported.code);
+            setCopiedCode(true);
+            setStatusMessage(`Copied ${exported.fileName} to clipboard.`);
+            setTimeout(() => setCopiedCode(false), 2000);
+        } catch {
+            setStatusMessage('Clipboard access blocked by browser. Use Download or copy manually.');
+        }
     };
 
     const handleDownloadCode = () => {
@@ -226,12 +230,16 @@ export default function McpAiToolSchemaBuilder() {
     };
 
     const handleCopyShareLink = async () => {
-        const token = encodeAiToolToShareToken(def);
-        const url = `${window.location.origin}${window.location.pathname}#tool=${token}`;
-        await navigator.clipboard.writeText(url);
-        setCopiedShare(true);
-        setStatusMessage('Copied shareable AI tool schema link.');
-        setTimeout(() => setCopiedShare(false), 2000);
+        try {
+            const token = encodeAiToolToShareToken(def);
+            const url = `${window.location.origin}${window.location.pathname}#tool=${token}`;
+            await navigator.clipboard.writeText(url);
+            setCopiedShare(true);
+            setStatusMessage('Copied shareable AI tool schema link.');
+            setTimeout(() => setCopiedShare(false), 2000);
+        } catch {
+            setStatusMessage('Clipboard access blocked by browser.');
+        }
     };
 
     const renderPropertyEditor = (node: SchemaPropertyNode, depth = 0) => (
@@ -331,6 +339,20 @@ export default function McpAiToolSchemaBuilder() {
                         <input
                             type="number"
                             min={0}
+                            aria-label="Minimum string length"
+                            value={node.minLength ?? ''}
+                            onChange={(e) =>
+                                handleUpdateProperty(node.id, {
+                                    minLength: e.target.value === '' ? undefined : Number(e.target.value),
+                                })
+                            }
+                            placeholder="minLen"
+                            className="w-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono"
+                        />
+                        <input
+                            type="number"
+                            min={0}
+                            aria-label="Maximum string length"
                             value={node.maxLength ?? ''}
                             onChange={(e) =>
                                 handleUpdateProperty(node.id, {
@@ -427,7 +449,7 @@ export default function McpAiToolSchemaBuilder() {
                 <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-emerald-900 dark:text-emerald-200">
                     <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span>
-                        <strong>100% Client-Side AI Schema Studio:</strong> Design MCP, OpenAI Strict, Claude &amp; Gemini tool schemas locally with zero API keys or uploads.
+                        <strong>100% Client-Side AI Schema Studio:</strong> Design MCP 2025-06, OpenAI Strict, Claude &amp; Gemini tool schemas locally with zero API keys or uploads.
                     </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -477,8 +499,8 @@ export default function McpAiToolSchemaBuilder() {
                                     <span
                                         key={p.provider}
                                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold ${p.compatible
-                                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                                                : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
                                             }`}
                                     >
                                         {p.compatible ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
@@ -505,7 +527,7 @@ export default function McpAiToolSchemaBuilder() {
                 <div className="lg:col-span-4 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 shadow-sm space-y-2.5">
                     <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                        Real-World AI Tool Presets
+                        8 Enterprise AI Tool Presets
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                         {AI_TOOL_PRESETS.map((preset) => (
@@ -529,7 +551,7 @@ export default function McpAiToolSchemaBuilder() {
                         {(
                             [
                                 ['builder', 'Visual Schema Builder', Layers],
-                                ['audit', `Provider Linter (${audit.findings.length})`, AlertTriangle],
+                                ['audit', `16-Rule Linter (${audit.findings.length})`, AlertTriangle],
                                 ['validator', 'Live Payload Validator', Play],
                                 ['import', '3-Way Reverse Import', ClipboardPaste],
                             ] as const
@@ -539,8 +561,8 @@ export default function McpAiToolSchemaBuilder() {
                                 type="button"
                                 onClick={() => setActiveTab(tabId)}
                                 className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === tabId
-                                        ? 'bg-blue-600 text-white'
-                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    ? 'bg-blue-600 text-white'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                     }`}
                             >
                                 <Icon className="w-3.5 h-3.5" />
@@ -554,7 +576,7 @@ export default function McpAiToolSchemaBuilder() {
                 {activeTab === 'builder' && (
                     <div className="p-5 space-y-5">
                         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                            <div className="md:col-span-4 space-y-1">
+                            <div className="md:col-span-3 space-y-1">
                                 <label className="text-[11px] font-bold uppercase text-slate-500">Tool Name (snake_case)</label>
                                 <input
                                     type="text"
@@ -563,7 +585,17 @@ export default function McpAiToolSchemaBuilder() {
                                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 font-mono text-xs font-bold text-slate-900 dark:text-white"
                                 />
                             </div>
-                            <div className="md:col-span-8 space-y-1">
+                            <div className="md:col-span-3 space-y-1">
+                                <label className="text-[11px] font-bold uppercase text-slate-500">MCP Display Title</label>
+                                <input
+                                    type="text"
+                                    value={def.title || ''}
+                                    onChange={(e) => setDef((p) => ({ ...p, title: e.target.value }))}
+                                    placeholder="e.g. Search Knowledge Base"
+                                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                                />
+                            </div>
+                            <div className="md:col-span-6 space-y-1">
                                 <label className="text-[11px] font-bold uppercase text-slate-500">LLM Tool Description</label>
                                 <input
                                     type="text"
@@ -574,7 +606,7 @@ export default function McpAiToolSchemaBuilder() {
                             </div>
                         </div>
 
-                        {/* MCP Annotations & Strict Mode Toggles */}
+                        {/* MCP Annotations, Output Schema & Strict Mode Toggles */}
                         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 px-4 py-3 text-xs">
                             <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
                                 <input
@@ -584,6 +616,15 @@ export default function McpAiToolSchemaBuilder() {
                                     className="rounded text-blue-600"
                                 />
                                 OpenAI strict: true
+                            </label>
+                            <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={Boolean(def.includeOutputSchema)}
+                                    onChange={(e) => setDef((p) => ({ ...p, includeOutputSchema: e.target.checked }))}
+                                    className="rounded text-blue-600"
+                                />
+                                MCP outputSchema
                             </label>
                             <span className="text-slate-300 dark:text-slate-700">|</span>
                             <span className="font-bold text-slate-500 text-[11px] uppercase">MCP Annotations:</span>
@@ -654,10 +695,10 @@ export default function McpAiToolSchemaBuilder() {
                                     <div className="flex flex-wrap items-center gap-2 text-xs">
                                         <span
                                             className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${f.severity === 'error'
-                                                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
-                                                    : f.severity === 'warning'
-                                                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                                                        : 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300'
+                                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                                : f.severity === 'warning'
+                                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                                    : 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300'
                                                 }`}
                                         >
                                             {f.severity}
@@ -706,7 +747,7 @@ export default function McpAiToolSchemaBuilder() {
                                     <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
                                     <div>
                                         <div className="font-bold text-sm">Payload Valid — 0 Schema Violations</div>
-                                        <p className="text-xs">All required fields, types, enums, bounds, and patterns match your schema.</p>
+                                        <p className="text-xs">All required fields, types, formats, enums, bounds, and patterns match your schema.</p>
                                     </div>
                                 </div>
                             ) : (
@@ -761,7 +802,7 @@ export default function McpAiToolSchemaBuilder() {
                             10-Target AI Tool &amp; SDK Exporter
                         </h2>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Compile once, deploy across MCP, OpenAI Strict, Claude, Gemini, Vercel AI SDK, Zod &amp; Pydantic v2.
+                            Compile once, deploy across MCP 2025-06, OpenAI Strict, Claude, Gemini, Vercel AI SDK, Zod &amp; Pydantic v2.
                         </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -791,8 +832,8 @@ export default function McpAiToolSchemaBuilder() {
                             type="button"
                             onClick={() => setExportTarget(t.id)}
                             className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${exportTarget === t.id
-                                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                 }`}
                         >
                             {t.label}

@@ -36,6 +36,8 @@ import {
   ShieldCheck,
   Navigation,
   Building2,
+  X,
+  RotateCcw,
 } from 'lucide-react';
 
 import {
@@ -55,6 +57,7 @@ import {
   formatEmailsOnlyOutput,
   formatPhonesOnlyOutput,
   verifyEmailDomainMx,
+  verifyDomainsMxBatch,
   exportBusinessContactsCsv,
   exportBusinessContactsJson,
   exportBusinessContactsVCard,
@@ -70,6 +73,21 @@ import {
 } from '@/lib/localBusinessContactEngine';
 
 type InputEngineTab = 'live_city_search' | 'smart_paste_enricher';
+
+const DEFAULT_ALL_PROFESSION_IDS: string[] = [
+  'dentist',
+  'doctors_clinic',
+  'hospital',
+  'pharmacy',
+  'plumber',
+  'electrician',
+  'hvac_cooling',
+  'lawyer_legal',
+  'accountant_tax',
+  'real_estate',
+  'software_it',
+  'restaurant_cafe',
+];
 
 export default function LocalBusinessContactFinder() {
   // 1. Active Input Engine Tab
@@ -87,6 +105,8 @@ export default function LocalBusinessContactFinder() {
   const [radiusKm, setRadiusKm] = useState<number>(15);
   const [liveProfessionId, setLiveProfessionId] = useState<string>('all');
   const [mergeLiveResults, setMergeLiveResults] = useState<boolean>(true);
+  const [onlyWithContact, setOnlyWithContact] = useState<boolean>(false);
+  const overpassAbortRef = useRef<AbortController | null>(null);
   const [isFetchingLive, setIsFetchingLive] = useState<boolean>(false);
   const [liveStatusMessage, setLiveStatusMessage] = useState<string>('');
   const [liveErrorMessage, setLiveErrorMessage] = useState<string>('');
@@ -121,6 +141,9 @@ export default function LocalBusinessContactFinder() {
   const [mxCheckMap, setMxCheckMap] = useState<
     Record<string, { checking: boolean; hasMx?: boolean; records?: string[] }>
   >({});
+  const [isBatchVerifyingMx, setIsBatchVerifyingMx] = useState<boolean>(false);
+  const [batchMxProgress, setBatchMxProgress] = useState<string>('');
+  const [excludedRecordIds, setExcludedRecordIds] = useState<string[]>([]);
 
   // Sync City Preset Selection
   const activeCityPreset = useMemo(
@@ -151,28 +174,16 @@ export default function LocalBusinessContactFinder() {
     const lat = Number(customLat) || activeCityPreset.latitude;
     const lon = Number(customLon) || activeCityPreset.longitude;
     const profIds =
-      liveProfessionId === 'all'
-        ? [
-          'dentist',
-          'doctors_clinic',
-          'hospital',
-          'pharmacy',
-          'plumber',
-          'electrician',
-          'lawyer_legal',
-          'accountant_tax',
-          'real_estate',
-          'software_it',
-        ]
-        : [liveProfessionId];
+      liveProfessionId === 'all' ? DEFAULT_ALL_PROFESSION_IDS : [liveProfessionId];
     return buildOverpassBusinessQuery({
       latitude: lat,
       longitude: lon,
       radiusKm,
       professionIds: profIds,
       maxResults: 250,
+      onlyWithContact,
     });
-  }, [customLat, customLon, activeCityPreset, radiusKm, liveProfessionId]);
+  }, [customLat, customLon, activeCityPreset, radiusKm, liveProfessionId, onlyWithContact]);
 
   // Parse Engine 2 pasted text and merge with Engine 1 live Overpass records
   const extractionResult = useMemo(() => {
@@ -187,10 +198,11 @@ export default function LocalBusinessContactFinder() {
       }
     );
 
+    const excludedSet = new Set(excludedRecordIds);
     const combined = mergeAndDeduplicateRecords(
       liveOverpassRecords,
       pastedRecords
-    );
+    ).filter((r) => !excludedSet.has(r.id));
 
     return filterAndAnalyzeContacts(
       combined,
@@ -201,6 +213,7 @@ export default function LocalBusinessContactFinder() {
   }, [
     deferredPasteText,
     liveOverpassRecords,
+    excludedRecordIds,
     customCityName,
     customCountryName,
     activeCityPreset,
@@ -273,7 +286,7 @@ export default function LocalBusinessContactFinder() {
     try {
       const geo = await resolveCityCoordinatesViaNominatim(query, '');
       if (!geo) {
-        setLiveErrorMessage(`Could not find coordinates for "${query}". Try adding the country name (e.g., "ashiya, Japan" or "Austin, USA").`);
+        setLiveErrorMessage(`Could not find coordinates for "${query}". Try adding the country name (e.g., "Ashiya, Japan" or "Austin, USA").`);
         setLiveStatusMessage('');
         return;
       }
@@ -336,22 +349,11 @@ export default function LocalBusinessContactFinder() {
       `Querying OpenStreetMap Overpass API around ${targetCity} (${radiusKm} km radius)...`
     );
     const profIds =
-      liveProfessionId === 'all'
-        ? [
-          'dentist',
-          'doctors_clinic',
-          'hospital',
-          'pharmacy',
-          'plumber',
-          'electrician',
-          'hvac_cooling',
-          'lawyer_legal',
-          'accountant_tax',
-          'real_estate',
-          'software_it',
-          'restaurant_cafe',
-        ]
-        : [liveProfessionId];
+      liveProfessionId === 'all' ? DEFAULT_ALL_PROFESSION_IDS : [liveProfessionId];
+
+    overpassAbortRef.current?.abort();
+    const controller = new AbortController();
+    overpassAbortRef.current = controller;
 
     try {
       const res = await fetchLiveOverpassBusinesses({
@@ -363,6 +365,8 @@ export default function LocalBusinessContactFinder() {
         countryName: targetCountry,
         countryCode: targetCountryCode,
         maxResults: 250,
+        onlyWithContact,
+        signal: controller.signal,
       });
 
       // Clear initial Multan demo sample when user runs their first live city query
@@ -386,7 +390,7 @@ export default function LocalBusinessContactFinder() {
       }
 
       setLiveStatusMessage(
-        `Fetched ${res.records.length} live mapped businesses in ${customCityName} via ${new URL(res.endpointUsed).hostname}.`
+        `Fetched ${res.records.length} live mapped businesses in ${targetCity} via ${new URL(res.endpointUsed).hostname}.`
       );
     } catch (err) {
       setLiveErrorMessage(
@@ -394,6 +398,7 @@ export default function LocalBusinessContactFinder() {
       );
       setLiveStatusMessage('');
     } finally {
+      overpassAbortRef.current = null;
       setIsFetchingLive(false);
     }
   }, [
@@ -406,8 +411,13 @@ export default function LocalBusinessContactFinder() {
     liveProfessionId,
     filterOptions.defaultCountryCode,
     mergeLiveResults,
+    onlyWithContact,
     isUsingInitialSample,
   ]);
+
+  const handleCancelLiveQuery = useCallback(() => {
+    overpassAbortRef.current?.abort();
+  }, []);
 
   // Handler: Load Sample Preset
   const handleLoadSamplePreset = useCallback(
@@ -416,6 +426,7 @@ export default function LocalBusinessContactFinder() {
       if (!sample) return;
       handleSelectCityPreset(sample.cityPresetId);
       setRawPasteText(sample.rawPasteSample);
+      setExcludedRecordIds([]);
       setIsUsingInitialSample(false);
       setFilterOptions((prev) => ({
         ...prev,
@@ -498,6 +509,50 @@ export default function LocalBusinessContactFinder() {
     }));
   }, []);
 
+  const mxStatusMap = useMemo(() => {
+    const out: Record<string, boolean | undefined> = {};
+    for (const [dom, st] of Object.entries(mxCheckMap)) {
+      if (!st.checking && typeof st.hasMx === 'boolean') {
+        out[dom.toLowerCase()] = st.hasMx;
+      }
+    }
+    return out;
+  }, [mxCheckMap]);
+
+  const handleBatchVerifyMx = useCallback(async () => {
+    const domains = Array.from(
+      new Set(
+        extractionResult.filteredRecords
+          .flatMap((r) => r.emails.map((e) => e.domain.toLowerCase()))
+          .filter((d) => d && d.includes('.'))
+      )
+    );
+    if (domains.length === 0) return;
+    setIsBatchVerifyingMx(true);
+    setBatchMxProgress(`Checking 0 / ${domains.length}...`);
+    try {
+      await verifyDomainsMxBatch(domains, 5, (completed, total, res) => {
+        setBatchMxProgress(`Checking ${completed} / ${total}...`);
+        setMxCheckMap((prev) => ({
+          ...prev,
+          [res.domain]: {
+            checking: false,
+            hasMx: res.hasMx,
+            records: res.mxRecords,
+          },
+        }));
+      });
+      setLiveStatusMessage(`Verified MX records for ${domains.length} unique domain(s) via Cloudflare DoH.`);
+    } finally {
+      setIsBatchVerifyingMx(false);
+      setBatchMxProgress('');
+    }
+  }, [extractionResult.filteredRecords]);
+
+  const handleExcludeRecord = useCallback((id: string) => {
+    setExcludedRecordIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
   // Handler: Trigger File Downloads (.xlsx, .csv, .vcf, .geojson, .json, .txt)
   const triggerDownload = useCallback(
     (content: string | Uint8Array, filename: string, mimeType: string) => {
@@ -558,6 +613,7 @@ export default function LocalBusinessContactFinder() {
               onClick={() => {
                 setRawPasteText('');
                 setLiveOverpassRecords([]);
+                setExcludedRecordIds([]);
                 setIsUsingInitialSample(false);
                 setLiveStatusMessage('Cleared all workspace records.');
                 setLiveErrorMessage('');
@@ -581,8 +637,8 @@ export default function LocalBusinessContactFinder() {
             type="button"
             onClick={() => setActiveEngineTab('live_city_search')}
             className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold transition ${activeEngineTab === 'live_city_search'
-                ? 'bg-white text-blue-600 shadow-xs dark:bg-slate-900 dark:text-blue-400'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              ? 'bg-white text-blue-600 shadow-xs dark:bg-slate-900 dark:text-blue-400'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
           >
             <MapPin className="h-4 w-4 shrink-0" />
@@ -593,8 +649,8 @@ export default function LocalBusinessContactFinder() {
             type="button"
             onClick={() => setActiveEngineTab('smart_paste_enricher')}
             className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold transition ${activeEngineTab === 'smart_paste_enricher'
-                ? 'bg-white text-blue-600 shadow-xs dark:bg-slate-900 dark:text-blue-400'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              ? 'bg-white text-blue-600 shadow-xs dark:bg-slate-900 dark:text-blue-400'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
           >
             <FileText className="h-4 w-4 shrink-0" />
@@ -784,8 +840,8 @@ export default function LocalBusinessContactFinder() {
                   type="button"
                   onClick={() => setLiveProfessionId(pill.id)}
                   className={`rounded-full px-3 py-1 text-xs font-semibold transition ${liveProfessionId === pill.id
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
                 >
                   {pill.label}
@@ -795,39 +851,64 @@ export default function LocalBusinessContactFinder() {
 
             {/* Live Action Row */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-slate-100 pt-4 dark:border-slate-800">
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={mergeLiveResults}
-                  onChange={(e) => setMergeLiveResults(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span>
-                  Merge &amp; deduplicate live Overpass results with existing
-                  pasted directory records
-                </span>
-              </label>
+              <div className="flex flex-col gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mergeLiveResults}
+                    onChange={(e) => setMergeLiveResults(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span>
+                    Merge &amp; deduplicate live Overpass results with existing
+                    pasted directory records
+                  </span>
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyWithContact}
+                    onChange={(e) => setOnlyWithContact(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>
+                    Only fetch POIs with Phone, Email, WhatsApp, or Website (Higher contact yield in dense cities)
+                  </span>
+                </label>
+              </div>
 
-              <button
-                type="button"
-                disabled={isFetchingLive}
-                onClick={handleRunLiveCityQuery}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
-              >
-                {isFetchingLive ? (
-                  <>
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    <span>Querying Live OpenStreetMap Database...</span>
-                  </>
-                ) : (
-                  <>
-                    <Search className="h-4 w-4" />
-                    <span>
-                      Fetch Live Businesses in {customCityName || 'Selected City'}
-                    </span>
-                  </>
+              <div className="flex items-center gap-2">
+                {isFetchingLive && (
+                  <button
+                    type="button"
+                    onClick={handleCancelLiveQuery}
+                    className="inline-flex items-center gap-1.5 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 transition hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                  >
+                    <X className="h-4 w-4" />
+                    Cancel
+                  </button>
                 )}
-              </button>
+                <button
+                  type="button"
+                  disabled={isFetchingLive}
+                  onClick={handleRunLiveCityQuery}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {isFetchingLive ? (
+                    <>
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      <span>Querying Live OpenStreetMap Database...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Search className="h-4 w-4" />
+                      <span>
+                        Fetch Live Businesses in {customCityName || 'Selected City'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -842,8 +923,8 @@ export default function LocalBusinessContactFinder() {
             onDragLeave={() => setIsDraggingFile(false)}
             onDrop={handleDrop}
             className={`space-y-4 rounded-2xl border-2 border-dashed p-4 transition ${isDraggingFile
-                ? 'border-blue-500 bg-blue-50/40 dark:bg-blue-950/30'
-                : 'border-slate-200 dark:border-slate-800'
+              ? 'border-blue-500 bg-blue-50/40 dark:bg-blue-950/30'
+              : 'border-slate-200 dark:border-slate-800'
               }`}
           >
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -892,8 +973,8 @@ export default function LocalBusinessContactFinder() {
         {(liveStatusMessage || liveErrorMessage) && (
           <div
             className={`flex items-start gap-2.5 rounded-2xl p-3.5 text-xs font-medium ${liveErrorMessage
-                ? 'border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200'
-                : 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
+              ? 'border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200'
+              : 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
               }`}
           >
             {liveErrorMessage ? (
@@ -1000,8 +1081,8 @@ export default function LocalBusinessContactFinder() {
               type="button"
               onClick={() => setOutputViewMode('complete_profiles')}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition ${outputViewMode === 'complete_profiles'
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                 }`}
             >
               <Building2 className="h-4 w-4" />
@@ -1014,8 +1095,8 @@ export default function LocalBusinessContactFinder() {
               type="button"
               onClick={() => setOutputViewMode('emails_only')}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition ${outputViewMode === 'emails_only'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300'
                 }`}
             >
               <Mail className="h-4 w-4" />
@@ -1028,8 +1109,8 @@ export default function LocalBusinessContactFinder() {
               type="button"
               onClick={() => setOutputViewMode('phones_only')}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition ${outputViewMode === 'phones_only'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300'
                 }`}
             >
               <Phone className="h-4 w-4" />
@@ -1043,8 +1124,8 @@ export default function LocalBusinessContactFinder() {
               type="button"
               onClick={() => setOutputViewMode('overpass_ql')}
               className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${outputViewMode === 'overpass_ql'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                 }`}
             >
               <Code2 className="h-4 w-4" />
@@ -1052,12 +1133,33 @@ export default function LocalBusinessContactFinder() {
             </button>
           </div>
 
-          {/* 5-Format Export Buttons (.XLSX, .CSV, .VCF, .GeoJSON, .JSON) */}
+          {/* 5-Format Export Buttons + Batch MX Verifier & Restore Excluded */}
           <div className="flex flex-wrap items-center gap-2">
+            {extractionResult.metrics.filteredUniqueEmails > 0 && (
+              <button
+                type="button"
+                disabled={isBatchVerifyingMx}
+                onClick={() => void handleBatchVerifyMx()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {isBatchVerifyingMx ? batchMxProgress : 'Batch Verify MX'}
+              </button>
+            )}
+            {excludedRecordIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setExcludedRecordIds([])}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Restore Excluded ({excludedRecordIds.length})
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
-                const bytes = exportBusinessContactsXlsx(extractionResult);
+                const bytes = exportBusinessContactsXlsx(extractionResult, mxStatusMap);
                 triggerDownload(
                   bytes,
                   `kivarotools-business-contacts-${citySlug}.xlsx`,
@@ -1074,7 +1176,8 @@ export default function LocalBusinessContactFinder() {
               type="button"
               onClick={() => {
                 const csv = exportBusinessContactsCsv(
-                  extractionResult.filteredRecords
+                  extractionResult.filteredRecords,
+                  mxStatusMap
                 );
                 triggerDownload(
                   csv,
@@ -1300,8 +1403,8 @@ export default function LocalBusinessContactFinder() {
                   }))
                 }
                 className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${active
-                    ? 'border-blue-600 bg-blue-600 text-white'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                   }`}
               >
                 {chip.label}
@@ -1366,9 +1469,20 @@ export default function LocalBusinessContactFinder() {
                             </span>
                           </div>
                         </div>
-                        <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                          {rec.completenessScore}%
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            {rec.completenessScore}%
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Exclude ${rec.businessName}`}
+                            title="Exclude lead from exports"
+                            onClick={() => handleExcludeRecord(rec.id)}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
 
                       {rec.website && (
@@ -1530,8 +1644,19 @@ export default function LocalBusinessContactFinder() {
                         >
                           {/* Column 1: Business Name, Profession, Website */}
                           <td className="py-3.5 px-3.5 align-top max-w-[250px]">
-                            <div className="font-bold text-sm text-slate-900 dark:text-white break-words">
-                              {rec.businessName}
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="font-bold text-sm text-slate-900 dark:text-white break-words">
+                                {rec.businessName}
+                              </div>
+                              <button
+                                type="button"
+                                aria-label={`Exclude ${rec.businessName}`}
+                                title="Exclude lead from exports"
+                                onClick={() => handleExcludeRecord(rec.id)}
+                                className="shrink-0 rounded-md p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
                               <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
@@ -1602,8 +1727,8 @@ export default function LocalBusinessContactFinder() {
                                       <div className="flex flex-wrap items-center gap-1.5">
                                         <span
                                           className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${em.isCorporateDomain
-                                              ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                                              : 'bg-slate-200/70 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                                            ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                            : 'bg-slate-200/70 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
                                             }`}
                                         >
                                           {em.isCorporateDomain
@@ -1734,10 +1859,10 @@ export default function LocalBusinessContactFinder() {
                           <td className="py-3.5 px-3.5 align-top text-right">
                             <span
                               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${rec.completenessScore >= 75
-                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                  : rec.completenessScore >= 50
-                                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                                    : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : rec.completenessScore >= 50
+                                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                                 }`}
                             >
                               {rec.completenessScore}% Complete
@@ -1803,8 +1928,8 @@ export default function LocalBusinessContactFinder() {
                     type="button"
                     onClick={() => setEmailCopyFormat(fmt.id)}
                     className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${emailCopyFormat === fmt.id
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                   >
                     {fmt.label}
@@ -1894,8 +2019,8 @@ export default function LocalBusinessContactFinder() {
                     type="button"
                     onClick={() => setPhoneCopyFormat(fmt.id)}
                     className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${phoneCopyFormat === fmt.id
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                   >
                     {fmt.label}

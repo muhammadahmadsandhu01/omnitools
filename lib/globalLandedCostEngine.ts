@@ -1,11 +1,11 @@
 /**
- * KivaroTools Global Cross-Border Customs Duty, Import VAT/GST & Landed Cost Engine (v1.0)
+ * KivaroTools Global Cross-Border Customs Duty, Import VAT/GST & Landed Cost Engine (v2.0)
  *
  * 100% browser-local multi-SKU international trade & landed cost calculator:
  * - 14 Official Destination Regimes + Custom Country (US, EU, UK, CA, AU, AE, SA, IN, PK, JP, SG, CH, ZA, BR)
  * - Automatic Legal Valuation Basis: FOB (US, CA, AU, ZA) vs. CIF (EU, UK, AE, SA, IN, PK, JP, SG, CH, BR)
  * - Late-2026 Regulatory Accuracy:
- *   * US: $800 de minimis suspended (Aug 2025), Section 301/Reciprocal tariff, MPF (0.3464%, $32.71–$634.62), Ocean HMF (0.125%)
+ *   * US: $800 de minimis suspended (Aug 2025), Section 301/Reciprocal tariff, FY 2026 MPF (0.3464%, $33.58–$651.50), Ocean HMF (0.125%)
  *   * EU: July 1, 2026 rule — €3/item flat customs duty on B2C consignments <= €150 intrinsic value + IOSS VAT; > €150 or B2B standard CIF duty
  *   * UK: £135 duty-free threshold (20% POS VAT <= £135; CIF duty + 20% Import VAT > £135)
  *   * India: BCD + 10% Social Welfare Surcharge (SWS on BCD) + cascaded IGST
@@ -79,6 +79,7 @@ export interface LandedCostInput {
     shippingMode: ShippingMode;
     allocationMethod: AllocationMethod;
     isVatRegisteredBusiness: boolean; // If true, Import VAT/GST is shown as recoverable from Net COGS
+    supplierFxToDest?: number; // Multiplier to convert supplier unitCost to destination currency (default 1)
     // Shared shipment costs (in destination currency)
     freightCost: number;
     insuranceCost: number;
@@ -119,6 +120,7 @@ export interface SkuLandedCostResult {
     cashLandedPerUnit: number;
     netCogsPerUnit: number;
     markupOverFobPct: number;
+    priceFor30PctMargin: number;
     priceFor40PctMargin: number;
     priceFor50PctMargin: number;
     priceFor60PctMargin: number;
@@ -140,12 +142,14 @@ export interface DdpVsDduComparison {
 export interface MarketComparisonRow {
     destination: DestinationCountryId;
     name: string;
+    currency: string;
     symbol: string;
     valuationBasis: 'FOB' | 'CIF';
     totalDutiesAndTariffs: number;
     totalImportVatGst: number;
     totalCashLandedCost: number;
     cashLandedPerUnit: number;
+    primaryCurrencyLandedTotal: number;
     effectiveTaxBurdenPct: number;
 }
 
@@ -180,6 +184,25 @@ export type LandedCostPresetId = 'cn_to_us_fba' | 'cn_to_eu_parcel_2026' | 'us_t
 // 2. 2026 GLOBAL DESTINATION RULES REGISTRY (14 MARKETS + CUSTOM)
 // ============================================================================
 
+/** Indicative FX reference rates per 1 USD (used for apples-to-apples 6-market comparison & quick FX helper). */
+export const REFERENCE_FX_PER_USD: Record<DestinationCountryId, number> = {
+    US: 1.0,
+    EU: 0.92,
+    GB: 0.79,
+    CA: 1.39,
+    AU: 1.54,
+    AE: 3.6725,
+    SA: 3.75,
+    IN: 84.5,
+    PK: 278.5,
+    JP: 154.0,
+    SG: 1.34,
+    CH: 0.88,
+    ZA: 18.2,
+    BR: 5.85,
+    CUSTOM: 1.0,
+};
+
 export const DESTINATION_RULES: Record<DestinationCountryId, DestinationRuleSpec> = {
     US: {
         id: 'US',
@@ -192,7 +215,7 @@ export const DESTINATION_RULES: Record<DestinationCountryId, DestinationRuleSpec
         defaultDutyPct: 7.5,
         dutyDeMinimisLocal: 0, // Suspended Aug 29, 2025
         taxDeMinimisLocal: 0,
-        regulatoryNote2026: 'US $800 de minimis was suspended globally from Aug 29, 2025. Duty applies on FOB value + Section 301/reciprocal tariffs + MPF (0.3464%, $32.71–$634.62) & Ocean HMF (0.125%).',
+        regulatoryNote2026: 'US $800 de minimis was suspended globally from Aug 29, 2025. Duty applies on FOB value + Section 301/reciprocal tariffs + FY 2026 MPF (0.3464%, $33.58–$651.50) & Ocean HMF (0.125%).',
     },
     EU: {
         id: 'EU',
@@ -528,10 +551,14 @@ function evaluateDestinationShipment(
     const drayage = Math.max(0, input.lastMileDrayageFee);
     const sharedFixedFees = brokerage + portFee + drayage;
 
+    const fxMult = input.supplierFxToDest && input.supplierFxToDest > 0 ? input.supplierFxToDest : 1;
     const skus = input.skus.length > 0 ? input.skus : [];
     const totalUnits = skus.reduce((s, k) => s + Math.max(0, k.quantity), 0);
-    const totalFobValue = skus.reduce((s, k) => s + Math.max(0, k.unitCost) * Math.max(0, k.quantity), 0);
+    const totalFobValue = skus.reduce((s, k) => s + Math.max(0, k.unitCost) * fxMult * Math.max(0, k.quantity), 0);
     const totalWeightKg = skus.reduce((s, k) => s + Math.max(0, k.weightKgPerUnit) * Math.max(0, k.quantity), 0);
+    const consignmentCount = input.channel === 'b2c_parcel' ? Math.max(1, input.parcelCount) : 1;
+    const perParcelFob = totalFobValue / consignmentCount;
+    const perParcelCif = (totalFobValue + freight + insurance) / consignmentCount;
 
     const useWeightAlloc = input.allocationMethod === 'weight' && totalWeightKg > 0;
     const regulatoryAlerts: string[] = [];
@@ -541,32 +568,34 @@ function evaluateDestinationShipment(
     let shipmentUsMpf = 0;
     let shipmentUsHmf = 0;
     if (destId === 'US' && (isOverride || input.includeUsMpfHmf) && totalFobValue > 0) {
-        if (totalFobValue > 2500) {
-            shipmentUsMpf = Math.min(634.62, Math.max(32.71, totalFobValue * 0.003464));
+        if (perParcelFob > 2500) {
+            // FY 2026 CBP Merchandise Processing Fee (0.3464%, min $33.58, max $651.50 per formal entry)
+            shipmentUsMpf = Math.min(651.5, Math.max(33.58, perParcelFob * 0.003464)) * consignmentCount;
         } else {
-            // Informal entry MPF benchmark ($2.62 automated)
-            shipmentUsMpf = 2.62;
+            // FY 2026 Informal automated entry MPF ($2.69 per parcel/entry)
+            shipmentUsMpf = 2.69 * consignmentCount;
         }
         if (input.shippingMode === 'ocean') {
             shipmentUsHmf = totalFobValue * 0.00125;
         }
     }
 
-    // Destination-specific 2026 de minimis logic
+    // Destination-specific 2026 de minimis logic (evaluated per B2C parcel consignment when channel='b2c_parcel')
     const isEuJuly2026FlatDuty =
-        destId === 'EU' && input.channel === 'b2c_parcel' && totalFobValue > 0 && totalFobValue <= 150;
-    const isUkDutyExempt = destId === 'GB' && totalFobValue > 0 && totalFobValue <= 135;
-    const isAuDutyExempt = destId === 'AU' && totalFobValue > 0 && totalFobValue <= 1000;
-    const isCaDutyExempt = destId === 'CA' && input.shippingMode === 'express_courier' && totalFobValue > 0 && totalFobValue <= 150;
-    const isCaTaxExempt = destId === 'CA' && input.shippingMode === 'express_courier' && totalFobValue > 0 && totalFobValue <= 40;
-    const isAeDutyExempt = destId === 'AE' && input.channel === 'b2c_parcel' && totalFobValue > 0 && totalFobValue <= 300;
-    const isJpExempt = destId === 'JP' && totalFobValue > 0 && totalFobValue <= 10000;
-    const isChBelowMinTax = destId === 'CH' && (totalFobValue + freight + insurance) * (vatRate / 100) < 5;
+        destId === 'EU' && input.channel === 'b2c_parcel' && perParcelFob > 0 && perParcelFob <= 150;
+    const isUkDutyExempt = destId === 'GB' && perParcelFob > 0 && perParcelFob <= 135;
+    const isAuDutyExempt = destId === 'AU' && perParcelFob > 0 && perParcelFob <= 1000;
+    const isCaDutyExempt = destId === 'CA' && input.shippingMode === 'express_courier' && perParcelFob > 0 && perParcelFob <= 150;
+    const isCaTaxExempt = destId === 'CA' && input.shippingMode === 'express_courier' && perParcelFob > 0 && perParcelFob <= 40;
+    const isAeDutyExempt = destId === 'AE' && input.channel === 'b2c_parcel' && perParcelFob > 0 && perParcelFob <= 300;
+    const isJpExempt = destId === 'JP' && perParcelFob > 0 && perParcelFob <= 10000;
+    const isChBelowMinTax = destId === 'CH' && perParcelCif * (vatRate / 100) < 5;
 
     if (destId === 'US') {
         regulatoryAlerts.push('US De Minimis Suspended (Aug 2025): All low-value imports incur standard HTS duty + Section 301/reciprocal tariffs.');
     } else if (isEuJuly2026FlatDuty) {
-        deMinimisAppliedNote = `EU July 1, 2026 Rule Active: Intrinsic value <= €150 incurs flat €3.00 duty per tariff line (${skus.length} SKU lines = €${(skus.length * 3).toFixed(2)}) + IOSS Import VAT.`;
+        const flatTotal = skus.length * 3 * consignmentCount;
+        deMinimisAppliedNote = `EU July 1, 2026 Rule Active: Per-parcel intrinsic value (€${perParcelFob.toFixed(2)} <= €150) incurs flat €3.00 duty per tariff line × ${consignmentCount} parcel(s) (€${flatTotal.toFixed(2)}) + IOSS Import VAT.`;
         regulatoryAlerts.push(deMinimisAppliedNote);
     } else if (isUkDutyExempt) {
         deMinimisAppliedNote = 'UK £135 Rule Active: 0% customs duty; 20% UK VAT is collected at point of sale by seller/marketplace.';
@@ -593,7 +622,8 @@ function evaluateDestinationShipment(
 
     const skuResults: SkuLandedCostResult[] = skus.map((sku) => {
         const qty = Math.max(0, sku.quantity);
-        const fob = Math.max(0, sku.unitCost) * qty;
+        const unitFobDest = Math.max(0, sku.unitCost) * fxMult;
+        const fob = unitFobDest * qty;
         const wt = Math.max(0, sku.weightKgPerUnit) * qty;
 
         const share = useWeightAlloc
@@ -620,12 +650,13 @@ function evaluateDestinationShipment(
         let extraSurcharge = 0;
 
         if (isEuJuly2026FlatDuty) {
-            // €3 flat duty per distinct tariff line / item (EU July 1, 2026 temporary rule)
+            // €3 flat duty per distinct tariff line per parcel (EU July 1, 2026 temporary rule)
             baseDuty = 0;
-            extraSurcharge = 3.0;
+            addTariff = shockPct > 0 ? customsVal * (shockPct / 100) : 0;
+            extraSurcharge = 3.0 * consignmentCount;
         } else if (isUkDutyExempt || isAuDutyExempt || isCaDutyExempt || isAeDutyExempt || isJpExempt) {
             baseDuty = 0;
-            addTariff = 0;
+            addTariff = shockPct > 0 ? customsVal * (shockPct / 100) : 0;
         } else {
             baseDuty = customsVal * (dutyRate / 100);
             addTariff = customsVal * ((addTariffPct + shockPct) / 100);
@@ -678,7 +709,7 @@ function evaluateDestinationShipment(
 
         const cashPerUnit = qty > 0 ? skuCashLanded / qty : 0;
         const netPerUnit = qty > 0 ? skuNetCogs / qty : 0;
-        const markupOverFobPct = sku.unitCost > 0 ? ((netPerUnit - sku.unitCost) / sku.unitCost) * 100 : 0;
+        const markupOverFobPct = unitFobDest > 0 ? ((netPerUnit - unitFobDest) / unitFobDest) * 100 : 0;
 
         const actualGrossMarginPct =
             sku.targetSellingPrice > 0 && netPerUnit >= 0
@@ -712,6 +743,7 @@ function evaluateDestinationShipment(
             cashLandedPerUnit: round2(cashPerUnit),
             netCogsPerUnit: round2(netPerUnit),
             markupOverFobPct: round2(markupOverFobPct),
+            priceFor30PctMargin: round2(netPerUnit / 0.7),
             priceFor40PctMargin: round2(netPerUnit / 0.6),
             priceFor50PctMargin: round2(netPerUnit / 0.5),
             priceFor60PctMargin: round2(netPerUnit / 0.4),
@@ -722,15 +754,18 @@ function evaluateDestinationShipment(
     // DDP vs DAP/DDU True-Cost Comparison
     const parcels = Math.max(1, input.parcelCount);
     const borderTaxesTotal = totalBaseDuty + totalAdditionalTariff + totalSurcharges + totalImportVatGst;
+    const netNonRecoverableBorderTaxes = input.isVatRegisteredBusiness
+        ? totalBaseDuty + totalAdditionalTariff + totalSurcharges
+        : borderTaxesTotal;
     const ddpHandlingTotal = Math.max(0, input.ddpHandlingFee) * parcels;
-    const ddpTotalCost = totalFobValue + freight + insurance + sharedFixedFees + borderTaxesTotal + ddpHandlingTotal;
+    const ddpTotalCost = totalFobValue + freight + insurance + sharedFixedFees + netNonRecoverableBorderTaxes + ddpHandlingTotal;
 
     const refusalFrac = Math.min(1, Math.max(0, input.dduRefusalRatePct / 100));
     const expectedRefusedParcels = parcels * refusalFrac;
     const dduRefusalLossTotal = expectedRefusedParcels * Math.max(0, input.dduReturnLossPerParcel);
     const dduExpectedTotalCost = totalFobValue + freight + insurance + dduRefusalLossTotal;
 
-    const ddpBorderDelta = borderTaxesTotal + sharedFixedFees + ddpHandlingTotal;
+    const ddpBorderDelta = netNonRecoverableBorderTaxes + sharedFixedFees + ddpHandlingTotal;
     const rawBreakEvenPct =
         input.dduReturnLossPerParcel > 0 && parcels > 0
             ? (ddpBorderDelta / (parcels * input.dduReturnLossPerParcel)) * 100
@@ -784,18 +819,55 @@ const BENCHMARK_MARKETS: DestinationCountryId[] = ['US', 'EU', 'GB', 'CA', 'AU',
 
 export function calculateLandedCost(input: LandedCostInput): LandedCostReport {
     const primary = evaluateDestinationShipment(input);
+    const primaryFxPerUsd = REFERENCE_FX_PER_USD[input.destination] || 1;
 
     const marketComparison: MarketComparisonRow[] = BENCHMARK_MARKETS.map((dest) => {
-        const sim = dest === input.destination ? primary : evaluateDestinationShipment(input, dest);
+        if (dest === input.destination) {
+            return {
+                destination: dest,
+                name: primary.destinationSpec.name,
+                currency: primary.destinationSpec.currency,
+                symbol: primary.destinationSpec.symbol,
+                valuationBasis: primary.destinationSpec.valuationBasis,
+                totalDutiesAndTariffs: round2(primary.totalBaseDuty + primary.totalAdditionalTariff + primary.totalSurcharges),
+                totalImportVatGst: primary.totalImportVatGst,
+                totalCashLandedCost: primary.totalCashLandedCost,
+                cashLandedPerUnit: primary.blendedCashPerUnit,
+                primaryCurrencyLandedTotal: primary.totalCashLandedCost,
+                effectiveTaxBurdenPct: primary.effectiveDutyAndTaxPct,
+            };
+        }
+
+        const destFxPerUsd = REFERENCE_FX_PER_USD[dest] || 1;
+        const fxScale = destFxPerUsd / primaryFxPerUsd;
+        const scaledInput: LandedCostInput = {
+            ...input,
+            supplierFxToDest: 1,
+            freightCost: input.freightCost * fxScale,
+            insuranceCost: input.insuranceCost * fxScale,
+            customsBrokerageFee: input.customsBrokerageFee * fxScale,
+            portTerminalFee: input.portTerminalFee * fxScale,
+            lastMileDrayageFee: input.lastMileDrayageFee * fxScale,
+            ddpHandlingFee: input.ddpHandlingFee * fxScale,
+            dduReturnLossPerParcel: input.dduReturnLossPerParcel * fxScale,
+            skus: input.skus.map((s) => ({
+                ...s,
+                unitCost: s.unitCost * (input.supplierFxToDest && input.supplierFxToDest > 0 ? input.supplierFxToDest : 1) * fxScale,
+                targetSellingPrice: s.targetSellingPrice * fxScale,
+            })),
+        };
+        const sim = evaluateDestinationShipment(scaledInput, dest);
         return {
             destination: dest,
             name: sim.destinationSpec.name,
+            currency: sim.destinationSpec.currency,
             symbol: sim.destinationSpec.symbol,
             valuationBasis: sim.destinationSpec.valuationBasis,
             totalDutiesAndTariffs: round2(sim.totalBaseDuty + sim.totalAdditionalTariff + sim.totalSurcharges),
             totalImportVatGst: sim.totalImportVatGst,
             totalCashLandedCost: sim.totalCashLandedCost,
             cashLandedPerUnit: sim.blendedCashPerUnit,
+            primaryCurrencyLandedTotal: round2(sim.totalCashLandedCost / fxScale),
             effectiveTaxBurdenPct: sim.effectiveDutyAndTaxPct,
         };
     });
@@ -838,7 +910,7 @@ export function exportLandedCostReport(
             'SKU', 'HS_Code', 'Qty', 'Allocation_%', 'FOB_Total', 'Freight', 'Insurance',
             'Customs_Value', 'Base_Duty', 'Add_Tariff', 'Surcharges_Fees', 'Import_VAT_GST',
             'Cash_Landed_Total', 'Net_COGS_Total', 'Cash_Per_Unit', 'Net_COGS_Per_Unit',
-            'Price_40%_GM', 'Price_50%_GM', 'Price_60%_GM', 'Actual_GM_%',
+            'Price_30%_GM', 'Price_40%_GM', 'Price_50%_GM', 'Price_60%_GM', 'Actual_GM_%',
         ];
         const rows = [
             formatCsvRow(header),
@@ -847,7 +919,7 @@ export function exportLandedCostReport(
                     s.name, s.hsCode, s.quantity, s.allocationSharePct, s.fobTotal, s.allocatedFreight,
                     s.allocatedInsurance, s.customsValue, s.baseDuty, s.additionalTariff,
                     s.surchargesAndFees, s.importVatGst, s.totalCashLandedCost, s.totalNetCogsCost,
-                    s.cashLandedPerUnit, s.netCogsPerUnit, s.priceFor40PctMargin, s.priceFor50PctMargin,
+                    s.cashLandedPerUnit, s.netCogsPerUnit, s.priceFor30PctMargin, s.priceFor40PctMargin, s.priceFor50PctMargin,
                     s.priceFor60PctMargin, s.actualGrossMarginPct ?? 'N/A',
                 ])
             ),
@@ -866,17 +938,17 @@ export function exportLandedCostReport(
         [
             'SKU', 'HS Code', 'Qty', 'Alloc %', 'FOB Total', 'Freight', 'Insurance', 'Customs Val',
             'Base Duty', 'Add Tariff', 'Surcharges & Fees', 'Import VAT/GST', 'Cash Landed',
-            'Net COGS', 'Cash/Unit', 'Net COGS/Unit', '40% GM Price', '50% GM Price', '60% GM Price',
+            'Net COGS', 'Cash/Unit', 'Net COGS/Unit', '30% GM Price', '40% GM Price', '50% GM Price', '60% GM Price', 'Actual GM %',
         ],
         ...report.skuResults.map((s) => [
             sanitizeCsvCell(s.name), sanitizeCsvCell(s.hsCode), s.quantity, s.allocationSharePct,
             s.fobTotal, s.allocatedFreight, s.allocatedInsurance, s.customsValue, s.baseDuty,
             s.additionalTariff, s.surchargesAndFees, s.importVatGst, s.totalCashLandedCost,
-            s.totalNetCogsCost, s.cashLandedPerUnit, s.netCogsPerUnit, s.priceFor40PctMargin,
-            s.priceFor50PctMargin, s.priceFor60PctMargin,
+            s.totalNetCogsCost, s.cashLandedPerUnit, s.netCogsPerUnit, s.priceFor30PctMargin,
+            s.priceFor40PctMargin, s.priceFor50PctMargin, s.priceFor60PctMargin, s.actualGrossMarginPct ?? 'N/A',
         ]),
     ]);
-    wsSku['!cols'] = Array(19).fill({ wch: 15 });
+    wsSku['!cols'] = Array(21).fill({ wch: 15 });
     XLSX.utils.book_append_sheet(wb, wsSku, 'SKU_Landed_Cost');
 
     const wsMarkets = XLSX.utils.aoa_to_sheet([
@@ -886,10 +958,10 @@ export function exportLandedCostReport(
         ['DAP/DDU Expected Total Cost (incl. Refusal Loss)', report.ddpVsDdu.dduExpectedTotalCost],
         ['Break-Even DDU Refusal Rate (%)', report.ddpVsDdu.breakEvenRefusalRatePct ?? 'N/A'],
         ['', ''],
-        ['6-Market Comparison', 'Valuation Basis', 'Duties & Tariffs', 'Import VAT/GST', 'Total Cash Landed', 'Per Unit', 'Tax Burden %'],
+        ['6-Market Comparison (FX-Normalized)', 'Currency', 'Valuation Basis', 'Duties & Tariffs (Local)', 'Import VAT/GST (Local)', 'Cash Landed (Local)', 'Tax Burden %'],
         ...report.marketComparison.map((m) => [
-            m.name, m.valuationBasis, m.totalDutiesAndTariffs, m.totalImportVatGst,
-            m.totalCashLandedCost, m.cashLandedPerUnit, m.effectiveTaxBurdenPct,
+            sanitizeCsvCell(m.name), sanitizeCsvCell(m.currency), m.valuationBasis, m.totalDutiesAndTariffs, m.totalImportVatGst,
+            m.totalCashLandedCost, m.effectiveTaxBurdenPct,
         ]),
     ]);
     wsMarkets['!cols'] = [{ wch: 36 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 18 }, { wch: 14 }, { wch: 14 }];

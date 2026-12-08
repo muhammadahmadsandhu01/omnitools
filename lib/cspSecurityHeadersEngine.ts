@@ -1,11 +1,12 @@
 /**
- * KivaroTools Client-Side CSP & HTTP Security Headers Builder, Parser & OWASP Linter Engine (v1.0)
+ * KivaroTools Client-Side CSP & HTTP Security Headers Builder, Parser & OWASP Linter Engine (v2.0)
  *
  * 100% browser-local Content-Security-Policy Level 3 builder, reverse header parser,
  * 18-rule OWASP / CSP Evaluator vulnerability auditor (A+ to F grade), cryptographic
- * SHA-256/384/512 inline script hash & CSPRNG nonce generator, 14 service presets,
- * and 10 production deployment config exporters (Next.js, Cloudflare, Nginx, Apache,
- * Vercel, Netlify, Express Helmet, AWS CloudFront, Raw HTTP, HTML Meta).
+ * SHA-256/384/512 inline script/style hash & CSPRNG nonce generator, live CSP Resource URL
+ * allow/block simulator, 16 service presets, and 12 production deployment config exporters
+ * (Next.js Config, Next.js Nonce Middleware, Cloudflare Pages/Worker, Nginx, Apache,
+ * Vercel, Netlify, Express Helmet v8, AWS CloudFront, HTML Meta, Raw HTTP).
  *
  * Zero server uploads. Zero React dependencies. Strict TypeScript.
  */
@@ -17,7 +18,11 @@
 export type CspDirectiveName =
     | 'default-src'
     | 'script-src'
+    | 'script-src-elem'
+    | 'script-src-attr'
     | 'style-src'
+    | 'style-src-elem'
+    | 'style-src-attr'
     | 'img-src'
     | 'font-src'
     | 'connect-src'
@@ -34,6 +39,7 @@ export type CspDirectiveName =
     | 'block-all-mixed-content'
     | 'require-trusted-types-for'
     | 'trusted-types'
+    | 'sandbox'
     | 'report-to'
     | 'report-uri';
 
@@ -43,6 +49,7 @@ export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type ExportTargetId =
     | 'raw_http'
     | 'nextjs_config'
+    | 'nextjs_middleware'
     | 'cloudflare_headers'
     | 'cloudflare_worker'
     | 'nginx'
@@ -156,6 +163,26 @@ export interface HardeningDiffReport {
     gradeAfter: SecurityGrade;
     scoreDelta: number;
     items: HeaderDiffItem[];
+}
+
+export type CspResourceType =
+    | 'script'
+    | 'style'
+    | 'img'
+    | 'font'
+    | 'connect'
+    | 'frame'
+    | 'media'
+    | 'worker'
+    | 'form';
+
+export interface CspSimulationResult {
+    allowed: boolean;
+    effectiveDirective: CspDirectiveName | 'unrestricted';
+    matchedToken: string | null;
+    reason: string;
+    suggestedToken: string | null;
+    suggestedDirective: CspDirectiveName;
 }
 
 // ============================================================================
@@ -347,6 +374,51 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
             'frame-src': ['https://*.auth0.com'],
         },
     },
+    {
+        id: 'clerk_auth',
+        name: 'Clerk Authentication',
+        category: 'Auth & Cloud',
+        description: 'Allows Clerk frontend API, accounts portal, and CAPTCHA widgets.',
+        directives: {
+            'script-src': ['https://*.clerk.accounts.dev', 'https://challenges.cloudflare.com'],
+            'connect-src': ['https://*.clerk.accounts.dev', 'https://clerk-telemetry.com'],
+            'img-src': ['https://img.clerk.com'],
+            'worker-src': ["'self'", 'blob:'],
+        },
+    },
+    {
+        id: 'firebase',
+        name: 'Firebase Auth & Firestore',
+        category: 'Auth & Cloud',
+        description: 'Allows Firebase Auth, Firestore, and Identity Toolkit APIs.',
+        directives: {
+            'connect-src': ['https://*.googleapis.com', 'https://*.firebaseio.com', 'wss://*.firebaseio.com', 'https://identitytoolkit.googleapis.com'],
+            'frame-src': ['https://*.firebaseapp.com'],
+        },
+    },
+    {
+        id: 'google_tag_manager',
+        name: 'Google Tag Manager (GTM)',
+        category: 'Analytics',
+        description: 'Allows GTM container script and preview frames.',
+        directives: {
+            'script-src': ['https://www.googletagmanager.com'],
+            'img-src': ['https://www.googletagmanager.com'],
+            'connect-src': ['https://www.googletagmanager.com'],
+        },
+    },
+    {
+        id: 'intercom',
+        name: 'Intercom Messenger',
+        category: 'Payments & Ads',
+        description: 'Allows Intercom live chat widget scripts, WebSockets, and media.',
+        directives: {
+            'script-src': ['https://widget.intercom.io', 'https://js.intercomcdn.com'],
+            'connect-src': ['https://api-iam.intercom.io', 'wss://nexus-websocket-a.intercom.io'],
+            'img-src': ['https://static.intercomassets.com', 'https://downloads.intercomcdn.com'],
+            'font-src': ['https://js.intercomcdn.com'],
+        },
+    },
 ];
 
 export function createDefaultSecurityHeadersConfig(): SecurityHeadersConfig {
@@ -485,6 +557,11 @@ export function parseCspString(rawInput: string): Partial<Record<CspDirectiveNam
     knownSet.add('child-src');
     knownSet.add('block-all-mixed-content');
     knownSet.add('trusted-types');
+    knownSet.add('script-src-elem');
+    knownSet.add('script-src-attr');
+    knownSet.add('style-src-elem');
+    knownSet.add('style-src-attr');
+    knownSet.add('sandbox');
 
     const segments = body.split(';');
     for (const seg of segments) {
@@ -539,10 +616,16 @@ export function parseRawHttpHeadersBlock(rawBlock: string): SecurityHeadersConfi
         const val = rawLine.slice(idx + 1).trim();
         if (!val) continue;
 
-        if (name === 'content-security-policy' || name === 'content-security-policy-report-only') {
+        if (name === 'content-security-policy') {
             cfg.cspEnabled = true;
-            cfg.cspReportOnly = name === 'content-security-policy-report-only';
+            cfg.cspReportOnly = false;
             cfg.cspDirectives = parseCspString(val);
+        } else if (name === 'content-security-policy-report-only') {
+            if (!cfg.cspEnabled || cfg.cspReportOnly) {
+                cfg.cspEnabled = true;
+                cfg.cspReportOnly = true;
+                cfg.cspDirectives = parseCspString(val);
+            }
         } else if (name === 'strict-transport-security') {
             cfg.hsts.enabled = true;
             const ma = val.match(/max-age\s*=\s*(\d+)/i);
@@ -555,7 +638,20 @@ export function parseRawHttpHeadersBlock(rawBlock: string): SecurityHeadersConfi
         } else if (name === 'x-content-type-options') {
             cfg.xContentTypeOptions = val.toLowerCase() === 'nosniff';
         } else if (name === 'referrer-policy') {
-            cfg.referrerPolicy = val.toLowerCase() as ReferrerPolicyValue;
+            const validRefs: ReadonlySet<string> = new Set([
+                'no-referrer',
+                'no-referrer-when-downgrade',
+                'origin',
+                'origin-when-cross-origin',
+                'same-origin',
+                'strict-origin',
+                'strict-origin-when-cross-origin',
+                'unsafe-url',
+            ]);
+            const lowRef = val.split(',')[0].trim().toLowerCase();
+            if (validRefs.has(lowRef)) {
+                cfg.referrerPolicy = lowRef as ReferrerPolicyValue;
+            }
         } else if (name === 'cross-origin-opener-policy') {
             const low = val.toLowerCase();
             if (low === 'same-origin' || low === 'same-origin-allow-popups' || low === 'unsafe-none') {
@@ -596,6 +692,18 @@ export function parseRawHttpHeadersBlock(rawBlock: string): SecurityHeadersConfi
  * Merges a service preset cleanly into an existing CSP directive map without duplicates.
  * Automatically removes 'none' when real origins are added to a directive.
  */
+/**
+ * Merges CSP tokens cleanly while enforcing W3C mutual exclusion for 'none'.
+ * Adding 'none' replaces all other tokens; adding real origins strips 'none'.
+ */
+export function mergeCspTokens(existing: string[], added: string[]): string[] {
+    const normAdded = added.map(normalizeCspToken).filter(Boolean);
+    if (normAdded.length === 0) return existing;
+    if (normAdded.includes("'none'")) return ["'none'"];
+    const base = existing.filter((x) => x !== "'none'");
+    return Array.from(new Set([...base, ...normAdded]));
+}
+
 export function mergeServicePreset(
     current: Partial<Record<CspDirectiveName, string[]>>,
     preset: ServicePreset,
@@ -1059,15 +1167,19 @@ export function autoHardenSecurityHeaders(config: SecurityHeadersConfig): Securi
     };
 
     const d = next.cspDirectives;
-    if (!d['default-src'] || d['default-src'].length === 0) d['default-src'] = ["'self'"];
+    const unsafeScriptTokens = new Set(["'unsafe-inline'", "'unsafe-eval'", '*', 'http:', 'https:', 'data:']);
+    if (!d['default-src'] || d['default-src'].length === 0) {
+        d['default-src'] = ["'self'"];
+    } else {
+        d['default-src'] = d['default-src'].filter((t) => !unsafeScriptTokens.has(t.toLowerCase()));
+        if (d['default-src'].length === 0) d['default-src'] = ["'self'"];
+    }
     if (!d['object-src'] || !d['object-src'].includes("'none'")) d['object-src'] = ["'none'"];
     if (!d['base-uri'] || d['base-uri'].length === 0) d['base-uri'] = ["'self'"];
     if (!d['frame-ancestors'] || d['frame-ancestors'].length === 0) d['frame-ancestors'] = ["'none'"];
     if (!d['form-action'] || d['form-action'].length === 0) d['form-action'] = ["'self'"];
     if (d['script-src']) {
-        d['script-src'] = d['script-src'].filter(
-            (t) => t !== "'unsafe-inline'" && t !== "'unsafe-eval'" && t !== '*'
-        );
+        d['script-src'] = d['script-src'].filter((t) => !unsafeScriptTokens.has(t.toLowerCase()));
         if (d['script-src'].length === 0) d['script-src'] = ["'self'"];
     }
     delete d['block-all-mixed-content'];
@@ -1189,6 +1301,63 @@ export default nextConfig;`;
             return { fileName: 'next.config.ts', language: 'typescript', code };
         }
 
+        case 'nextjs_middleware': {
+            const otherHeaders = headers
+                .filter((h) => h.name !== 'Content-Security-Policy' && h.name !== 'Content-Security-Policy-Report-Only')
+                .map((h) => `  response.headers.set('${h.name}', "${escDouble(h.value)}");`)
+                .join('\n');
+
+            if (!config.cspEnabled) {
+                const code = `// middleware.ts (Next.js App Router Security Headers) — Generated by KivaroTools
+import { NextResponse, type NextRequest } from 'next/server';
+
+export function middleware(_request: NextRequest) {
+  const response = NextResponse.next();
+${otherHeaders}
+  return response;
+}
+
+export const config = {
+  matcher: [{ source: '/((?!api|_next/static|_next/image|favicon.ico).*)' }],
+};`;
+                return { fileName: 'middleware.ts', language: 'typescript', code };
+            }
+
+            const mwDirs: Partial<Record<CspDirectiveName, string[]>> = {};
+            for (const [k, v] of Object.entries(config.cspDirectives)) {
+                mwDirs[k as CspDirectiveName] = [...(v || [])];
+            }
+            const baseScripts = (mwDirs['script-src'] || ["'self'"]).filter(
+                (t) => t !== "'unsafe-inline'" && t !== "'none'" && !/^'nonce-/i.test(t)
+            );
+            mwDirs['script-src'] = Array.from(new Set([...baseScripts, "'nonce-${nonce}'", "'strict-dynamic'"]));
+            const cspTemplate = serializeCsp(mwDirs).replace(/`/g, '\\`');
+            const cspHeaderName = config.cspReportOnly
+                ? 'Content-Security-Policy-Report-Only'
+                : 'Content-Security-Policy';
+            const code = `// middleware.ts (Next.js App Router Per-Request Nonce CSP) — Generated by KivaroTools
+import { NextResponse, type NextRequest } from 'next/server';
+
+export function middleware(request: NextRequest) {
+  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+  const cspHeader = \`${cspTemplate}\`;
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('${cspHeaderName}', cspHeader);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set('${cspHeaderName}', cspHeader);
+${otherHeaders}
+  return response;
+}
+
+export const config = {
+  matcher: [{ source: '/((?!api|_next/static|_next/image|favicon.ico).*)' }],
+};`;
+            return { fileName: 'middleware.ts', language: 'typescript', code };
+        }
+
         case 'cloudflare_headers': {
             const rows = headers.map((h) => `  ${h.name}: ${h.value}`).join('\n');
             const code = `# public/_headers (Cloudflare Pages) — Generated by KivaroTools
@@ -1263,6 +1432,7 @@ ${rows}
             const helmetConfig = {
                 contentSecurityPolicy: config.cspEnabled
                     ? {
+                        useDefaults: false,
                         reportOnly: config.cspReportOnly,
                         directives: directivesObj,
                     }
@@ -1280,8 +1450,13 @@ ${rows}
                 crossOriginOpenerPolicy: config.coop === 'OMIT' ? false : { policy: config.coop },
                 crossOriginEmbedderPolicy: config.coep === 'OMIT' ? false : { policy: config.coep },
                 crossOriginResourcePolicy: config.corp === 'OMIT' ? false : { policy: config.corp },
+                xDnsPrefetchControl: config.xDnsPrefetchControl === 'OMIT' ? false : { allow: config.xDnsPrefetchControl === 'on' },
             };
-            const code = `// Express.js Helmet v8+ — Generated by KivaroTools\nimport helmet from 'helmet';\n\napp.use(\n  helmet(${JSON.stringify(helmetConfig, null, 2)})\n);`;
+            const ppVal = buildPermissionsPolicyHeader(config.permissionsPolicy);
+            const ppSnippet = ppVal
+                ? `\n\n// Helmet does not set Permissions-Policy natively; attach via middleware:\napp.use((_req, res, next) => {\n  res.setHeader('Permissions-Policy', "${escDouble(ppVal)}");\n  next();\n});`
+                : '';
+            const code = `// Express.js Helmet v8+ — Generated by KivaroTools\nimport helmet from 'helmet';\n\napp.use(\n  helmet(${JSON.stringify(helmetConfig, null, 2)})\n);${ppSnippet}`;
             return { fileName: 'helmet-security.ts', language: 'typescript', code };
         }
 
@@ -1289,17 +1464,21 @@ ${rows}
             const metaOnlyDirs: Partial<Record<CspDirectiveName, string[]>> = {};
             const ignoredInMeta: string[] = [];
             for (const [k, v] of Object.entries(config.cspDirectives)) {
-                if (k === 'frame-ancestors' || k === 'report-uri') {
+                if (k === 'frame-ancestors' || k === 'report-uri' || k === 'report-to' || k === 'sandbox') {
                     ignoredInMeta.push(k);
                 } else {
                     metaOnlyDirs[k as CspDirectiveName] = v;
                 }
             }
             const metaCsp = serializeCsp(metaOnlyDirs);
-            const warnComment =
-                ignoredInMeta.length > 0
-                    ? `<!-- NOTE: Browsers ignore ${ignoredInMeta.join(', ')} inside <meta> tags; set those via HTTP response headers instead. -->\n`
-                    : '';
+            const notes: string[] = [];
+            if (ignoredInMeta.length > 0) {
+                notes.push(`Browsers ignore ${ignoredInMeta.join(', ')} inside <meta> tags; set those via HTTP response headers instead.`);
+            }
+            if (config.cspReportOnly) {
+                notes.push('Browsers ignore Content-Security-Policy-Report-Only inside <meta> tags; use an HTTP response header for Report-Only mode.');
+            }
+            const warnComment = notes.length > 0 ? `<!-- NOTE: ${notes.join(' ')} -->\n` : '';
             const code = `${warnComment}<meta http-equiv="Content-Security-Policy" content="${escDouble(metaCsp)}">`;
             return { fileName: 'csp-meta-tag.html', language: 'html', code };
         }
@@ -1309,7 +1488,7 @@ ${rows}
                 Name: 'KivaroTools-Enterprise-SecurityHeadersPolicy',
                 Comment: 'Generated locally by KivaroTools CSP & Security Headers Builder',
                 SecurityHeadersConfig: {
-                    ...(config.cspEnabled
+                    ...(config.cspEnabled && !config.cspReportOnly
                         ? {
                             ContentSecurityPolicy: {
                                 ContentSecurityPolicy: serializeCsp(config.cspDirectives),
@@ -1344,6 +1523,7 @@ ${rows}
                                 'Cross-Origin-Embedder-Policy',
                                 'Cross-Origin-Resource-Policy',
                                 'X-DNS-Prefetch-Control',
+                                'Content-Security-Policy-Report-Only',
                             ].includes(h.name)
                         )
                         .map((h) => ({ Header: h.name, Value: h.value, Override: true })),
@@ -1548,4 +1728,156 @@ export function decodeConfigFromShareToken(token: string): SecurityHeadersConfig
     } catch {
         return null;
     }
+}
+
+// ============================================================================
+// 8. LIVE CSP RESOURCE URL ALLOW / BLOCK SIMULATOR
+// ============================================================================
+
+const RESOURCE_FALLBACK_CHAIN: Record<CspResourceType, CspDirectiveName[]> = {
+    script: ['script-src-elem', 'script-src', 'default-src'],
+    style: ['style-src-elem', 'style-src', 'default-src'],
+    img: ['img-src', 'default-src'],
+    font: ['font-src', 'default-src'],
+    connect: ['connect-src', 'default-src'],
+    frame: ['frame-src', 'child-src', 'default-src'],
+    media: ['media-src', 'default-src'],
+    worker: ['worker-src', 'child-src', 'script-src', 'default-src'],
+    form: ['form-action'], // W3C CSP spec: form-action does NOT fall back to default-src
+};
+
+function tokenMatchesUrl(token: string, targetUrl: URL, siteOrigin: URL): boolean {
+    const low = token.toLowerCase();
+    if (low === "'none'") return false;
+    if (low === "'self'") return targetUrl.origin === siteOrigin.origin;
+    if (low === '*') {
+        return ['http:', 'https:', 'ws:', 'wss:'].includes(targetUrl.protocol);
+    }
+    // Scheme source (e.g. https:, data:, blob:, wss:)
+    if (/^[a-z][a-z0-9+.-]*:$/.test(low)) {
+        return targetUrl.protocol === low;
+    }
+    // Host / wildcard / origin / path source
+    const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(token);
+    try {
+        const candidate = hasScheme ? token : `${siteOrigin.protocol}//${token}`;
+        // Handle wildcard subdomain like https://*.google-analytics.com
+        const wildMatch = candidate.match(/^([a-z][a-z0-9+.-]*):\/\/\*\.([^/:]+)(?::(\d+|\*))?(\/.*)?$/i);
+        if (wildMatch) {
+            const [, proto, baseHost, port, pathPrefix] = wildMatch;
+            if (hasScheme && targetUrl.protocol !== `${proto.toLowerCase()}:`) return false;
+            const hostLow = targetUrl.hostname.toLowerCase();
+            const baseLow = baseHost.toLowerCase();
+            if (!hostLow.endsWith(`.${baseLow}`)) return false;
+            if (port && port !== '*' && targetUrl.port !== port) return false;
+            if (pathPrefix && pathPrefix !== '/' && !targetUrl.pathname.startsWith(pathPrefix)) return false;
+            return true;
+        }
+        const parsedTok = new URL(candidate);
+        if (hasScheme && targetUrl.protocol !== parsedTok.protocol) return false;
+        if (targetUrl.hostname.toLowerCase() !== parsedTok.hostname.toLowerCase()) return false;
+        if (parsedTok.port && targetUrl.port !== parsedTok.port) return false;
+        if (parsedTok.pathname && parsedTok.pathname !== '/') {
+            if (parsedTok.pathname.endsWith('/')) {
+                return targetUrl.pathname.startsWith(parsedTok.pathname);
+            }
+            return targetUrl.pathname === parsedTok.pathname;
+        }
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Simulates whether a browser would ALLOW or BLOCK loading `resourceUrl` as `resourceType`
+ * under the current SecurityHeadersConfig (including W3C directive fallback rules).
+ */
+export function simulateCspResourceCheck(
+    config: SecurityHeadersConfig,
+    resourceUrl: string,
+    resourceType: CspResourceType,
+    siteOriginStr = 'https://app.example.com'
+): CspSimulationResult {
+    const chain = RESOURCE_FALLBACK_CHAIN[resourceType];
+    const primaryDir = chain[0] === 'script-src-elem' ? 'script-src' : chain[0] === 'style-src-elem' ? 'style-src' : chain[0];
+
+    if (!config.cspEnabled) {
+        return {
+            allowed: true,
+            effectiveDirective: 'unrestricted',
+            matchedToken: null,
+            reason: 'CSP is currently disabled — all resources are allowed.',
+            suggestedToken: null,
+            suggestedDirective: primaryDir,
+        };
+    }
+
+    const rawUrl = resourceUrl.trim();
+    let targetUrl: URL;
+    let siteOrigin: URL;
+    try {
+        siteOrigin = new URL(siteOriginStr);
+        targetUrl = new URL(rawUrl, siteOrigin);
+    } catch {
+        return {
+            allowed: false,
+            effectiveDirective: primaryDir,
+            matchedToken: null,
+            reason: 'Invalid URL format. Enter a full URL (e.g. https://js.stripe.com/v3/) or data:/blob: URI.',
+            suggestedToken: null,
+            suggestedDirective: primaryDir,
+        };
+    }
+
+    let effectiveDirective: CspDirectiveName | 'unrestricted' = 'unrestricted';
+    let tokens: string[] = [];
+    for (const dir of chain) {
+        const vals = config.cspDirectives[dir];
+        if (vals && vals.length > 0) {
+            effectiveDirective = dir;
+            tokens = vals;
+            break;
+        }
+    }
+
+    if (effectiveDirective === 'unrestricted') {
+        return {
+            allowed: true,
+            effectiveDirective: 'unrestricted',
+            matchedToken: null,
+            reason: `No ${chain.join(' / ')} directive is configured — browser allows this request by default.`,
+            suggestedToken: null,
+            suggestedDirective: primaryDir,
+        };
+    }
+
+    for (const tok of tokens) {
+        if (tokenMatchesUrl(tok, targetUrl, siteOrigin)) {
+            return {
+                allowed: true,
+                effectiveDirective,
+                matchedToken: tok,
+                reason: `ALLOWED by ${effectiveDirective} via token ${tok}.`,
+                suggestedToken: null,
+                suggestedDirective: primaryDir,
+            };
+        }
+    }
+
+    const suggestedToken =
+        targetUrl.protocol === 'data:' || targetUrl.protocol === 'blob:'
+            ? targetUrl.protocol
+            : targetUrl.origin === siteOrigin.origin
+                ? "'self'"
+                : targetUrl.origin;
+
+    return {
+        allowed: false,
+        effectiveDirective,
+        matchedToken: null,
+        reason: `BLOCKED by ${effectiveDirective} (none of [${tokens.join(' ')}] matched ${targetUrl.href}).`,
+        suggestedToken,
+        suggestedDirective: primaryDir,
+    };
 }

@@ -11,9 +11,7 @@ import React, {
 } from 'react';
 import {
   ArrowRightLeft,
-  Code2,
   CheckCircle2,
-  AlertTriangle,
   AlertCircle,
   Copy,
   Check,
@@ -23,13 +21,8 @@ import {
   Sparkles,
   ShieldCheck,
   FileSpreadsheet,
-  FileJson,
   FileCode,
-  Layers,
-  SlidersHorizontal,
   Wand2,
-  Terminal,
-  Hash,
 } from 'lucide-react';
 
 import {
@@ -455,8 +448,8 @@ export default function YamlJsonConverter() {
                     }))
                   }
                   className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${active
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                     }`}
                 >
                   {pill.label}
@@ -590,8 +583,8 @@ export default function YamlJsonConverter() {
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
           className={`flex flex-col rounded-3xl border bg-white p-4 sm:p-5 shadow-xs transition dark:bg-slate-900 min-w-0 ${isDragging
-              ? 'border-blue-500 bg-blue-50/30 dark:bg-blue-950/30'
-              : 'border-slate-200 dark:border-slate-800'
+            ? 'border-blue-500 bg-blue-50/30 dark:bg-blue-950/30'
+            : 'border-slate-200 dark:border-slate-800'
             }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -664,8 +657,8 @@ export default function YamlJsonConverter() {
                 type="button"
                 onClick={() => setActiveTab('converted_output')}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'converted_output'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                   }`}
               >
                 Converted {result.resolvedDirection === 'yaml_to_json' ? 'JSON' : 'YAML'}
@@ -675,8 +668,8 @@ export default function YamlJsonConverter() {
                 type="button"
                 onClick={() => setActiveTab('diagnostics_linter')}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'diagnostics_linter'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                   }`}
               >
                 Linter &amp; Diagnostics ({result.diagnostics.length})
@@ -686,8 +679,8 @@ export default function YamlJsonConverter() {
                 type="button"
                 onClick={() => setActiveTab('norway_bigint_xray')}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'norway_bigint_xray'
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300'
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300'
                   }`}
               >
                 Norway &amp; BigInt X-Ray (
@@ -698,8 +691,8 @@ export default function YamlJsonConverter() {
                 type="button"
                 onClick={() => setActiveTab('comments_sidecar')}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'comments_sidecar'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                   }`}
               >
                 Comments ({result.comments.length})
@@ -710,8 +703,8 @@ export default function YamlJsonConverter() {
                   type="button"
                   onClick={() => setActiveTab('multi_doc_explorer')}
                   className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'multi_doc_explorer'
-                      ? 'bg-purple-600 text-white'
-                      : 'bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-950/50 dark:text-purple-300'
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-950/50 dark:text-purple-300'
                     }`}
                 >
                   Stream Docs ({result.documents.length})
@@ -823,10 +816,10 @@ export default function YamlJsonConverter() {
                   <div
                     key={d.id}
                     className={`rounded-2xl border p-3.5 text-xs space-y-1.5 ${d.severity === 'error'
-                        ? 'border-rose-200 bg-rose-50/70 text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200'
-                        : d.severity === 'warning'
-                          ? 'border-amber-200 bg-amber-50/70 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200'
-                          : 'border-blue-200 bg-blue-50/70 text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-200'
+                      ? 'border-rose-200 bg-rose-50/70 text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200'
+                      : d.severity === 'warning'
+                        ? 'border-amber-200 bg-amber-50/70 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200'
+                        : 'border-blue-200 bg-blue-50/70 text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-200'
                       }`}
                   >
                     <div className="flex items-center justify-between gap-2 font-bold">
@@ -967,8 +960,8 @@ export default function YamlJsonConverter() {
                     type="button"
                     onClick={() => setSelectedDocIndex(idx)}
                     className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${Math.min(selectedDocIndex, Math.max(0, result.documents.length - 1)) === idx
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      ? 'bg-purple-600 text-white'
+                      : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                   >
                     Document #{idx + 1}
@@ -995,8 +988,8 @@ export default function YamlJsonConverter() {
       {(statusBanner || errorBanner) && (
         <div
           className={`flex items-center justify-between rounded-2xl p-3.5 text-xs font-semibold ${errorBanner
-              ? 'border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200'
-              : 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
+            ? 'border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200'
+            : 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
             }`}
         >
           <span>{errorBanner || statusBanner}</span>

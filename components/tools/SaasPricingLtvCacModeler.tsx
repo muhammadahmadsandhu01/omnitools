@@ -13,6 +13,8 @@ import {
     Cpu,
     Layers,
     BarChart3,
+    Copy,
+    Check,
 } from 'lucide-react';
 import {
     ResponsiveContainer,
@@ -30,6 +32,7 @@ import {
 import {
     PROCESSOR_FEES,
     SAAS_CURRENCIES,
+    SAAS_REFERENCE_FX_PER_USD,
     createSaasPreset,
     exportSaasEconomicsReport,
     runSaasPricingModel,
@@ -71,6 +74,7 @@ export default function SaasPricingLtvCacModeler() {
     const [input, setInput] = useState<SaasModelInput>(() => createSaasPreset('ai_writing_saas'));
     const [activeTab, setActiveTab] = useState<'tiers' | 'ai_cogs' | 'charts' | 'sensitivity'>('tiers');
     const [statusMessage, setStatusMessage] = useState<string>('');
+    const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
 
     const report = useMemo(() => runSaasPricingModel(input), [input]);
     const sym = input.currencySymbol;
@@ -106,6 +110,29 @@ export default function SaasPricingLtvCacModeler() {
         setStatusMessage(`Downloaded ${out.fileName} locally.`);
     };
 
+    const handleCopySummary = async () => {
+        const fxLine =
+            input.currency !== 'USD'
+                ? `FX Rate: 1 USD = ${report.effectiveUsdToLocalFx} ${input.currency}\n`
+                : '';
+        const summary = [
+            `SaaS Pricing & Unit Economics Summary (${input.currency})`,
+            `${fxLine}Unit Grade: ${report.healthGrade} | MRR: ${fmtMoney(report.totalMrr, sym)} | ARR: ${fmtMoney(report.totalArr, sym)}`,
+            `Blended Gross Margin: ${report.blendedGrossMarginPct.toFixed(1)}% (Paid-only: ${report.paidOnlyGrossMarginPct.toFixed(1)}%) | Free Subsidy: ${fmtMoney(report.freeTierSubsidyMonthly, sym)}/mo`,
+            `LTV: ${fmtMoney(report.blendedLtv, sym)} | CAC: ${fmtMoney(input.cacPerPaidCustomer, sym)} | LTV:CAC: ${report.ltvCacRatio.toFixed(1)}x`,
+            `CAC Payback: ${report.cacPaybackMonths !== null ? `${report.cacPaybackMonths.toFixed(1)} mo` : 'N/A'} (w/ Annual Prepay: ${report.effectivePaybackWithAnnualPrepay !== null ? `${report.effectivePaybackWithAnnualPrepay.toFixed(1)} mo` : 'N/A'}) | Annualized NRR: ${report.blendedNrrAnnualPct.toFixed(1)}%`,
+            `AI Cost / Task: ${sym}${report.costPerAiTask.toFixed(4)} | Active Alerts: ${report.warnings.length}`,
+        ].join('\n');
+        try {
+            await navigator.clipboard.writeText(summary);
+            setCopiedSummary(true);
+            setStatusMessage('Copied investor unit economics summary to clipboard.');
+            setTimeout(() => setCopiedSummary(false), 2000);
+        } catch {
+            setStatusMessage('Clipboard access blocked by browser permissions.');
+        }
+    };
+
     const tierChartData = useMemo(
         () =>
             report.tierResults
@@ -139,7 +166,12 @@ export default function SaasPricingLtvCacModeler() {
                         value={input.currency}
                         onChange={(e) => {
                             const code = e.target.value as SaasCurrencyCode;
-                            setInput((p) => ({ ...p, currency: code, currencySymbol: SAAS_CURRENCIES[code] }));
+                            setInput((p) => ({
+                                ...p,
+                                currency: code,
+                                currencySymbol: SAAS_CURRENCIES[code],
+                                usdToLocalFx: SAAS_REFERENCE_FX_PER_USD[code],
+                            }));
                         }}
                         className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200"
                     >
@@ -149,6 +181,30 @@ export default function SaasPricingLtvCacModeler() {
                             </option>
                         ))}
                     </select>
+                    {input.currency !== 'USD' && (
+                        <label
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-200"
+                            title="Exchange rate used to convert USD-billed LLM token costs and Stripe/Paddle fixed fees into your selected currency"
+                        >
+                            <span className="font-semibold text-slate-500 whitespace-nowrap">1 USD =</span>
+                            <input
+                                type="number"
+                                min={0.01}
+                                step="0.01"
+                                aria-label={`USD to ${input.currency} exchange rate`}
+                                value={input.usdToLocalFx ?? SAAS_REFERENCE_FX_PER_USD[input.currency]}
+                                onChange={(e) => {
+                                    const parsed = Number(e.target.value);
+                                    setInput((p) => ({
+                                        ...p,
+                                        usdToLocalFx: Number.isFinite(parsed) && parsed > 0 ? parsed : SAAS_REFERENCE_FX_PER_USD[p.currency],
+                                    }));
+                                }}
+                                className="w-16 bg-transparent font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
+                            />
+                            <span className="font-bold text-slate-500">{input.currency}</span>
+                        </label>
+                    )}
                     <button
                         type="button"
                         onClick={() => handleLoadPreset('ai_writing_saas')}
@@ -210,6 +266,14 @@ export default function SaasPricingLtvCacModeler() {
                     >
                         <Code2 className="w-3.5 h-3.5" />
                         JSON
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleCopySummary}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500"
+                    >
+                        {copiedSummary ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedSummary ? 'Copied' : 'Copy Summary'}
                     </button>
                 </div>
             </div>
@@ -308,8 +372,8 @@ export default function SaasPricingLtvCacModeler() {
                             type="button"
                             onClick={() => setActiveTab(tabId)}
                             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === tabId
-                                    ? 'bg-blue-600 text-white'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                ? 'bg-blue-600 text-white'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                 }`}
                         >
                             <Icon className="w-3.5 h-3.5" />
@@ -328,8 +392,8 @@ export default function SaasPricingLtvCacModeler() {
                                     <div
                                         key={tier.id}
                                         className={`rounded-2xl border p-4 space-y-3 ${res.isP90Underwater
-                                                ? 'border-rose-300 dark:border-rose-800 bg-rose-50/30 dark:bg-rose-950/20'
-                                                : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40'
+                                            ? 'border-rose-300 dark:border-rose-800 bg-rose-50/30 dark:bg-rose-950/20'
+                                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40'
                                             }`}
                                     >
                                         <div className="flex items-center justify-between gap-2">
@@ -343,8 +407,8 @@ export default function SaasPricingLtvCacModeler() {
                                             {!res.isFreeTier && (
                                                 <span
                                                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${res.grossMarginPctP50 >= input.targetGrossMarginPct
-                                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                                                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
                                                         }`}
                                                 >
                                                     {res.grossMarginPctP50.toFixed(1)}% GM
@@ -488,7 +552,7 @@ export default function SaasPricingLtvCacModeler() {
                                     />
                                 </label>
                                 <label className="space-y-1">
-                                    <span className="text-slate-500 block">Primary Input ({sym}/1M)</span>
+                                    <span className="text-slate-500 block">Primary Input ($/1M USD)</span>
                                     <input
                                         type="number"
                                         min={0}
@@ -499,7 +563,7 @@ export default function SaasPricingLtvCacModeler() {
                                     />
                                 </label>
                                 <label className="space-y-1">
-                                    <span className="text-slate-500 block">Primary Output ({sym}/1M)</span>
+                                    <span className="text-slate-500 block">Primary Output ($/1M USD)</span>
                                     <input
                                         type="number"
                                         min={0}

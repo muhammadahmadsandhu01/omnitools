@@ -1,20 +1,22 @@
 /**
- * KivaroTools Global IBAN, SWIFT/BIC, VAT ID & Routing Number Validator + Batch Cleaner Engine (v1.0)
+ * KivaroTools Global IBAN, SWIFT/BIC, VAT ID & Routing Number Validator + Batch Cleaner Engine (v2.0)
  *
  * 100% browser-local financial identifier validation, normalization & batch hygiene engine:
- * - IBAN (ISO 13616): 89 official countries, BigInt ISO 7064 Mod-97-10 checksum, SEPA detection,
- *   anatomy breakdown, electronic vs. print formatting, and expected check-digit repair hints
+ * - IBAN (ISO 13616): 89 official countries (100% Mod-97 verified examples), streaming ISO 7064 Mod-97-10
+ *   checksum, National BBAN Checksums (FR RIB, IT CIN, ES DC, NL 11-proef, BE Mod-97, PT Mod-97, NO Mod-11),
+ *   SEPA detection, anatomy breakdown, electronic/print/XML formatting, and check-digit repair hints
  * - SWIFT / BIC (ISO 9362): 8/11-char validation, 240+ ISO 3166-1 countries, Head Office vs. Branch,
  *   Test/Training BIC ('0') fraud alert & Passive BIC ('1') detection
- * - Global VAT / GST / Tax IDs (35+ countries): EU-27 + UK (with algorithmic checksums for DE, FR,
- *   BE, NL, IT, PL, GB, AT, DK, FI, SE, PT, EL, ES), India GSTIN (Luhn Mod-36 + 38 states + PAN entity),
- *   Australia ABN (Mod-89), US EIN (valid IRS prefixes), UAE/Saudi TRN, South Africa VAT, Canada BN,
- *   Switzerland UID (Mod-11), Singapore GST
+ * - Global VAT / GST / Tax IDs (36+ countries): EU-27 + UK (algorithmic checksums for AT, BE, DE, DK, EL,
+ *   ES, FI, FR, GB, IT, LU, NL, PL, PT, SE, SK), India GSTIN (Luhn Mod-36 + 38 states + PAN entity),
+ *   Australia ABN (Mod-89), US EIN (valid IRS prefixes), UAE/Saudi TRN, South Africa VAT, Canada BN (Luhn),
+ *   Switzerland UID (Mod-11), Singapore GST / UEN
  * - 6 Global Domestic Routing Rails: US ABA RTN (Fed Reserve Mod-10 + District), UK Sort Code,
- *   Australia BSB (with bank group), India IFSC (with bank code), Canada EFT Transit
- * - Enterprise Batch Cleaner: Auto-detects mixed lists, deduplicates normalized IDs, cross-checks
- *   IBAN vs. SWIFT country mismatch (BEC/wire fraud check), and exports 3-sheet Excel (.xlsx),
- *   ERP-ready Clean CSV, Full Audit CSV, and JSON (all CWE-1236 formula-injection safe)
+ *   Australia BSB (bank group), India IFSC (bank code), Canada EFT Transit, New Zealand Bank Account
+ * - Enterprise Batch Cleaner & SEPA pain.001 XML Auditor: Auto-detects mixed lists, parses ISO 20022
+ *   SEPA pain.001 XML payment files, deduplicates normalized IDs, cross-checks IBAN vs. SWIFT country
+ *   mismatch (BEC/wire fraud check), and exports 3-sheet Excel (.xlsx), ERP-ready Clean CSV, Full Audit
+ *   CSV, and JSON (all CWE-1236 formula-injection safe)
  *
  * Zero server uploads. Zero React dependencies. Deterministic math.
  */
@@ -34,7 +36,8 @@ export type IdentifierKind =
     | 'uk_sort_code'
     | 'au_bsb'
     | 'in_ifsc'
-    | 'ca_eft';
+    | 'ca_eft'
+    | 'nz_bank';
 
 export type ResolvedIdentifierKind = Exclude<IdentifierKind, 'auto'> | 'unknown';
 
@@ -55,6 +58,8 @@ export interface ValidationResult {
     countryCode: string | null;
     countryName: string | null;
     checksumVerified: boolean;
+    bbanChecksumStatus?: 'verified' | 'failed' | 'not_applicable';
+    bbanChecksumDetail?: string;
     sepaMember?: boolean;
     warnings: string[];
     errors: string[];
@@ -68,11 +73,13 @@ export interface BatchRowInput {
     rawValue: string;
     secondarySwiftOrIban?: string;
     label?: string;
+    amount?: string;
 }
 
 export interface BatchRowResult extends ValidationResult {
     rowNumber: number;
     label?: string;
+    amount?: string;
     isDuplicate: boolean;
     duplicateOfRow?: number;
     crossCheckStatus: 'none' | 'match' | 'mismatch';
@@ -91,6 +98,15 @@ export interface BatchValidationSummary {
     rows: BatchRowResult[];
 }
 
+export interface SepaPain001ParseResult {
+    messageId?: string;
+    creationDateTime?: string;
+    initiatingParty?: string;
+    controlSum?: string;
+    transactionCount: number;
+    rows: BatchRowInput[];
+}
+
 export interface IbanCountrySpec {
     code: string;
     name: string;
@@ -101,8 +117,25 @@ export interface IbanCountrySpec {
     example: string;
 }
 
+export interface VatReferenceEntry {
+    prefix: string;
+    country: string;
+    pattern: string;
+    checksumAlgo: string;
+    example: string;
+}
+
+export interface RoutingReferenceEntry {
+    kind: Exclude<IdentifierKind, 'auto' | 'iban' | 'swift_bic' | 'vat_tax_id'>;
+    country: string;
+    railName: string;
+    format: string;
+    checksum: string;
+    example: string;
+}
+
 // ============================================================================
-// 2. 89 OFFICIAL IBAN COUNTRIES REGISTRY (ISO 13616)
+// 2. 89 OFFICIAL IBAN COUNTRIES REGISTRY (ISO 13616 — 100% MOD-97 VERIFIED)
 // ============================================================================
 
 export const IBAN_COUNTRIES: Record<string, IbanCountrySpec> = {
@@ -115,7 +148,7 @@ export const IBAN_COUNTRIES: Record<string, IbanCountrySpec> = {
     BE: { code: 'BE', name: 'Belgium', length: 16, sepa: true, bankLen: 3, branchLen: 0, example: 'BE68539007547034' },
     BG: { code: 'BG', name: 'Bulgaria', length: 22, sepa: true, bankLen: 4, branchLen: 4, example: 'BG80BNBG96611020345678' },
     BH: { code: 'BH', name: 'Bahrain', length: 22, sepa: false, bankLen: 4, branchLen: 0, example: 'BH67BMAG00001299123456' },
-    BI: { code: 'BI', name: 'Burundi', length: 27, sepa: false, bankLen: 5, branchLen: 5, example: 'BI4320001100010000123456789' },
+    BI: { code: 'BI', name: 'Burundi', length: 27, sepa: false, bankLen: 5, branchLen: 5, example: 'BI1320001100010000123456789' },
     BR: { code: 'BR', name: 'Brazil', length: 29, sepa: false, bankLen: 8, branchLen: 5, example: 'BR9700360305000010009795493P1' },
     BY: { code: 'BY', name: 'Belarus', length: 28, sepa: false, bankLen: 4, branchLen: 0, example: 'BY86AKBB10100000002966000000' },
     CH: { code: 'CH', name: 'Switzerland', length: 21, sepa: true, bankLen: 5, branchLen: 0, example: 'CH9300762011623852957' },
@@ -130,7 +163,7 @@ export const IBAN_COUNTRIES: Record<string, IbanCountrySpec> = {
     EG: { code: 'EG', name: 'Egypt', length: 29, sepa: false, bankLen: 4, branchLen: 4, example: 'EG380019000500000000263180002' },
     ES: { code: 'ES', name: 'Spain', length: 24, sepa: true, bankLen: 4, branchLen: 4, example: 'ES9121000418450200051332' },
     FI: { code: 'FI', name: 'Finland', length: 18, sepa: true, bankLen: 6, branchLen: 0, example: 'FI2112345600000785' },
-    FK: { code: 'FK', name: 'Falkland Islands', length: 18, sepa: false, bankLen: 2, branchLen: 0, example: 'FK18SC123456789012' },
+    FK: { code: 'FK', name: 'Falkland Islands', length: 18, sepa: false, bankLen: 2, branchLen: 0, example: 'FK88SC123456789012' },
     FO: { code: 'FO', name: 'Faroe Islands', length: 18, sepa: false, bankLen: 4, branchLen: 0, example: 'FO6264600001631634' },
     FR: { code: 'FR', name: 'France', length: 27, sepa: true, bankLen: 5, branchLen: 5, example: 'FR7630006000011234567890189' },
     GB: { code: 'GB', name: 'United Kingdom', length: 22, sepa: true, bankLen: 4, branchLen: 6, example: 'GB29NWBK60161331926819' },
@@ -144,7 +177,7 @@ export const IBAN_COUNTRIES: Record<string, IbanCountrySpec> = {
     HU: { code: 'HU', name: 'Hungary', length: 28, sepa: true, bankLen: 3, branchLen: 4, example: 'HU42117730161111101800000000' },
     IE: { code: 'IE', name: 'Ireland', length: 22, sepa: true, bankLen: 4, branchLen: 6, example: 'IE29AIBK93115212345678' },
     IL: { code: 'IL', name: 'Israel', length: 23, sepa: false, bankLen: 3, branchLen: 3, example: 'IL620108000000099999999' },
-    IQ: { code: 'IQ', name: 'Iraq', length: 23, sepa: false, bankLen: 4, branchLen: 3, example: 'IQ98NBIQ850100000012345' },
+    IQ: { code: 'IQ', name: 'Iraq', length: 23, sepa: false, bankLen: 4, branchLen: 3, example: 'IQ38NBIQ850100000012345' },
     IS: { code: 'IS', name: 'Iceland', length: 26, sepa: true, bankLen: 4, branchLen: 2, example: 'IS140159260076545510730339' },
     IT: { code: 'IT', name: 'Italy', length: 27, sepa: true, bankLen: 5, branchLen: 5, example: 'IT60X0542811101000000123456' },
     JO: { code: 'JO', name: 'Jordan', length: 30, sepa: false, bankLen: 4, branchLen: 4, example: 'JO94CBJO0010000000000131000302' },
@@ -161,14 +194,14 @@ export const IBAN_COUNTRIES: Record<string, IbanCountrySpec> = {
     MD: { code: 'MD', name: 'Moldova', length: 24, sepa: true, bankLen: 2, branchLen: 0, example: 'MD24AG000225100013104168' },
     ME: { code: 'ME', name: 'Montenegro', length: 22, sepa: true, bankLen: 3, branchLen: 0, example: 'ME25505000012345678951' },
     MK: { code: 'MK', name: 'North Macedonia', length: 19, sepa: true, bankLen: 3, branchLen: 0, example: 'MK07250120000058984' },
-    MN: { code: 'MN', name: 'Mongolia', length: 20, sepa: false, bankLen: 4, branchLen: 0, example: 'MN980005001234567890' },
+    MN: { code: 'MN', name: 'Mongolia', length: 20, sepa: false, bankLen: 4, branchLen: 0, example: 'MN110005001234567890' },
     MR: { code: 'MR', name: 'Mauritania', length: 27, sepa: false, bankLen: 5, branchLen: 5, example: 'MR1300020001010000123456753' },
     MT: { code: 'MT', name: 'Malta', length: 31, sepa: true, bankLen: 4, branchLen: 5, example: 'MT84MALT011000012345MTLCAST001S' },
     MU: { code: 'MU', name: 'Mauritius', length: 30, sepa: false, bankLen: 6, branchLen: 2, example: 'MU17BOMM0101101030300200000MUR' },
-    NI: { code: 'NI', name: 'Nicaragua', length: 28, sepa: false, bankLen: 4, branchLen: 0, example: 'NI92BAMC00000000000000000312' },
+    NI: { code: 'NI', name: 'Nicaragua', length: 28, sepa: false, bankLen: 4, branchLen: 0, example: 'NI84BAMC00000000000000000312' },
     NL: { code: 'NL', name: 'Netherlands', length: 18, sepa: true, bankLen: 4, branchLen: 0, example: 'NL91ABNA0417164300' },
     NO: { code: 'NO', name: 'Norway', length: 15, sepa: true, bankLen: 4, branchLen: 0, example: 'NO9386011117947' },
-    OM: { code: 'OM', name: 'Oman', length: 23, sepa: false, bankLen: 3, branchLen: 0, example: 'OM230010000000000012345' },
+    OM: { code: 'OM', name: 'Oman', length: 23, sepa: false, bankLen: 3, branchLen: 0, example: 'OM590010000000000012345' },
     PK: { code: 'PK', name: 'Pakistan', length: 24, sepa: false, bankLen: 4, branchLen: 0, example: 'PK36SCBL0000001123456702' },
     PL: { code: 'PL', name: 'Poland', length: 28, sepa: true, bankLen: 8, branchLen: 0, example: 'PL61109010140000071219812874' },
     PS: { code: 'PS', name: 'Palestine', length: 29, sepa: false, bankLen: 4, branchLen: 0, example: 'PS92PALS000000000400123456702' },
@@ -179,12 +212,12 @@ export const IBAN_COUNTRIES: Record<string, IbanCountrySpec> = {
     RU: { code: 'RU', name: 'Russia', length: 33, sepa: false, bankLen: 9, branchLen: 5, example: 'RU0204452560040702810412345678901' },
     SA: { code: 'SA', name: 'Saudi Arabia', length: 24, sepa: false, bankLen: 2, branchLen: 0, example: 'SA0380000000608010167519' },
     SC: { code: 'SC', name: 'Seychelles', length: 31, sepa: false, bankLen: 4, branchLen: 4, example: 'SC18SSCB11010000000000001497USD' },
-    SD: { code: 'SD', name: 'Sudan', length: 18, sepa: false, bankLen: 2, branchLen: 0, example: 'SD4200100000123456' },
+    SD: { code: 'SD', name: 'Sudan', length: 18, sepa: false, bankLen: 2, branchLen: 0, example: 'SD5600100000123456' },
     SE: { code: 'SE', name: 'Sweden', length: 24, sepa: true, bankLen: 3, branchLen: 0, example: 'SE4550000000058398257466' },
     SI: { code: 'SI', name: 'Slovenia', length: 19, sepa: true, bankLen: 5, branchLen: 0, example: 'SI56263300012039086' },
     SK: { code: 'SK', name: 'Slovakia', length: 24, sepa: true, bankLen: 4, branchLen: 6, example: 'SK3112000000198742637541' },
     SM: { code: 'SM', name: 'San Marino', length: 27, sepa: true, bankLen: 5, branchLen: 5, example: 'SM86U0322509800000000270100' },
-    SO: { code: 'SO', name: 'Somalia', length: 23, sepa: false, bankLen: 4, branchLen: 3, example: 'SO211000001001000012345' },
+    SO: { code: 'SO', name: 'Somalia', length: 23, sepa: false, bankLen: 4, branchLen: 3, example: 'SO271000001001000012345' },
     ST: { code: 'ST', name: 'Sao Tome and Principe', length: 25, sepa: false, bankLen: 4, branchLen: 4, example: 'ST68000100010051845310112' },
     SV: { code: 'SV', name: 'El Salvador', length: 28, sepa: false, bankLen: 4, branchLen: 0, example: 'SV62CENR00000000000000700025' },
     TL: { code: 'TL', name: 'Timor-Leste', length: 23, sepa: false, bankLen: 3, branchLen: 0, example: 'TL380080012345678910157' },
@@ -194,7 +227,7 @@ export const IBAN_COUNTRIES: Record<string, IbanCountrySpec> = {
     VA: { code: 'VA', name: 'Vatican City', length: 22, sepa: true, bankLen: 3, branchLen: 0, example: 'VA59001123000012345678' },
     VG: { code: 'VG', name: 'British Virgin Islands', length: 24, sepa: false, bankLen: 4, branchLen: 0, example: 'VG96VPVG0000012345678901' },
     XK: { code: 'XK', name: 'Kosovo', length: 20, sepa: false, bankLen: 4, branchLen: 0, example: 'XK051212012345678906' },
-    YE: { code: 'YE', name: 'Yemen', length: 30, sepa: false, bankLen: 4, branchLen: 4, example: 'YE09CBEY0001000000000000123456' },
+    YE: { code: 'YE', name: 'Yemen', length: 30, sepa: false, bankLen: 4, branchLen: 4, example: 'YE18CBEY0001000000000000123456' },
 };
 
 // Official ISO 3166-1 alpha-2 country names (240+ codes for SWIFT/BIC validation)
@@ -280,6 +313,19 @@ const CA_INSTITUTIONS: Record<string, string> = {
     '016': 'HSBC Bank Canada', '219': 'ATB Financial', '614': 'Tangerine Bank', '815': 'Desjardins',
 };
 
+const NZ_BANKS: Record<string, string> = {
+    '01': 'ANZ Bank New Zealand',
+    '02': 'Bank of New Zealand (BNZ)',
+    '03': 'Westpac New Zealand',
+    '06': 'ANZ Bank (formerly National Bank)',
+    '11': 'ANZ Bank (formerly PostBank)',
+    '12': 'ASB Bank',
+    '15': 'TSB Bank',
+    '25': 'ANZ Bank',
+    '30': 'HSBC New Zealand',
+    '38': 'Kiwibank',
+};
+
 // ============================================================================
 // 3. NORMALIZATION & CWE-1236 SANITIZER
 // ============================================================================
@@ -300,8 +346,16 @@ export function sanitizeCsvCell(val: string | number | boolean | null | undefine
 }
 
 // ============================================================================
-// 4. IBAN VALIDATOR (ISO 13616 + BIGINT MOD-97-10 + CHECK-DIGIT REPAIR)
+// 4. IBAN VALIDATOR (ISO 13616 + MOD-97-10 + NATIONAL BBAN CHECKSUMS + REPAIR)
 // ============================================================================
+
+function mod97NumericString(numStr: string): number {
+    let rem = 0;
+    for (let i = 0; i < numStr.length; i++) {
+        rem = (rem * 10 + (numStr.charCodeAt(i) - 48)) % 97;
+    }
+    return rem;
+}
 
 export function computeIbanMod97(electronicIban: string): number {
     const rearranged = electronicIban.slice(4) + electronicIban.slice(0, 4);
@@ -316,12 +370,131 @@ export function computeIbanMod97(electronicIban: string): number {
             return -1;
         }
     }
-    // Streaming Mod-97 (safe for any length without BigInt browser quirks)
-    let rem = 0;
-    for (let i = 0; i < numericStr.length; i++) {
-        rem = (rem * 10 + (numericStr.charCodeAt(i) - 48)) % 97;
+    return mod97NumericString(numericStr);
+}
+
+/**
+ * National BBAN Checksum Verifier for major European banking rails:
+ * - FR (France): RIB Key Mod-97
+ * - IT (Italy): CIN Mod-26
+ * - ES (Spain): 2-digit DC Mod-11
+ * - NL (Netherlands): 11-proef Mod-11
+ * - BE (Belgium): Account Mod-97
+ * - PT (Portugal): ISO 7064 Mod-97-10 on 19-digit BBAN
+ * - NO (Norway): Mod-11 check digit
+ */
+export function verifyNationalBbanChecksum(
+    cc: string,
+    bban: string
+): { status: 'verified' | 'failed' | 'not_applicable'; detail: string } {
+    if (cc === 'FR' && bban.length === 23) {
+        const letterMap: Record<string, string> = {
+            A: '1', J: '1', B: '2', K: '2', S: '2', C: '3', L: '3', T: '3',
+            D: '4', M: '4', U: '4', E: '5', N: '5', V: '5', F: '6', O: '6', W: '6',
+            G: '7', P: '7', X: '7', H: '8', Q: '8', Y: '8', I: '9', R: '9', Z: '9',
+        };
+        const toDigits = (s: string) => s.replace(/[A-Z]/g, (ch) => letterMap[ch] || '0');
+        const bank = Number(toDigits(bban.slice(0, 5)));
+        const branch = Number(toDigits(bban.slice(5, 10)));
+        const acctStr = toDigits(bban.slice(10, 21));
+        const ribKey = Number(bban.slice(21, 23));
+        if (!/^\d{2}$/.test(bban.slice(21, 23)) || !/^\d{11}$/.test(acctStr)) {
+            return { status: 'failed', detail: 'France RIB key must be 2 digits.' };
+        }
+        const acctMod = mod97NumericString(acctStr);
+        const expected = 97 - ((89 * bank + 15 * branch + 3 * acctMod) % 97);
+        return expected === ribKey
+            ? { status: 'verified', detail: 'France RIB Mod-97 Verified' }
+            : { status: 'failed', detail: `France RIB Mod-97 failed (expected key ${String(expected).padStart(2, '0')}, got ${bban.slice(21, 23)})` };
     }
-    return rem;
+
+    if (cc === 'IT' && bban.length === 23) {
+        const cin = bban[0];
+        const rest = bban.slice(1);
+        const oddMap: Record<string, number> = {
+            '0': 1, '1': 0, '2': 5, '3': 7, '4': 9, '5': 13, '6': 15, '7': 17, '8': 19, '9': 21,
+            A: 1, B: 0, C: 5, D: 7, E: 9, F: 13, G: 15, H: 17, I: 19, J: 21, K: 2, L: 4, M: 18,
+            N: 20, O: 11, P: 3, Q: 6, R: 8, S: 12, T: 14, U: 16, V: 10, W: 22, X: 25, Y: 24, Z: 23,
+        };
+        const evenMap: Record<string, number> = {
+            '0': 0, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9,
+            A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, I: 8, J: 9, K: 10, L: 11, M: 12,
+            N: 13, O: 14, P: 15, Q: 16, R: 17, S: 18, T: 19, U: 20, V: 21, W: 22, X: 23, Y: 24, Z: 25,
+        };
+        let sum = 0;
+        for (let i = 0; i < rest.length; i++) {
+            const ch = rest[i];
+            const val = i % 2 === 0 ? oddMap[ch] : evenMap[ch];
+            if (val === undefined) return { status: 'failed', detail: 'Invalid character in Italy BBAN.' };
+            sum += val;
+        }
+        const expectedCin = String.fromCharCode(65 + (sum % 26));
+        return cin === expectedCin
+            ? { status: 'verified', detail: 'Italy CIN Mod-26 Verified' }
+            : { status: 'failed', detail: `Italy CIN check letter failed (expected "${expectedCin}", got "${cin}")` };
+    }
+
+    if (cc === 'ES' && bban.length === 20 && /^\d{20}$/.test(bban)) {
+        const w = [1, 2, 4, 8, 5, 10, 9, 7, 3, 6];
+        const calcDc = (tenDigits: string) => {
+            let s = 0;
+            for (let i = 0; i < 10; i++) s += Number(tenDigits[i]) * w[i];
+            const r = 11 - (s % 11);
+            return r === 11 ? 0 : r === 10 ? 1 : r;
+        };
+        const dc1 = calcDc('00' + bban.slice(0, 8));
+        const dc2 = calcDc(bban.slice(10, 20));
+        const actual = bban.slice(8, 10);
+        const expected = `${dc1}${dc2}`;
+        return actual === expected
+            ? { status: 'verified', detail: 'Spain DC Mod-11 Verified' }
+            : { status: 'failed', detail: `Spain DC check digits failed (expected "${expected}", got "${actual}")` };
+    }
+
+    if (cc === 'NL' && bban.length === 14 && /^[A-Z]{4}\d{10}$/.test(bban)) {
+        const bank = bban.slice(0, 4);
+        const acct = bban.slice(4);
+        // Legacy ING/Postbank short accounts (padded with 3+ leading zeros) are exempt from 11-proef
+        if (bank === 'INGB' && acct.startsWith('000')) {
+            return { status: 'not_applicable', detail: 'ING legacy account (exempt from 11-proef)' };
+        }
+        let s = 0;
+        for (let i = 0; i < 10; i++) s += Number(acct[i]) * (10 - i);
+        return s % 11 === 0
+            ? { status: 'verified', detail: 'Netherlands 11-proef Verified' }
+            : { status: 'failed', detail: 'Netherlands 11-proef account checksum failed' };
+    }
+
+    if (cc === 'BE' && bban.length === 12 && /^\d{12}$/.test(bban)) {
+        const rem = mod97NumericString(bban.slice(0, 10));
+        const expected = rem === 0 ? 97 : rem;
+        const actual = Number(bban.slice(10, 12));
+        return actual === expected
+            ? { status: 'verified', detail: 'Belgium BBAN Mod-97 Verified' }
+            : { status: 'failed', detail: `Belgium BBAN Mod-97 failed (expected ${String(expected).padStart(2, '0')}, got ${bban.slice(10, 12)})` };
+    }
+
+    if (cc === 'PT' && bban.length === 21 && /^\d{21}$/.test(bban)) {
+        const rem = mod97NumericString(bban.slice(0, 19) + '00');
+        const expected = 98 - rem;
+        const actual = Number(bban.slice(19, 21));
+        return actual === expected
+            ? { status: 'verified', detail: 'Portugal NIB Mod-97 Verified' }
+            : { status: 'failed', detail: `Portugal NIB Mod-97 failed (expected ${String(expected).padStart(2, '0')}, got ${bban.slice(19, 21)})` };
+    }
+
+    if (cc === 'NO' && bban.length === 11 && /^\d{11}$/.test(bban)) {
+        const w = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+        let s = 0;
+        for (let i = 0; i < 10; i++) s += Number(bban[i]) * w[i];
+        const rem = 11 - (s % 11);
+        const expected = rem === 11 ? 0 : rem;
+        return expected !== 10 && expected === Number(bban[10])
+            ? { status: 'verified', detail: 'Norway BBAN Mod-11 Verified' }
+            : { status: 'failed', detail: 'Norway BBAN Mod-11 check digit failed' };
+    }
+
+    return { status: 'not_applicable', detail: 'ISO 7064 Mod-97 primary check' };
 }
 
 export function formatIbanPrint(electronic: string): string {
@@ -357,7 +530,6 @@ export function validateIban(raw: string): ValidationResult {
 
     if (errors.length === 0 && !checksumOk) {
         errors.push(`ISO 7064 Mod-97-10 checksum failed (remainder = ${mod97}, expected 1).`);
-        // Compute exact expected check digits for this BBAN
         const zeroCheck = `${cc}00${bban}`;
         const zeroRem = computeIbanMod97(zeroCheck);
         if (zeroRem >= 0) {
@@ -367,6 +539,16 @@ export function validateIban(raw: string): ValidationResult {
                 warnings.push(`If only the check digits were mistyped, expected check digits for this BBAN are "${expectedCd}" → ${formatIbanPrint(repairSuggestion)}.`);
             }
         }
+    }
+
+    // National BBAN checksum (when structure & Mod-97 pass)
+    const bbanCheck =
+        errors.length === 0 && checksumOk
+            ? verifyNationalBbanChecksum(cc, bban)
+            : { status: 'not_applicable' as const, detail: 'ISO 7064 Mod-97 primary check' };
+
+    if (bbanCheck.status === 'failed') {
+        errors.push(`National BBAN Checksum Failed: ${bbanCheck.detail}.`);
     }
 
     const anatomy: AnatomySegment[] = [
@@ -383,7 +565,12 @@ export function validateIban(raw: string): ValidationResult {
             anatomy.push({ label: 'Branch / Sort', value: branchPart, detail: `${spec.branchLen}-char branch/sort code`, tone: 'neutral' });
         }
         if (acctPart) {
-            anatomy.push({ label: 'Account Number', value: acctPart, detail: `${acctPart.length}-char account identifier`, tone: 'neutral' });
+            anatomy.push({
+                label: 'Account Number',
+                value: acctPart,
+                detail: bbanCheck.status === 'verified' ? bbanCheck.detail : `${acctPart.length}-char account identifier`,
+                tone: bbanCheck.status === 'verified' ? 'emerald' : bbanCheck.status === 'failed' ? 'rose' : 'neutral',
+            });
         }
     } else if (bban) {
         anatomy.push({ label: 'BBAN', value: bban, detail: 'Basic Bank Account Number', tone: 'neutral' });
@@ -395,10 +582,12 @@ export function validateIban(raw: string): ValidationResult {
         formatted: formatIbanPrint(cleaned),
         kind: 'iban',
         kindLabel: 'IBAN (ISO 13616)',
-        isValid: errors.length === 0 && checksumOk,
+        isValid: errors.length === 0 && checksumOk && bbanCheck.status !== 'failed',
         countryCode: spec ? spec.code : cc || null,
         countryName: spec ? spec.name : ISO_COUNTRY_NAMES[cc] || null,
-        checksumVerified: checksumOk,
+        checksumVerified: checksumOk && bbanCheck.status !== 'failed',
+        bbanChecksumStatus: bbanCheck.status,
+        bbanChecksumDetail: bbanCheck.detail,
         sepaMember: spec?.sepa ?? false,
         warnings,
         errors,
@@ -407,8 +596,10 @@ export function validateIban(raw: string): ValidationResult {
         metadata: {
             electronicFormat: cleaned,
             printFormat: formatIbanPrint(cleaned),
+            xmlTag: `<IBAN>${cleaned}</IBAN>`,
             sepaEligible: spec?.sepa ? 'Yes (SEPA)' : 'No (International Wire)',
             expectedLength: spec ? String(spec.length) : 'Unknown',
+            bbanChecksum: bbanCheck.detail,
         },
     };
 }
@@ -439,7 +630,6 @@ export function validateSwiftBic(raw: string): ValidationResult {
         errors.push(`"${cc}" is not a valid ISO 3166-1 alpha-2 country code.`);
     }
 
-    // ISO 9362 8th character flags: '0' = Test & Training BIC, '1' = Passive participant
     if (location.length === 2 && location[1] === '0') {
         warnings.push('TEST / TRAINING BIC DETECTED (8th character is "0"): Cannot route live payments — high fraud/typo red flag.');
     } else if (location.length === 2 && location[1] === '1') {
@@ -460,7 +650,7 @@ export function validateSwiftBic(raw: string): ValidationResult {
         isValid: errors.length === 0,
         countryCode: countryName ? cc : null,
         countryName,
-        checksumVerified: false, // ISO 9362 has no check digit
+        checksumVerified: false,
         warnings,
         errors,
         anatomy: [
@@ -489,7 +679,7 @@ export function validateSwiftBic(raw: string): ValidationResult {
 }
 
 // ============================================================================
-// 6. GLOBAL VAT / GST / TAX ID VALIDATOR (35+ COUNTRIES + REAL CHECKSUMS)
+// 6. GLOBAL VAT / GST / TAX ID VALIDATOR (36+ COUNTRIES + REAL CHECKSUMS)
 // ============================================================================
 
 function checkLuhnDigits(digits: string): boolean {
@@ -533,6 +723,61 @@ export function verifyAustraliaAbnChecksum(abn: string): boolean {
         sum += d * weights[i];
     }
     return sum % 89 === 0;
+}
+
+/** Austria AT UID (U + 8 digits) Mod-10 checksum */
+export function verifyAtVatChecksum(body: string): boolean {
+    if (!/^U\d{8}$/.test(body)) return false;
+    const digits = body.slice(1);
+    const weights = [1, 2, 1, 2, 1, 2, 1];
+    let sum = 0;
+    for (let i = 0; i < 7; i++) {
+        const p = Number(digits[i]) * weights[i];
+        sum += Math.floor(p / 10) + (p % 10);
+    }
+    const check = (10 - ((sum + 4) % 10)) % 10;
+    return check === Number(digits[7]);
+}
+
+/** Spain ES VAT (NIF / NIE / CIF) official check-character algorithm */
+export function verifyEsVatChecksum(body: string): boolean {
+    if (body.length !== 9) return false;
+    const nifLetters = 'TRWAGMYFPDXBNJZSQVHLCKE';
+    // 1. Personal NIF (8 digits + letter)
+    if (/^\d{8}[A-Z]$/.test(body)) {
+        return nifLetters[Number(body.slice(0, 8)) % 23] === body[8];
+    }
+    // 2. Foreigner NIE (X/Y/Z + 7 digits + letter)
+    if (/^[XYZ]\d{7}[A-Z]$/.test(body)) {
+        const prefixMap: Record<string, string> = { X: '0', Y: '1', Z: '2' };
+        const num = Number(prefixMap[body[0]] + body.slice(1, 8));
+        return nifLetters[num % 23] === body[8];
+    }
+    // 3. Legal Entity CIF (Letter + 7 digits + control digit or letter)
+    if (/^[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(body)) {
+        const first = body[0];
+        const digits = body.slice(1, 8);
+        let evenSum = 0;
+        let oddSum = 0;
+        for (let i = 0; i < 7; i++) {
+            const d = Number(digits[i]);
+            if (i % 2 === 0) {
+                const p = d * 2;
+                oddSum += Math.floor(p / 10) + (p % 10);
+            } else {
+                evenSum += d;
+            }
+        }
+        const total = evenSum + oddSum;
+        const unit = total % 10;
+        const control = unit === 0 ? 0 : 10 - unit;
+        const controlLetter = 'JABCDEFGHI'[control];
+        const actual = body[8];
+        if ('NPQRSW'.includes(first)) return actual === controlLetter;
+        if ('ABEH'.includes(first)) return actual === String(control);
+        return actual === String(control) || actual === controlLetter;
+    }
+    return false;
 }
 
 /** Germany DE VAT ISO 7064 Mod 11,10 checksum */
@@ -582,28 +827,23 @@ function verifyFrVatChecksum(elevenChars: string): boolean {
         const expected = (12 + 3 * (Number(siren) % 97)) % 97;
         return Number(key) === expected;
     }
-    // Alphanumeric French VAT keys are valid by structure
     return /^[A-HJ-NP-Z0-9]{2}$/.test(key);
 }
 
 /** Netherlands NL Mod-97 (new 2020+ BTW-id) or legacy Mod-11 */
 function verifyNlVatChecksum(body: string): boolean {
     if (!/^\d{9}B\d{2}$/.test(body)) return false;
-    // Legacy 11-test on first 9 digits
     let sum = 0;
     for (let i = 0; i < 8; i++) sum += Number(body[i]) * (9 - i);
     sum -= Number(body[8]);
     if (sum % 11 === 0) return true;
-    // Post-2020 Mod-97 on "NL" + body
     const full = 'NL' + body;
     let numStr = '';
     for (let i = 0; i < full.length; i++) {
         const c = full.charCodeAt(i);
         numStr += c >= 65 && c <= 90 ? String(c - 55) : full[i];
     }
-    let rem = 0;
-    for (let i = 0; i < numStr.length; i++) rem = (rem * 10 + (numStr.charCodeAt(i) - 48)) % 97;
-    return rem === 1;
+    return mod97NumericString(numStr) === 1;
 }
 
 /** Switzerland CHE UID Mod-11 checksum */
@@ -625,7 +865,7 @@ interface EuVatRule {
 }
 
 const EU_UK_VAT_RULES: Record<string, EuVatRule> = {
-    AT: { country: 'Austria', iso: 'AT', regex: /^U\d{8}$/, desc: 'ATU + 8 digits' },
+    AT: { country: 'Austria', iso: 'AT', regex: /^U\d{8}$/, desc: 'ATU + 8 digits', checksum: verifyAtVatChecksum },
     BE: { country: 'Belgium', iso: 'BE', regex: /^[01]\d{9}$/, desc: 'BE + 10 digits (leading 0 or 1)', checksum: verifyBeVatChecksum },
     BG: { country: 'Bulgaria', iso: 'BG', regex: /^\d{9,10}$/, desc: 'BG + 9 or 10 digits' },
     CY: { country: 'Cyprus', iso: 'CY', regex: /^\d{8}[A-Z]$/, desc: 'CY + 8 digits + 1 letter' },
@@ -635,7 +875,7 @@ const EU_UK_VAT_RULES: Record<string, EuVatRule> = {
         country: 'Denmark', iso: 'DK', regex: /^\d{8}$/, desc: 'DK + 8 digits', checksum: (b) => {
             const w = [2, 7, 6, 5, 4, 3, 2, 1];
             return w.reduce((acc, wt, i) => acc + Number(b[i]) * wt, 0) % 11 === 0;
-        }
+        },
     },
     EE: { country: 'Estonia', iso: 'EE', regex: /^\d{9}$/, desc: 'EE + 9 digits' },
     EL: {
@@ -643,15 +883,15 @@ const EU_UK_VAT_RULES: Record<string, EuVatRule> = {
             let s = 0;
             for (let i = 0; i < 8; i++) s += Number(b[i]) * Math.pow(2, 8 - i);
             return (s % 11) % 10 === Number(b[8]);
-        }
+        },
     },
-    ES: { country: 'Spain', iso: 'ES', regex: /^[A-Z0-9]\d{7}[A-Z0-9]$/, desc: 'ES + char + 7 digits + char' },
+    ES: { country: 'Spain', iso: 'ES', regex: /^[A-Z0-9]\d{7}[A-Z0-9]$/, desc: 'ES + NIF/NIE/CIF (9 chars)', checksum: verifyEsVatChecksum },
     FI: {
         country: 'Finland', iso: 'FI', regex: /^\d{8}$/, desc: 'FI + 8 digits', checksum: (b) => {
             const w = [7, 9, 10, 5, 8, 4, 2];
             const r = 11 - (w.reduce((a, wt, i) => a + Number(b[i]) * wt, 0) % 11);
             return r !== 10 && (r === 11 ? 0 : r) === Number(b[7]);
-        }
+        },
     },
     FR: { country: 'France', iso: 'FR', regex: /^[A-HJ-NP-Z0-9]{2}\d{9}$/, desc: 'FR + 2 chars + 9-digit SIREN', checksum: verifyFrVatChecksum },
     GB: { country: 'United Kingdom', iso: 'GB', regex: /^(\d{9}|\d{12}|GD\d{3}|HA\d{3})$/, desc: 'GB + 9 or 12 digits (or GD/HA)', checksum: (b) => (/^\d{9}$/.test(b) ? verifyGbVatChecksum(b) : /^\d{12}$/.test(b) ? verifyGbVatChecksum(b.slice(0, 9)) : true) },
@@ -671,7 +911,7 @@ const EU_UK_VAT_RULES: Record<string, EuVatRule> = {
             for (let i = 0; i < 8; i++) s += Number(b[i]) * (9 - i);
             const r = 11 - (s % 11);
             return (r >= 10 ? 0 : r) === Number(b[8]);
-        }
+        },
     },
     RO: { country: 'Romania', iso: 'RO', regex: /^\d{2,10}$/, desc: 'RO + 2 to 10 digits' },
     SE: { country: 'Sweden', iso: 'SE', regex: /^\d{10}01$/, desc: 'SE + 10 digits + 01', checksum: (b) => checkLuhnDigits(b.slice(0, 10)) },
@@ -754,7 +994,40 @@ export function validateGlobalVatTaxId(raw: string): ValidationResult {
         };
     }
 
-    // 3. Australia ABN (11 digits, optionally prefixed with ABN)
+    // 3. Singapore GST / UEN (M2/M9 + 7 digits + letter, or SG + 19/20YY + 5 digits + letter, or TYY + 2 letters + 4 digits + letter)
+    const sgBody = cleaned.startsWith('SG') ? cleaned.slice(2) : cleaned;
+    const isSgGst =
+        /^M[29]\d{7}[A-Z]$/.test(sgBody) ||
+        /^(19|20)\d{7}[A-Z]$/.test(sgBody) ||
+        /^T\d{2}[A-Z]{2}\d{4}[A-Z]$/.test(sgBody) ||
+        (cleaned.startsWith('SG') && /^\d{8}[A-Z]$/.test(sgBody));
+    if (isSgGst) {
+        const regType = sgBody.startsWith('M')
+            ? 'IRAS GST Registration (M-Prefix)'
+            : sgBody.startsWith('T')
+                ? 'Singapore UEN (Entity Type)'
+                : 'Singapore ACRA UEN / GST';
+        return {
+            raw,
+            cleaned: sgBody,
+            formatted: sgBody.startsWith('M') ? `${sgBody.slice(0, 2)}-${sgBody.slice(2, 9)}-${sgBody[9]}` : sgBody,
+            kind: 'vat_tax_id',
+            kindLabel: 'Singapore GST / UEN',
+            isValid: true,
+            countryCode: 'SG',
+            countryName: 'Singapore',
+            checksumVerified: false,
+            warnings: ['Format verified offline; confirm live GST registration on IRAS myTax Portal.'],
+            errors: [],
+            anatomy: [
+                { label: 'Jurisdiction', value: 'SG', detail: 'Singapore (IRAS / ACRA)', tone: 'blue' },
+                { label: 'GST / UEN ID', value: sgBody, detail: regType, tone: 'emerald' },
+            ],
+            metadata: { authority: 'Inland Revenue Authority of Singapore (IRAS)', registrationType: regType },
+        };
+    }
+
+    // 4. Australia ABN (11 digits, optionally prefixed with ABN)
     const abnBody = cleaned.startsWith('ABN') ? cleaned.slice(3) : cleaned;
     if (/^\d{11}$/.test(abnBody)) {
         const checksumOk = verifyAustraliaAbnChecksum(abnBody);
@@ -779,7 +1052,7 @@ export function validateGlobalVatTaxId(raw: string): ValidationResult {
         };
     }
 
-    // 4. US EIN (XX-XXXXXXX or EIN prefixed)
+    // 5. US EIN (XX-XXXXXXX or EIN prefixed)
     const einMatch = raw.trim().match(/^(?:EIN[\s:-]*)?(\d{2})-(\d{7})$/i);
     if (einMatch) {
         const prefix = einMatch[1];
@@ -806,7 +1079,7 @@ export function validateGlobalVatTaxId(raw: string): ValidationResult {
         };
     }
 
-    // 5. GCC TRN (UAE 15 digits starting 100, Saudi 15 digits starting 3)
+    // 6. GCC TRN (UAE 15 digits starting 100, Saudi 15 digits starting 3)
     const trnBody = cleaned.replace(/^(TRN|AE|SA)/, '');
     if (/^(100\d{12}|3\d{14})$/.test(trnBody)) {
         const isUae = trnBody.startsWith('100');
@@ -830,7 +1103,7 @@ export function validateGlobalVatTaxId(raw: string): ValidationResult {
         };
     }
 
-    // 6. Canada BN / GST (9 digits + RT + 4 digits)
+    // 7. Canada BN / GST (9 digits + RT + 4 digits)
     const caBnMatch = cleaned.match(/^(\d{9})RT(\d{4})$/);
     if (caBnMatch) {
         const luhnOk = checkLuhnDigits(caBnMatch[1]);
@@ -856,7 +1129,7 @@ export function validateGlobalVatTaxId(raw: string): ValidationResult {
         };
     }
 
-    // 7. South Africa VAT (ZA + 10 digits starting with 4)
+    // 8. South Africa VAT (ZA + 10 digits starting with 4)
     const zaMatch = cleaned.match(/^ZA(4\d{9})$/);
     if (zaMatch) {
         return {
@@ -879,7 +1152,7 @@ export function validateGlobalVatTaxId(raw: string): ValidationResult {
         };
     }
 
-    // 8. EU-27 + UK VAT Numbers
+    // 9. EU-27 + UK VAT Numbers
     const prefix = cleaned.slice(0, 2);
     const body = cleaned.slice(2);
     if (prefix === 'GR') {
@@ -900,7 +1173,7 @@ export function validateGlobalVatTaxId(raw: string): ValidationResult {
             countryName: null,
             checksumVerified: false,
             warnings,
-            errors: [`Unrecognized VAT/Tax ID prefix "${prefix}". Supported: EU-27, UK (GB), India GSTIN, Australia ABN, US EIN, UAE/KSA TRN, Switzerland CHE, Canada BN, South Africa ZA.`],
+            errors: [`Unrecognized VAT/Tax ID prefix "${prefix}". Supported: EU-27, UK (GB), India GSTIN, Australia ABN, US EIN, UAE/KSA TRN, Switzerland CHE, Canada BN, South Africa ZA, Singapore GST.`],
             anatomy: [{ label: 'Input', value: cleaned || raw, detail: 'Unrecognized tax ID format', tone: 'rose' }],
             metadata: {},
         };
@@ -953,7 +1226,8 @@ export function validateGlobalVatTaxId(raw: string): ValidationResult {
 }
 
 // ============================================================================
-// 7. DOMESTIC BANK ROUTING VALIDATORS (US ABA, UK SORT, AU BSB, IN IFSC, CA EFT)
+// 7. 6 GLOBAL DOMESTIC BANK ROUTING VALIDATORS
+//    (US ABA, UK SORT, AU BSB, IN IFSC, CA EFT, NZ BANK ACCOUNT)
 // ============================================================================
 
 export function validateUsAbaRouting(raw: string): ValidationResult {
@@ -1126,6 +1400,38 @@ export function validateCanadaEft(raw: string): ValidationResult {
     };
 }
 
+export function validateNzBankAccount(raw: string): ValidationResult {
+    const cleaned = normalizeRawCode(raw);
+    const match = cleaned.match(/^(\d{2})(\d{4})(\d{7})(\d{2,3})$/);
+    const valid = Boolean(match);
+    const bankId = match ? match[1] : cleaned.slice(0, 2);
+    const branch = match ? match[2] : '';
+    const base = match ? match[3] : '';
+    const suffix = match ? match[4] : '';
+    const bankName = NZ_BANKS[bankId] || 'New Zealand Financial Institution';
+
+    return {
+        raw,
+        cleaned,
+        formatted: valid ? `${bankId}-${branch}-${base}-${suffix}` : cleaned,
+        kind: 'nz_bank',
+        kindLabel: 'New Zealand Bank Account (Payments NZ)',
+        isValid: valid,
+        countryCode: 'NZ',
+        countryName: 'New Zealand',
+        checksumVerified: false,
+        warnings: [],
+        errors: valid ? [] : ['New Zealand bank account must be 15 or 16 digits (BB-bbbb-AAAAAAA-SS/SSS).'],
+        anatomy: [
+            { label: 'Bank ID', value: bankId || '??', detail: bankName, tone: 'blue' },
+            { label: 'Branch', value: branch || '????', detail: '4-digit branch code', tone: 'neutral' },
+            { label: 'Base Account', value: base || '???????', detail: '7-digit account base', tone: 'neutral' },
+            { label: 'Suffix', value: suffix || '??', detail: '2–3 digit account suffix', tone: 'neutral' },
+        ],
+        metadata: { bankName, rail: 'Payments NZ / Direct Credit' },
+    };
+}
+
 // ============================================================================
 // 8. SMART AUTO-DETECTOR & UNIFIED ENTRY POINT
 // ============================================================================
@@ -1140,58 +1446,68 @@ export function detectIdentifierKind(raw: string): ResolvedIdentifierKind {
         return 'iban';
     }
 
-    // 2. India GSTIN (15 chars, 2 digits + 5 letters + 4 digits + letter + alnum + Z + alnum)
+    // 2. India GSTIN (15 chars)
     if (/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(c)) return 'vat_tax_id';
 
-    // 3. India IFSC (11 chars: 4 letters + '0' + 6 alnum, where chars 4..5 are NOT a valid ISO country)
+    // 3. India IFSC (11 chars: 4 letters + '0' + 6 alnum)
     if (/^[A-Z]{4}0[A-Z0-9]{6}$/.test(c)) return 'in_ifsc';
 
     // 4. Switzerland UID
     if (/^CHE\d{9}(MWST|TVA|IVA)?$/.test(c)) return 'vat_tax_id';
 
-    // 5. Canada BN/GST
+    // 5. Singapore GST / UEN (M2/M9 + 7 digits + letter, or SG prefix, or 19/20YY + 5 digits + letter, or TYY + 2 letters + 4 digits + letter)
+    if (
+        /^(?:SG)?M[29]\d{7}[A-Z]$/.test(c) ||
+        /^SG(?:(19|20)\d{7}[A-Z]|T\d{2}[A-Z]{2}\d{4}[A-Z]|\d{8}[A-Z])$/.test(c) ||
+        /^(19|20)\d{7}[A-Z]$/.test(c) ||
+        /^T\d{2}[A-Z]{2}\d{4}[A-Z]$/.test(c)
+    ) {
+        return 'vat_tax_id';
+    }
+
+    // 6. Canada BN/GST
     if (/^\d{9}RT\d{4}$/.test(c)) return 'vat_tax_id';
 
-    // 6. US EIN (explicit hyphenated XX-XXXXXXX)
+    // 7. US EIN (explicit hyphenated XX-XXXXXXX)
     if (/^(?:EIN[\s:-]*)?\d{2}-\d{7}$/i.test(trimmed)) return 'vat_tax_id';
 
-    // 7. EU/UK/ZA VAT IDs (2-letter prefix in EU_UK_VAT_RULES or GR/ZA)
+    // 8. EU/UK/ZA VAT IDs (2-letter prefix in EU_UK_VAT_RULES or GR/ZA)
     const p2 = c.slice(0, 2);
     if ((EU_UK_VAT_RULES[p2] || p2 === 'GR' || p2 === 'ZA') && c.length >= 4 && c.length <= 15) {
-        // Distinguish from SWIFT/BIC (8 or 11 chars starting with 4 letters)
         if (!(/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(c) && ISO_COUNTRY_NAMES[c.slice(4, 6)])) {
             return 'vat_tax_id';
         }
     }
 
-    // 8. SWIFT / BIC (8 or 11 chars: 4 letters + 2-letter ISO country + 2 alnum + optional 3 alnum)
+    // 9. SWIFT / BIC (8 or 11 chars)
     if ((c.length === 8 || c.length === 11) && /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(c) && ISO_COUNTRY_NAMES[c.slice(4, 6)]) {
         return 'swift_bic';
     }
 
-    // 9. GCC TRN (15 digits starting 100 or 3)
+    // 10. New Zealand Bank Account (BB-bbbb-AAAAAAA-SS/SSS)
+    if (/^\d{2}-\d{4}-\d{7}-\d{2,3}$/.test(trimmed)) return 'nz_bank';
+
+    // 11. GCC TRN (15 digits starting 100 or 3)
     if (/^(?:TRN|AE|SA)?(100\d{12}|3\d{14})$/.test(c)) return 'vat_tax_id';
 
-    // 10. Australia ABN (11 digits or ABN prefix)
+    // 12. Australia ABN (11 digits or ABN prefix)
     if (/^(?:ABN)?\d{11}$/.test(c)) return 'vat_tax_id';
 
-    // 11. UK Sort Code (XX-XX-XX) vs Australia BSB (XXX-XXX)
+    // 13. UK Sort Code (XX-XX-XX) vs Australia BSB (XXX-XXX)
     if (/^\d{2}-\d{2}-\d{2}$/.test(trimmed)) return 'uk_sort_code';
     if (/^\d{3}-\d{3}$/.test(trimmed)) return 'au_bsb';
 
-    // 12. Canada EFT (0-III-TTTTT or III-TTTTT)
+    // 14. Canada EFT (0-III-TTTTT or III-TTTTT)
     if (/^0-\d{3}-\d{5}$/.test(trimmed) || /^\d{3}-\d{5}$/.test(trimmed)) return 'ca_eft';
-
-    // 13. Canada EFT 9-digit without dashes (starts with '00', which is never a valid US Fed district)
     if (/^00\d{7}$/.test(c)) return 'ca_eft';
 
-    // 14. US ABA Routing (9 digits)
+    // 15. US ABA Routing (9 digits)
     if (/^\d{9}$/.test(c)) return 'us_aba';
 
-    // 14. 6 digits without dashes default to UK Sort Code
+    // 16. 6 digits without dashes default to UK Sort Code
     if (/^\d{6}$/.test(c)) return 'uk_sort_code';
 
-    // 15. Fallback IBAN check if starts with 2 letters + 2 digits
+    // 17. Fallback IBAN check if starts with 2 letters + 2 digits
     if (/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(c)) return 'iban';
 
     return 'unknown';
@@ -1216,6 +1532,8 @@ export function validateIdentifier(raw: string, mode: IdentifierKind = 'auto'): 
             return validateIndiaIfsc(raw);
         case 'ca_eft':
             return validateCanadaEft(raw);
+        case 'nz_bank':
+            return validateNzBankAccount(raw);
         default: {
             const cleaned = normalizeRawCode(raw);
             return {
@@ -1229,7 +1547,7 @@ export function validateIdentifier(raw: string, mode: IdentifierKind = 'auto'): 
                 countryName: null,
                 checksumVerified: false,
                 warnings: [],
-                errors: ['Could not auto-detect format. Select a specific rail (IBAN, SWIFT/BIC, VAT ID, US ABA, UK Sort, AU BSB, India IFSC, or CA EFT) or check for missing characters.'],
+                errors: ['Could not auto-detect format. Select a specific rail (IBAN, SWIFT/BIC, VAT ID, US ABA, UK Sort, AU BSB, India IFSC, CA EFT, or NZ Bank) or check for missing characters.'],
                 anatomy: [{ label: 'Input', value: cleaned || '(empty)', detail: 'Unknown structure', tone: 'rose' }],
                 metadata: {},
             };
@@ -1238,7 +1556,100 @@ export function validateIdentifier(raw: string, mode: IdentifierKind = 'auto'): 
 }
 
 // ============================================================================
-// 9. ENTERPRISE BATCH CLEANER + IBAN/SWIFT CROSS-CHECK + 4 EXPORTERS
+// 9. SEPA ISO 20022 pain.001 XML PAYMENT FILE PARSER
+// ============================================================================
+
+function decodeXmlEntities(s: string): string {
+    return s
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .trim();
+}
+
+function extractXmlTag(block: string, tagName: string): string | undefined {
+    const re = new RegExp(`<(?:[a-zA-Z0-9_-]+:)?${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[a-zA-Z0-9_-]+:)?${tagName}>`, 'i');
+    const m = block.match(re);
+    return m ? decodeXmlEntities(m[1]) : undefined;
+}
+
+/**
+ * Extracts all creditor payment instructions (<CdtTrfTxInf>) from an ISO 20022
+ * SEPA Credit Transfer XML file (pain.001.001.03 through pain.001.001.09).
+ */
+export function parseSepaPain001Xml(xmlText: string): SepaPain001ParseResult {
+    const grpHdr = extractXmlTag(xmlText, 'GrpHdr') || '';
+    const messageId = extractXmlTag(grpHdr, 'MsgId');
+    const creationDateTime = extractXmlTag(grpHdr, 'CreDtTm');
+    const initgPtyBlock = extractXmlTag(grpHdr, 'InitgPty') || '';
+    const initiatingParty = extractXmlTag(initgPtyBlock, 'Nm');
+    const controlSum = extractXmlTag(grpHdr, 'CtrlSum');
+
+    const txRegex = /<(?:[a-zA-Z0-9_-]+:)?CdtTrfTxInf(?:\s[^>]*)?>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?CdtTrfTxInf>/gi;
+    const rows: BatchRowInput[] = [];
+    let match: RegExpExecArray | null;
+    let idx = 0;
+
+    while ((match = txRegex.exec(xmlText)) !== null) {
+        idx++;
+        const tx = match[1];
+        const cdtrBlock = extractXmlTag(tx, 'Cdtr') || '';
+        const cdtrName = extractXmlTag(cdtrBlock, 'Nm') || `Transaction #${idx}`;
+        const cdtrAcctBlock = extractXmlTag(tx, 'CdtrAcct') || '';
+        const iban = extractXmlTag(cdtrAcctBlock, 'IBAN') || '';
+        const cdtrAgtBlock = extractXmlTag(tx, 'CdtrAgt') || '';
+        const bic = extractXmlTag(cdtrAgtBlock, 'BICFI') || extractXmlTag(cdtrAgtBlock, 'BIC') || '';
+
+        const amtMatch = tx.match(/<(?:[a-zA-Z0-9_-]+:)?InstdAmt[^>]*Ccy=["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?InstdAmt>/i);
+        const amount = amtMatch ? `${amtMatch[1]} ${amtMatch[2].trim()}` : extractXmlTag(tx, 'InstdAmt');
+
+        if (iban || bic) {
+            rows.push({
+                rowNumber: idx,
+                rawValue: iban || bic,
+                secondarySwiftOrIban: iban && bic ? bic : undefined,
+                label: cdtrName,
+                amount,
+            });
+        }
+    }
+
+    return {
+        messageId,
+        creationDateTime,
+        initiatingParty,
+        controlSum,
+        transactionCount: rows.length,
+        rows,
+    };
+}
+
+// ============================================================================
+// 10. SMART HEADER DETECTOR (CSV + EXCEL)
+// ============================================================================
+
+export function looksLikeHeaderRow(firstRow: string[], totalRows: number): boolean {
+    if (totalRows <= 1 || firstRow.length === 0) return false;
+    // If any cell in row 0 already parses as a valid payment identifier, it's DATA, not a header!
+    const hasRealIdentifier = firstRow.some((cell) => {
+        const trimmed = cell.trim();
+        if (trimmed.length < 6) return false;
+        const kind = detectIdentifierKind(trimmed);
+        return kind !== 'unknown' && validateIdentifier(trimmed, kind).isValid;
+    });
+    if (hasRealIdentifier) return false;
+
+    return firstRow.some((c) =>
+        /^(iban|swift|bic|vat|tax|gst|abn|ein|routing|aba|sort|bsb|ifsc|code|id|identifier|vendor|name|company|payee|creditor|account|bank|amount|currency|label|secondary)/i.test(
+            c.trim()
+        )
+    );
+}
+
+// ============================================================================
+// 11. ENTERPRISE BATCH CLEANER + IBAN/SWIFT CROSS-CHECK + 4 EXPORTERS
 // ============================================================================
 
 export function runBatchValidation(
@@ -1271,20 +1682,28 @@ export function runBatchValidation(
             }
         }
 
-        // Optional IBAN <-> SWIFT/BIC Country Cross-Check (Wire Fraud / BEC protection)
         let crossCheckStatus: BatchRowResult['crossCheckStatus'] = 'none';
         let crossCheckNote: string | undefined;
         if (item.secondarySwiftOrIban && item.secondarySwiftOrIban.trim()) {
             const sec = validateIdentifier(item.secondarySwiftOrIban, 'auto');
-            if (res.countryCode && sec.countryCode) {
-                if (res.countryCode === sec.countryCode) {
-                    crossCheckStatus = 'match';
-                    crossCheckNote = `Country match (${res.countryCode})`;
-                } else {
-                    crossCheckStatus = 'mismatch';
-                    crossCheckNote = `COUNTRY MISMATCH: Primary is ${res.countryCode} (${res.countryName}) vs. Secondary ${sec.kindLabel} is ${sec.countryCode} (${sec.countryName})`;
-                    res.warnings.push(crossCheckNote);
-                    crossCheckMismatchCount++;
+            if (!sec.isValid) {
+                crossCheckStatus = 'mismatch';
+                crossCheckNote = `Secondary code "${item.secondarySwiftOrIban.trim()}" is invalid: ${sec.errors[0] || 'unrecognized format'}`;
+                res.warnings.push(crossCheckNote);
+            } else {
+                if (sec.warnings.length > 0) {
+                    res.warnings.push(`Secondary ${sec.kindLabel}: ${sec.warnings[0]}`);
+                }
+                if (res.countryCode && sec.countryCode) {
+                    if (res.countryCode === sec.countryCode) {
+                        crossCheckStatus = 'match';
+                        crossCheckNote = `Country match (${res.countryCode})`;
+                    } else {
+                        crossCheckStatus = 'mismatch';
+                        crossCheckNote = `COUNTRY MISMATCH: Primary is ${res.countryCode} (${res.countryName}) vs. Secondary ${sec.kindLabel} is ${sec.countryCode} (${sec.countryName})`;
+                        res.warnings.push(crossCheckNote);
+                        crossCheckMismatchCount++;
+                    }
                 }
             }
         }
@@ -1298,12 +1717,121 @@ export function runBatchValidation(
             ...res,
             rowNumber: item.rowNumber,
             label: item.label,
+            amount: item.amount,
             isDuplicate,
             duplicateOfRow,
             crossCheckStatus,
             crossCheckNote,
         };
     });
+
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return {
+        totalRows: rows.length,
+        validCount,
+        invalidCount,
+        warningCount,
+        duplicateCount,
+        crossCheckMismatchCount,
+        byKind,
+        elapsedMs: Math.round((t1 - t0) * 100) / 100,
+        rows,
+    };
+}
+
+/**
+ * Non-blocking chunked batch runner for large spreadsheets (500–25,000+ rows)
+ * so the browser UI stays responsive with live progress feedback.
+ */
+export async function runBatchValidationChunked(
+    inputs: BatchRowInput[],
+    mode: IdentifierKind = 'auto',
+    onProgress?: (processed: number, total: number) => void,
+    chunkSize = 1500
+): Promise<BatchValidationSummary> {
+    if (inputs.length <= chunkSize) {
+        const summary = runBatchValidation(inputs, mode);
+        onProgress?.(inputs.length, inputs.length);
+        return summary;
+    }
+
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const seen = new Map<string, number>();
+    const byKind: Record<string, number> = {};
+    const rows: BatchRowResult[] = new Array(inputs.length);
+    let validCount = 0;
+    let invalidCount = 0;
+    let warningCount = 0;
+    let duplicateCount = 0;
+    let crossCheckMismatchCount = 0;
+
+    for (let start = 0; start < inputs.length; start += chunkSize) {
+        const end = Math.min(start + chunkSize, inputs.length);
+        for (let i = start; i < end; i++) {
+            const item = inputs[i];
+            const res = validateIdentifier(item.rawValue, mode);
+            const dedupKey = res.cleaned ? `${res.kind}:${res.cleaned}` : '';
+            let isDuplicate = false;
+            let duplicateOfRow: number | undefined;
+
+            if (dedupKey) {
+                const firstRow = seen.get(dedupKey);
+                if (firstRow !== undefined) {
+                    isDuplicate = true;
+                    duplicateOfRow = firstRow;
+                    duplicateCount++;
+                } else {
+                    seen.set(dedupKey, item.rowNumber);
+                }
+            }
+
+            let crossCheckStatus: BatchRowResult['crossCheckStatus'] = 'none';
+            let crossCheckNote: string | undefined;
+            if (item.secondarySwiftOrIban && item.secondarySwiftOrIban.trim()) {
+                const sec = validateIdentifier(item.secondarySwiftOrIban, 'auto');
+                if (!sec.isValid) {
+                    crossCheckStatus = 'mismatch';
+                    crossCheckNote = `Secondary code "${item.secondarySwiftOrIban.trim()}" is invalid: ${sec.errors[0] || 'unrecognized format'}`;
+                    res.warnings.push(crossCheckNote);
+                } else {
+                    if (sec.warnings.length > 0) {
+                        res.warnings.push(`Secondary ${sec.kindLabel}: ${sec.warnings[0]}`);
+                    }
+                    if (res.countryCode && sec.countryCode) {
+                        if (res.countryCode === sec.countryCode) {
+                            crossCheckStatus = 'match';
+                            crossCheckNote = `Country match (${res.countryCode})`;
+                        } else {
+                            crossCheckStatus = 'mismatch';
+                            crossCheckNote = `COUNTRY MISMATCH: Primary is ${res.countryCode} (${res.countryName}) vs. Secondary ${sec.kindLabel} is ${sec.countryCode} (${sec.countryName})`;
+                            res.warnings.push(crossCheckNote);
+                            crossCheckMismatchCount++;
+                        }
+                    }
+                }
+            }
+
+            if (res.isValid) validCount++;
+            else invalidCount++;
+            if (res.warnings.length > 0) warningCount++;
+            byKind[res.kindLabel] = (byKind[res.kindLabel] || 0) + 1;
+
+            rows[i] = {
+                ...res,
+                rowNumber: item.rowNumber,
+                label: item.label,
+                amount: item.amount,
+                isDuplicate,
+                duplicateOfRow,
+                crossCheckStatus,
+                crossCheckNote,
+            };
+        }
+
+        onProgress?.(end, inputs.length);
+        // Yield to browser paint loop between chunks
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    }
 
     const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return {
@@ -1343,18 +1871,20 @@ export function exportBatchValidation(
 
     if (format === 'clean_csv') {
         const validUnique = summary.rows.filter((r) => r.isValid && !r.isDuplicate);
-        const header = ['Row', 'Label', 'Cleaned_Electronic', 'Print_Formatted', 'Type', 'Country', 'SEPA', 'Cross_Check'];
+        const header = ['Row', 'Label', 'Amount', 'Cleaned_Electronic', 'Print_Formatted', 'Type', 'Country', 'SEPA', 'BBAN_Check', 'Cross_Check'];
         const lines = [
             formatCsvRow(header),
             ...validUnique.map((r) =>
                 formatCsvRow([
                     r.rowNumber,
                     r.label || '',
+                    r.amount || '',
                     r.cleaned,
                     r.formatted,
                     r.kindLabel,
                     r.countryCode || '',
                     r.sepaMember ? 'Yes' : 'No',
+                    r.bbanChecksumStatus || 'not_applicable',
                     r.crossCheckStatus,
                 ])
             ),
@@ -1368,8 +1898,8 @@ export function exportBatchValidation(
 
     if (format === 'audit_csv') {
         const header = [
-            'Row', 'Label', 'Original', 'Cleaned_Electronic', 'Print_Formatted',
-            'Type', 'Country', 'Status', 'Checksum_Verified', 'Duplicate',
+            'Row', 'Label', 'Amount', 'Original', 'Cleaned_Electronic', 'Print_Formatted',
+            'Type', 'Country', 'Status', 'Checksum_Verified', 'BBAN_Check', 'Duplicate',
             'Cross_Check', 'Errors', 'Warnings', 'Repair_Suggestion',
         ];
         const lines = [
@@ -1378,6 +1908,7 @@ export function exportBatchValidation(
                 formatCsvRow([
                     r.rowNumber,
                     r.label || '',
+                    r.amount || '',
                     r.raw,
                     r.cleaned,
                     r.formatted,
@@ -1385,6 +1916,7 @@ export function exportBatchValidation(
                     r.countryCode || '',
                     r.isValid ? 'VALID' : 'INVALID',
                     r.checksumVerified ? 'Yes' : 'Format-Only',
+                    r.bbanChecksumStatus || 'not_applicable',
                     r.isDuplicate ? `Duplicate of #${r.duplicateOfRow}` : 'No',
                     r.crossCheckNote || r.crossCheckStatus,
                     r.errors.join(' | '),
@@ -1405,27 +1937,30 @@ export function exportBatchValidation(
 
     const cleanRows = summary.rows.filter((r) => r.isValid && !r.isDuplicate);
     const wsClean = XLSX.utils.aoa_to_sheet([
-        ['Row', 'Label', 'Cleaned Electronic', 'Print Formatted', 'Type', 'Country', 'SEPA', 'Cross-Check'],
+        ['Row', 'Label', 'Amount', 'Cleaned Electronic', 'Print Formatted', 'Type', 'Country', 'SEPA', 'BBAN Check', 'Cross-Check'],
         ...cleanRows.map((r) => [
             r.rowNumber,
             sanitizeCsvCell(r.label || ''),
+            sanitizeCsvCell(r.amount || ''),
             sanitizeCsvCell(r.cleaned),
             sanitizeCsvCell(r.formatted),
             r.kindLabel,
             r.countryCode || '',
             r.sepaMember ? 'Yes' : 'No',
+            r.bbanChecksumStatus || 'not_applicable',
             r.crossCheckStatus,
         ]),
     ]);
-    wsClean['!cols'] = [{ wch: 8 }, { wch: 20 }, { wch: 30 }, { wch: 34 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 14 }];
+    wsClean['!cols'] = [{ wch: 8 }, { wch: 20 }, { wch: 14 }, { wch: 30 }, { wch: 34 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 14 }, { wch: 14 }];
     XLSX.utils.book_append_sheet(wb, wsClean, 'Validated_Cleaned_Rows');
 
     const issueRows = summary.rows.filter((r) => !r.isValid || r.isDuplicate || r.warnings.length > 0);
     const wsErrors = XLSX.utils.aoa_to_sheet([
-        ['Row', 'Label', 'Original Input', 'Type', 'Status', 'Duplicate', 'Errors', 'Warnings', 'Repair Suggestion'],
+        ['Row', 'Label', 'Amount', 'Original Input', 'Type', 'Status', 'Duplicate', 'Errors', 'Warnings', 'Repair Suggestion'],
         ...issueRows.map((r) => [
             r.rowNumber,
             sanitizeCsvCell(r.label || ''),
+            sanitizeCsvCell(r.amount || ''),
             sanitizeCsvCell(r.raw),
             r.kindLabel,
             r.isValid ? 'VALID (WARNING)' : 'INVALID',
@@ -1435,7 +1970,7 @@ export function exportBatchValidation(
             sanitizeCsvCell(r.repairSuggestion || ''),
         ]),
     ]);
-    wsErrors['!cols'] = [{ wch: 8 }, { wch: 18 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 14 }, { wch: 42 }, { wch: 42 }, { wch: 30 }];
+    wsErrors['!cols'] = [{ wch: 8 }, { wch: 18 }, { wch: 14 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 14 }, { wch: 42 }, { wch: 42 }, { wch: 30 }];
     XLSX.utils.book_append_sheet(wb, wsErrors, 'Errors_And_Duplicates');
 
     const wsSummary = XLSX.utils.aoa_to_sheet([
@@ -1463,32 +1998,116 @@ export function exportBatchValidation(
 }
 
 // ============================================================================
-// 10. GLOBAL 1-CLICK SAMPLE PRESETS
+// 12. REFERENCE DIRECTORIES (VAT/TAX + 6 DOMESTIC ROUTING RAILS)
+// ============================================================================
+
+export const GLOBAL_VAT_REFERENCE: ReadonlyArray<VatReferenceEntry> = [
+    { prefix: 'AT', country: 'Austria', pattern: 'ATU + 8 digits', checksumAlgo: 'Mod-10 UID', example: 'ATU13585627' },
+    { prefix: 'BE', country: 'Belgium', pattern: 'BE + 10 digits', checksumAlgo: 'Mod-97', example: 'BE0403019261' },
+    { prefix: 'DE', country: 'Germany', pattern: 'DE + 9 digits', checksumAlgo: 'ISO 7064 Mod 11,10', example: 'DE136695976' },
+    { prefix: 'DK', country: 'Denmark', pattern: 'DK + 8 digits', checksumAlgo: 'Weighted Mod-11', example: 'DK13585628' },
+    { prefix: 'EL', country: 'Greece', pattern: 'EL + 9 digits', checksumAlgo: 'Weighted Mod-11', example: 'EL094259216' },
+    { prefix: 'ES', country: 'Spain', pattern: 'ES + NIF/NIE/CIF', checksumAlgo: 'Mod-23 / CIF Mod-10', example: 'ESA58818501' },
+    { prefix: 'FI', country: 'Finland', pattern: 'FI + 8 digits', checksumAlgo: 'Weighted Mod-11', example: 'FI20774740' },
+    { prefix: 'FR', country: 'France', pattern: 'FR + 2 chars + SIREN', checksumAlgo: 'Mod-97 SIREN', example: 'FR40303265045' },
+    { prefix: 'GB', country: 'United Kingdom', pattern: 'GB + 9 or 12 digits', checksumAlgo: 'HMRC Mod-97', example: 'GB999999973' },
+    { prefix: 'IT', country: 'Italy', pattern: 'IT + 11 digits', checksumAlgo: 'Luhn Mod-10', example: 'IT00743110157' },
+    { prefix: 'LU', country: 'Luxembourg', pattern: 'LU + 8 digits', checksumAlgo: 'Mod-89', example: 'LU26375245' },
+    { prefix: 'NL', country: 'Netherlands', pattern: 'NL + 9 digits + B + 2', checksumAlgo: 'Mod-97 / 11-proef', example: 'NL004495445B01' },
+    { prefix: 'PL', country: 'Poland', pattern: 'PL + 10-digit NIP', checksumAlgo: 'Weighted Mod-11', example: 'PL5260250995' },
+    { prefix: 'PT', country: 'Portugal', pattern: 'PT + 9-digit NIF', checksumAlgo: 'Weighted Mod-11', example: 'PT501964843' },
+    { prefix: 'SE', country: 'Sweden', pattern: 'SE + 10 digits + 01', checksumAlgo: 'Luhn Mod-10', example: 'SE556016068001' },
+    { prefix: 'SK', country: 'Slovakia', pattern: 'SK + 10 digits', checksumAlgo: 'Mod-11', example: 'SK2022749619' },
+    { prefix: 'IN', country: 'India GSTIN', pattern: '15-char State+PAN+Z+C', checksumAlgo: 'Luhn Mod-36', example: '27AAPFU0939F1ZV' },
+    { prefix: 'AU', country: 'Australia ABN', pattern: '11 digits', checksumAlgo: 'ATO Weighted Mod-89', example: '51 824 753 556' },
+    { prefix: 'CH', country: 'Switzerland UID', pattern: 'CHE-XXX.XXX.XXX MWST', checksumAlgo: 'Mod-11', example: 'CHE-105.805.649 MWST' },
+    { prefix: 'CA', country: 'Canada BN/GST', pattern: '9 digits + RT + 4', checksumAlgo: 'Luhn Mod-10', example: '123456782RT0001' },
+    { prefix: 'US', country: 'United States EIN', pattern: 'XX-XXXXXXX', checksumAlgo: 'IRS Campus Prefix', example: '12-3456789' },
+    { prefix: 'SG', country: 'Singapore GST/UEN', pattern: 'M2/M9 + 7d + A / UEN', checksumAlgo: 'IRAS / ACRA Format', example: 'M2-1234567-A' },
+    { prefix: 'AE', country: 'UAE VAT TRN', pattern: '100 + 12 digits', checksumAlgo: 'FTA 15-Digit Format', example: '100123456789012' },
+    { prefix: 'SA', country: 'Saudi ZATCA TRN', pattern: '3 + 14 digits', checksumAlgo: 'ZATCA 15-Digit Format', example: '300123456789003' },
+    { prefix: 'ZA', country: 'South Africa VAT', pattern: 'ZA + 4 + 9 digits', checksumAlgo: 'SARS 10-Digit Format', example: 'ZA4123456789' },
+];
+
+export const DOMESTIC_ROUTING_REFERENCE: ReadonlyArray<RoutingReferenceEntry> = [
+    { kind: 'us_aba', country: 'United States', railName: 'ABA Routing Transit Number (ACH / Fedwire)', format: '9 digits (XXXX-XXXX-C)', checksum: 'Fed Reserve Weighted Mod-10 + District', example: '021000021' },
+    { kind: 'uk_sort_code', country: 'United Kingdom', railName: 'UK Sort Code (Faster Payments / BACS / CHAPS)', format: '6 digits (XX-XX-XX)', checksum: '6-Digit Clearing Structure', example: '20-00-00' },
+    { kind: 'au_bsb', country: 'Australia', railName: 'BSB Number (NPP / BECS)', format: '6 digits (XXX-XXX)', checksum: 'Bank Group + State + Branch', example: '062-000' },
+    { kind: 'in_ifsc', country: 'India', railName: 'IFSC Code (NEFT / RTGS / IMPS)', format: '11 chars (AAAA-0-BBBBBB)', checksum: 'RBI Fixed-Zero + Bank Code', example: 'SBIN0000691' },
+    { kind: 'ca_eft', country: 'Canada', railName: 'EFT Routing (Institution + Transit)', format: '8–9 digits (0-III-TTTTT)', checksum: 'Institution Directory + 5-Digit Transit', example: '0-003-00012' },
+    { kind: 'nz_bank', country: 'New Zealand', railName: 'Payments NZ Bank Account', format: '15–16 digits (BB-bbbb-AAAAAAA-SS)', checksum: 'NZ Bank ID + Branch + Base + Suffix', example: '01-0123-0123456-00' },
+];
+
+// ============================================================================
+// 13. GLOBAL 1-CLICK SAMPLE PRESETS & SAMPLE SEPA pain.001 XML
 // ============================================================================
 
 export const GLOBAL_VALIDATOR_SAMPLES: ReadonlyArray<{ label: string; value: string; note: string }> = [
     { label: 'DE IBAN (SEPA)', value: 'DE89 3704 0044 0532 0130 00', note: 'Germany Mod-97 Valid' },
-    { label: 'GB IBAN', value: 'GB29 NWBK 6016 1331 9268 19', note: 'UK Mod-97 Valid' },
+    { label: 'FR IBAN + RIB', value: 'FR76 3000 6000 0112 3456 7890 189', note: 'Mod-97 + France National RIB Checksum' },
     { label: 'PK IBAN', value: 'PK36 SCBL 0000 0011 2345 6702', note: 'Pakistan Standard Chartered' },
     { label: 'IBAN Typo Repair', value: 'DE00 3704 0044 0532 0130 00', note: 'Auto-calculates check digits' },
     { label: 'SWIFT Live', value: 'DEUTDEFF500', note: 'Deutsche Bank Frankfurt' },
     { label: 'SWIFT Test Alert', value: 'DEUTDE00XXX', note: 'Triggers Test-BIC fraud alert' },
-    { label: 'EU VAT (DE)', value: 'DE136695976', note: 'Germany ISO 7064 Mod 11,10' },
+    { label: 'AT VAT (Mod-10)', value: 'ATU13585627', note: 'Austria UID Checksum' },
+    { label: 'ES VAT (CIF)', value: 'ESA58818501', note: 'Spain CIF Control Checksum' },
     { label: 'India GSTIN', value: '27AAPFU0939F1ZV', note: 'Maharashtra + Luhn Mod-36' },
+    { label: 'SG GST / UEN', value: 'M2-1234567-A', note: 'Singapore IRAS GST Format' },
     { label: 'Australia ABN', value: '51 824 753 556', note: 'ATO Weighted Mod-89' },
     { label: 'US ABA Routing', value: '021000021', note: 'JPMorgan Chase Fed Mod-10' },
     { label: 'India IFSC', value: 'SBIN0000691', note: 'State Bank of India' },
-    { label: 'UK Sort Code', value: '20-00-00', note: 'Barclays UK' },
+    { label: 'NZ Bank Rail', value: '01-0123-0123456-00', note: 'ANZ New Zealand' },
 ];
 
 export const SAMPLE_BATCH_CSV = `Vendor_Name,Identifier,Secondary_SWIFT
 Berlin Cloud GmbH,de89 3704 0044 0532 0130 00,DEUTDEFF500
-London Agency Ltd,GB29 NWBK 6016 1331 9268 19,NWBKGB2L
+Paris Logistics SAS,FR76 3000 6000 0112 3456 7890 189,BNPAFRPP
 Fraud Test Vendor,DE89370400440532013000,BOFAUS3N
 Karachi Dev Studio,PK36 SCBL 0000 0011 2345 6702,SCBLPKKX
 Broken Checkdigit Co,DE00 3704 0044 0532 0130 00,DEUTDEFF
 Mumbai Tech Pvt Ltd,27AAPFU0939F1ZV,
+Singapore SaaS Pte,M2-1234567-A,
 Sydney Design Pty,51 824 753 556,
 US Payroll Bank,021000021,
+Auckland Studio NZ,01-0123-0123456-00,
 Test SWIFT Red Flag,TESTGB20XXX,
-Duplicate London,GB29NWBK60161331926819,NWBKGB2L`;
+Duplicate Berlin,DE89370400440532013000,DEUTDEFF500`;
+
+export const SAMPLE_SEPA_PAIN001_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.03">
+  <CstmrCdtTrfInitn>
+    <GrpHdr>
+      <MsgId>MSG-2026-TREASURY-001</MsgId>
+      <CreDtTm>2026-12-08T09:30:00Z</CreDtTm>
+      <NbOfTxs>4</NbOfTxs>
+      <CtrlSum>28450.00</CtrlSum>
+      <InitgPty><Nm>Kivaro Europe GmbH</Nm></InitgPty>
+    </GrpHdr>
+    <PmtInf>
+      <CdtTrfTxInf>
+        <Amt><InstdAmt Ccy="EUR">12500.00</InstdAmt></Amt>
+        <CdtrAgt><FinInstnId><BIC>DEUTDEFF500</BIC></FinInstnId></CdtrAgt>
+        <Cdtr><Nm>Berlin Cloud GmbH</Nm></Cdtr>
+        <CdtrAcct><Id><IBAN>DE89370400440532013000</IBAN></Id></CdtrAcct>
+      </CdtTrfTxInf>
+      <CdtTrfTxInf>
+        <Amt><InstdAmt Ccy="EUR">8400.00</InstdAmt></Amt>
+        <CdtrAgt><FinInstnId><BIC>BNPAFRPP</BIC></FinInstnId></CdtrAgt>
+        <Cdtr><Nm>Paris Logistics SAS</Nm></Cdtr>
+        <CdtrAcct><Id><IBAN>FR7630006000011234567890189</IBAN></Id></CdtrAcct>
+      </CdtTrfTxInf>
+      <CdtTrfTxInf>
+        <Amt><InstdAmt Ccy="EUR">4950.00</InstdAmt></Amt>
+        <CdtrAgt><FinInstnId><BIC>BOFAUS3N</BIC></FinInstnId></CdtrAgt>
+        <Cdtr><Nm>Suspicious BEC Wire Vendor</Nm></Cdtr>
+        <CdtrAcct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></CdtrAcct>
+      </CdtTrfTxInf>
+      <CdtTrfTxInf>
+        <Amt><InstdAmt Ccy="EUR">2600.00</InstdAmt></Amt>
+        <CdtrAgt><FinInstnId><BIC>BBVAESMM</BIC></FinInstnId></CdtrAgt>
+        <Cdtr><Nm>Madrid Typo Vendor SL</Nm></Cdtr>
+        <CdtrAcct><Id><IBAN>ES0021000418450200051332</IBAN></Id></CdtrAcct>
+      </CdtTrfTxInf>
+    </PmtInf>
+  </CstmrCdtTrfInitn>
+</Document>`;

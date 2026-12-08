@@ -1,5 +1,5 @@
 /**
- * KivaroTools Client-Side Bank Statement PDF to Clean CSV/Excel Engine (v1.0 - Enterprise Edition)
+ * KivaroTools Client-Side Bank Statement PDF to Clean CSV/Excel Engine (v2.0 - Enterprise Edition)
  *
  * 100% browser-local financial ledger extraction, normalization, mathematical balance
  * reconciliation, multi-month batch deduplication, local categorization, PII masking,
@@ -1082,7 +1082,11 @@ function detectSummaryBalance(
         const tokens = line.match(/(?:\(?[-+]?(?:[$€£¥₹₨₩₦]|PKR|USD|EUR|GBP|INR|AED|SAR|ZAR|Rs\.?)?\s?\d[\d,.\s]*\d(?:\s?(?:DR|CR))?\)?)/gi);
         if (!tokens || tokens.length === 0) continue;
         for (let i = tokens.length - 1; i >= 0; i--) {
-            const parsed = parseFinancialNumber(tokens[i], locale);
+            const rawTok = tokens[i].trim();
+            // Reject bare 4-digit years (e.g., 2026) or unformatted integers without decimal/currency/DR-CR
+            const hasDecimalOrCurrency = /[.,]\d{2}\b|[$€£¥₹₨₩₦]|\b(?:USD|EUR|GBP|PKR|INR|AED|SAR|ZAR|CAD|AUD|Rs\.?|DR|CR)\b/i.test(rawTok);
+            if (!hasDecimalOrCurrency) continue;
+            const parsed = parseFinancialNumber(rawTok, locale);
             if (parsed !== null) return parsed.value;
         }
     }
@@ -1315,21 +1319,42 @@ export function parseBankStatementPages(
                 const numericSpans: Array<{ span: PdfTextSpan; parsed: ParsedNumberToken; cx: number }> = [];
                 const textSpans: PdfTextSpan[] = [];
 
-                // Skip spans belonging to the leading date
+                // Skip spans belonging to the leading date (and optional second Value Date column)
                 let dateConsumed = '';
+                let rawValueDate = '';
+                let checkedValueDate = false;
                 for (const sp of line.items) {
                     const spText = sp.text.trim();
                     if (!spText) continue;
                     if (dateConsumed.length < dateHit.rawDate.length) {
                         dateConsumed = (dateConsumed + ' ' + spText).trim();
-                        // If the span contained both date and extra text, keep the remainder
                         if (spText.length > dateHit.rawDate.length && spText.startsWith(dateHit.rawDate)) {
                             const rem = spText.slice(dateHit.rawDate.length).trim();
                             if (rem) {
-                                textSpans.push({ ...sp, text: rem });
+                                const valDateHit = extractLeadingDate(rem);
+                                if (valDateHit) {
+                                    rawValueDate = valDateHit.rawDate;
+                                    checkedValueDate = true;
+                                    if (valDateHit.rest) textSpans.push({ ...sp, text: valDateHit.rest });
+                                } else {
+                                    textSpans.push({ ...sp, text: rem });
+                                }
                             }
                         }
                         continue;
+                    }
+
+                    // Check if the immediate next span is a Value Date column (common in EU/UK/IN/PK banks)
+                    if (!checkedValueDate && textSpans.length === 0 && numericSpans.length === 0) {
+                        checkedValueDate = true;
+                        const valDateHit = extractLeadingDate(spText);
+                        if (valDateHit) {
+                            rawValueDate = valDateHit.rawDate;
+                            if (valDateHit.rest) {
+                                textSpans.push({ ...sp, text: valDateHit.rest });
+                            }
+                            continue;
+                        }
                     }
 
                     const num = parseFinancialNumber(spText, detectedNumberLocale);
@@ -1459,6 +1484,9 @@ export function parseBankStatementPages(
                 }
 
                 const isoDate = normalizeDateString(dateHit.rawDate, dateOrder, inferredYear, periodStart, periodEnd);
+                const isoValueDate = rawValueDate
+                    ? normalizeDateString(rawValueDate, dateOrder, inferredYear, periodStart, periodEnd)
+                    : undefined;
                 const signedAmount = fromCents(toCents((credit ?? 0) - (debit ?? 0)));
                 const description = options.maskPii ? maskSensitiveFinancialText(rawDesc) : rawDesc;
                 const payee = extractPayeeFromDescription(description);
@@ -1476,6 +1504,7 @@ export function parseBankStatementPages(
                     pageNumber: page.pageNumber,
                     rawDate: dateHit.rawDate,
                     date: isoDate,
+                    valueDate: isoValueDate,
                     description: description || 'Bank Transaction',
                     payee,
                     reference,
@@ -1523,7 +1552,8 @@ export function parseBankStatementPages(
     const { transactions, statementOrder, reconciliation } = reconcileTransactions(
         rawTxList,
         detectedOpeningBalance,
-        detectedClosingBalance
+        detectedClosingBalance,
+        !options.flipSigns
     );
 
     const monthlySummary = buildMonthlySummary(transactions);
@@ -1566,7 +1596,8 @@ export function parseBankStatementPages(
 export function reconcileTransactions(
     inputTransactions: BankTransaction[],
     openingBalance: number | null,
-    closingBalance: number | null
+    closingBalance: number | null,
+    allowSignAutoCorrection = true
 ): {
     transactions: BankTransaction[];
     statementOrder: StatementOrder;
@@ -1637,7 +1668,7 @@ export function reconcileTransactions(
                 tx.balanceDelta = 0;
                 tx.confidence = 99;
                 verifiedRowCount++;
-            } else if (Math.abs(runningBalanceCents - txAmtCents - actualCents) <= 1) {
+            } else if (allowSignAutoCorrection && Math.abs(runningBalanceCents - txAmtCents - actualCents) <= 1) {
                 // Unsigned amount had inverted debit/credit sign — auto-correct using balance proof!
                 const oldDebit = tx.debit;
                 tx.debit = tx.credit;
@@ -2143,7 +2174,7 @@ export function exportBankStatement(
 
     if (options.preset === 'json_structured') {
         const payload = {
-            generator: 'KivaroTools Local Bank Statement Converter v1.0',
+            generator: 'KivaroTools Local Bank Statement Converter v2.0',
             privacy: '100% Client-Side Browser Execution (Zero Server Uploads)',
             metadata: result.metadata,
             reconciliation: result.reconciliation,
@@ -2151,6 +2182,7 @@ export function exportBankStatement(
             categorySummary: result.categorySummary,
             transactions: rows.map((tx) => ({
                 date: formatOutputDate(tx.date, dateFmt),
+                ...(tx.valueDate ? { valueDate: formatOutputDate(tx.valueDate, dateFmt) } : {}),
                 description: cleanText(tx.description),
                 payee: cleanText(tx.payee),
                 category: tx.category,
@@ -2229,9 +2261,9 @@ export function exportBankStatement(
     // Sheet 3: Reconciliation Audit Certificate
     const auditAoa: Array<Array<string | number>> = [
         ['Audit Field', 'Verified Value'],
-        ['Source File', result.metadata.fileName],
-        ['Detected Bank', result.metadata.bankNameGuess],
-        ['Masked Account', result.metadata.accountNumberMasked],
+        ['Source File', sanitizeSpreadsheetCell(result.metadata.fileName, sanitize)],
+        ['Detected Bank', sanitizeSpreadsheetCell(result.metadata.bankNameGuess, sanitize)],
+        ['Masked Account', sanitizeSpreadsheetCell(result.metadata.accountNumberMasked, sanitize)],
         ['Currency', `${result.metadata.currencyCode} (${result.metadata.currencySymbol})`],
         ['Statement Period', `${result.metadata.statementPeriodStart || 'N/A'} to ${result.metadata.statementPeriodEnd || 'N/A'}`],
         ['Pages Processed', result.metadata.pageCount],

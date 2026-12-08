@@ -40,7 +40,7 @@ export const CSP_SECURITY_HEADERS_FAQS = [
     {
         question: 'Which frameworks and web servers can I export configs for?',
         answer:
-            'You can export copy-paste production configs for 10 targets: Next.js (next.config.ts), Cloudflare Pages (_headers), Cloudflare Workers, Nginx, Apache (.htaccess), Vercel (vercel.json), Netlify (netlify.toml), Express.js (Helmet v8), AWS CloudFront ResponseHeadersPolicy JSON, and Raw HTTP headers.',
+            'You can export copy-paste production configs for 12 targets: Next.js (next.config.ts), Next.js App Router Middleware (per-request nonce), Cloudflare Pages (_headers), Cloudflare Workers, Nginx, Apache (.htaccess), Vercel (vercel.json), Netlify (netlify.toml), Express.js (Helmet v8), AWS CloudFront ResponseHeadersPolicy JSON, HTML <meta> tag, and Raw HTTP headers.',
     },
     {
         question: 'Why should object-src be set to none and base-uri to self?',
@@ -88,7 +88,7 @@ export default function CspSecurityHeadersBuilderSeo() {
                 </p>
                 <p className="text-sm sm:text-base leading-relaxed">
                     KivaroTools combines a visual CSP Level 3 builder, a reverse HTTP header parser, an 18-rule OWASP / Google
-                    CSP Evaluator vulnerability linter, a Web Crypto SHA-256/384/512 inline script hasher, and a 10-target
+                    CSP Evaluator vulnerability linter, a Web Crypto SHA-256/384/512 inline script/style hasher, a live CSP Resource URL Simulator, 16 service presets, and a 12-target
                     deployment config generator—all running 100% client-side in your browser.
                 </p>
             </div>

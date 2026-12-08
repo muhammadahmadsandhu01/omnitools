@@ -1929,52 +1929,86 @@ export function restoreAnonymizedAiResponse(
     };
   }
 
-  let workingText = aiResponseText;
   let totalRestoredReplacements = 0;
-  const restoredItems: AiResponseRestoreResult['restoredItems'] = [];
+  const activeVault = vaultEntries.filter((e) => !e.isWhitelisted);
+  const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  const sortedVault = [...vaultEntries].sort(
-    (a, b) => b.tokenKey.length - a.tokenKey.length
-  );
-
-  for (const entry of sortedVault) {
+  // Single-pass lookup prevents restored raw values from being overwritten by later entries
+  const tokenMatchers: Array<{ pattern: string; entry: PiiVaultEntry; exactLower: string; isBracketToken: boolean }> = [];
+  for (const entry of activeVault) {
     const bareToken = entry.tokenKey.replace(/^\[|\]$/g, '');
-    const escapedBare = bareToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedSynthetic = entry.syntheticValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedApplied = entry.appliedReplacement.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-    const patterns: string[] = [`\\[\\s*${escapedBare}\\s*\\]`, `\\b${escapedBare}\\b`];
+    const escapedBare = escapeRe(bareToken);
+    tokenMatchers.push({
+      pattern: `\\[\\s*${escapedBare}\\s*\\]`,
+      entry,
+      exactLower: bareToken.toLowerCase(),
+      isBracketToken: true,
+    });
+    tokenMatchers.push({
+      pattern: `\\b${escapedBare}\\b`,
+      entry,
+      exactLower: bareToken.toLowerCase(),
+      isBracketToken: false,
+    });
     if (entry.syntheticValue && entry.syntheticValue.length >= 4) {
-      patterns.push(escapedSynthetic);
+      tokenMatchers.push({
+        pattern: escapeRe(entry.syntheticValue),
+        entry,
+        exactLower: entry.syntheticValue.toLowerCase(),
+        isBracketToken: false,
+      });
     }
     if (
       entry.appliedReplacement &&
       entry.appliedReplacement !== '████████████' &&
       !entry.appliedReplacement.startsWith('[') &&
-      entry.appliedReplacement.length >= 4
+      entry.appliedReplacement.length >= 4 &&
+      entry.appliedReplacement.toLowerCase() !== entry.syntheticValue.toLowerCase()
     ) {
-      patterns.push(escapedApplied);
-    }
-
-    const combinedRegex = new RegExp(`(?:${patterns.join('|')})`, 'gi');
-    let matchCount = 0;
-    workingText = workingText.replace(combinedRegex, () => {
-      matchCount++;
-      return entry.rawValue;
-    });
-
-    if (matchCount > 0) {
-      totalRestoredReplacements += matchCount;
-      restoredItems.push({
-        tokenMatched: entry.tokenKey,
-        restoredValue: entry.rawValue,
-        entityType: entry.entityType,
-        count: matchCount,
+      tokenMatchers.push({
+        pattern: escapeRe(entry.appliedReplacement),
+        entry,
+        exactLower: entry.appliedReplacement.toLowerCase(),
+        isBracketToken: false,
       });
     }
   }
 
-  const remainingRegex = /\[[A-Z_]+_\d{1,3}\]/g;
+  // Sort longer patterns first so exact tokens win over shorter substrings
+  tokenMatchers.sort((a, b) => b.exactLower.length - a.exactLower.length);
+
+  const countByToken = new Map<string, { entry: PiiVaultEntry; count: number }>();
+  let workingText = aiResponseText;
+  if (tokenMatchers.length > 0) {
+    const singlePassRegex = new RegExp(
+      tokenMatchers.map((m) => `(${m.pattern})`).join('|'),
+      'gi'
+    );
+    workingText = aiResponseText.replace(singlePassRegex, (...args) => {
+      for (let i = 0; i < tokenMatchers.length; i++) {
+        if (args[i + 1] !== undefined) {
+          const entry = tokenMatchers[i].entry;
+          totalRestoredReplacements++;
+          const prev = countByToken.get(entry.tokenKey);
+          if (prev) prev.count++;
+          else countByToken.set(entry.tokenKey, { entry, count: 1 });
+          return entry.rawValue;
+        }
+      }
+      return args[0];
+    });
+  }
+
+  const restoredItems: AiResponseRestoreResult['restoredItems'] = Array.from(countByToken.values()).map(
+    ({ entry, count }) => ({
+      tokenMatched: entry.tokenKey,
+      restoredValue: entry.rawValue,
+      entityType: entry.entityType,
+      count,
+    })
+  );
+
+  const remainingRegex = /\[[A-Z][A-Z0-9_]*_\d{1,4}\]/g;
   const unmatchedSet = new Set<string>();
   let remMatch: RegExpExecArray | null;
   while ((remMatch = remainingRegex.exec(workingText)) !== null) {

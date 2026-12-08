@@ -1,9 +1,9 @@
 /**
- * KivaroTools Client-Side AI Tool & MCP JSON Schema Builder, Validator & Multi-Provider Compiler (v1.0)
+ * KivaroTools Client-Side AI Tool & MCP JSON Schema Builder, Validator & Multi-Provider Compiler (v2.0)
  *
- * 100% browser-local Model Context Protocol (MCP), OpenAI Strict Structured Outputs,
+ * 100% browser-local Model Context Protocol (MCP 2025-06+), OpenAI Strict Structured Outputs,
  * Anthropic Claude Tool Use, Google Gemini Function Declarations, Vercel AI SDK,
- * Zod, Python Pydantic v2, and FastMCP schema studio.
+ * Zod, Python Pydantic v2 (nested BaseModels), and FastMCP schema studio.
  *
  * Zero server uploads. Zero React dependencies. Strict TypeScript.
  */
@@ -69,6 +69,7 @@ export interface AiToolDefinition {
     title?: string;
     description: string;
     strict: boolean;
+    includeOutputSchema?: boolean;
     annotations: McpToolAnnotations;
     properties: SchemaPropertyNode[];
 }
@@ -133,6 +134,7 @@ export const AI_TOOL_PRESETS: readonly AiToolPreset[] = [
             title: 'Search Knowledge Base',
             description: 'Query indexed product and customer records using keyword filters, date bounds, and pagination.',
             strict: true,
+            includeOutputSchema: true,
             annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
             properties: [
                 { id: 'p1', name: 'query', type: 'string', description: 'Natural language or keyword search query.', required: true, minLength: 2, maxLength: 200 },
@@ -162,6 +164,7 @@ export const AI_TOOL_PRESETS: readonly AiToolPreset[] = [
             title: 'Issue Stripe Refund',
             description: 'Refund a settled Stripe charge in full or partially with an audited reason code.',
             strict: true,
+            includeOutputSchema: true,
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
             properties: [
                 { id: 'r1', name: 'charge_id', type: 'string', description: 'Stripe Charge ID starting with ch_.', required: true, pattern: '^ch_[a-zA-Z0-9]{10,32}$', maxLength: 40 },
@@ -180,6 +183,7 @@ export const AI_TOOL_PRESETS: readonly AiToolPreset[] = [
             title: 'Send Email',
             description: 'Dispatch an outbound email to one or more recipients with subject and markdown body.',
             strict: true,
+            includeOutputSchema: false,
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
             properties: [
                 { id: 'e1', name: 'to', type: 'string', description: 'Primary recipient email address.', required: true, format: 'email', maxLength: 160 },
@@ -198,6 +202,7 @@ export const AI_TOOL_PRESETS: readonly AiToolPreset[] = [
             title: 'Create GitHub Issue',
             description: 'Open a tracked bug report or feature request in a GitHub repository.',
             strict: true,
+            includeOutputSchema: true,
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
             properties: [
                 { id: 'g1', name: 'repo', type: 'string', description: 'Repository slug in owner/name format.', required: true, pattern: '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$' },
@@ -217,6 +222,7 @@ export const AI_TOOL_PRESETS: readonly AiToolPreset[] = [
             title: 'Get Weather Forecast',
             description: 'Retrieve current conditions and multi-day weather forecast for a city or coordinates.',
             strict: true,
+            includeOutputSchema: false,
             annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
             properties: [
                 { id: 'w1', name: 'location', type: 'string', description: 'City and country name (e.g., Multan, Pakistan).', required: true, minLength: 2, maxLength: 100 },
@@ -234,12 +240,51 @@ export const AI_TOOL_PRESETS: readonly AiToolPreset[] = [
             title: 'Book Calendar Meeting',
             description: 'Schedule a calendar event with attendees, ISO start/end timestamps, and optional video link.',
             strict: true,
+            includeOutputSchema: true,
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
             properties: [
                 { id: 'c1', name: 'title', type: 'string', description: 'Meeting title shown on invites.', required: true, maxLength: 120 },
                 { id: 'c2', name: 'start_time', type: 'string', description: 'ISO 8601 start timestamp with timezone.', required: true, format: 'date-time' },
                 { id: 'c3', name: 'duration_minutes', type: 'integer', description: 'Meeting length in minutes.', required: true, minimum: 15, maximum: 240 },
                 { id: 'c4', name: 'attendees', type: 'array', itemType: 'string', description: 'List of attendee email addresses.', required: true },
+            ],
+        },
+    },
+    {
+        id: 'slack_post_message',
+        label: 'Slack Post Message',
+        category: 'Communication',
+        definition: {
+            name: 'slack_post_message',
+            title: 'Post Slack Message',
+            description: 'Post a formatted alert or thread reply to a Slack channel using its channel ID.',
+            strict: true,
+            includeOutputSchema: true,
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+            properties: [
+                { id: 's1', name: 'channel_id', type: 'string', description: 'Slack channel ID starting with C or G.', required: true, pattern: '^[CG][A-Z0-9]{8,12}$', maxLength: 16 },
+                { id: 's2', name: 'text', type: 'string', description: 'Plain or mrkdwn message body.', required: true, minLength: 1, maxLength: 4000 },
+                { id: 's3', name: 'thread_ts', type: 'string', description: 'Optional parent thread timestamp.', required: true, nullable: true, maxLength: 32 },
+                { id: 's4', name: 'notify_channel', type: 'boolean', description: 'Whether to prepend @here alert.', required: true, defaultValue: 'false' },
+            ],
+        },
+    },
+    {
+        id: 'jira_create_ticket',
+        label: 'Jira Create Ticket',
+        category: 'DevOps',
+        definition: {
+            name: 'jira_create_ticket',
+            title: 'Create Jira Ticket',
+            description: 'Create a tracked engineering task, bug, or story in a Jira project board.',
+            strict: true,
+            includeOutputSchema: true,
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+            properties: [
+                { id: 'j1', name: 'project_key', type: 'string', description: 'Uppercase Jira project key (e.g., ENG, SEC).', required: true, pattern: '^[A-Z]{2,10}$', maxLength: 10 },
+                { id: 'j2', name: 'issue_type', type: 'string', description: 'Jira issue category.', required: true, enumValues: ['Bug', 'Task', 'Story', 'Epic'] },
+                { id: 'j3', name: 'summary', type: 'string', description: 'Concise ticket summary line.', required: true, minLength: 5, maxLength: 180 },
+                { id: 'j4', name: 'story_points', type: 'integer', description: 'Estimated effort in Fibonacci story points.', required: true, nullable: true, minimum: 1, maximum: 21 },
             ],
         },
     },
@@ -258,11 +303,13 @@ export function buildPropertySchemaObject(
     mode: 'standard' | 'openai_strict' | 'gemini'
 ): Record<string, unknown> {
     const schema: Record<string, unknown> = {};
+    // In OpenAI Strict mode, optional fields (!node.required) are emitted as required + nullable
+    const effectiveNullable = Boolean(node.nullable) || (mode === 'openai_strict' && !node.required);
 
     if (mode === 'gemini') {
         schema.type = node.type.toUpperCase();
-        if (node.nullable) schema.nullable = true;
-    } else if (node.nullable) {
+        if (effectiveNullable) schema.nullable = true;
+    } else if (effectiveNullable) {
         schema.type = [node.type, 'null'];
     } else {
         schema.type = node.type;
@@ -366,8 +413,21 @@ export function buildRootJsonSchema(
     return root;
 }
 
+export function buildMcpOutputSchema(): Record<string, unknown> {
+    return {
+        type: 'object',
+        properties: {
+            ok: { type: 'boolean', description: 'Whether the tool call succeeded.' },
+            data: { type: 'object', description: 'Structured result payload returned by the tool.' },
+            error: { type: ['string', 'null'], description: 'Error message if ok is false.' },
+        },
+        required: ['ok', 'error'],
+        additionalProperties: false,
+    };
+}
+
 // ============================================================================
-// 4. 3-WAY REVERSE IMPORTER (SAMPLE JSON / OPENAI / CLAUDE / MCP)
+// 4. 3-WAY REVERSE IMPORTER (SAMPLE JSON / OPENAI / CLAUDE / MCP / GEMINI)
 // ============================================================================
 
 let nodeIdSeq = 1;
@@ -426,10 +486,11 @@ function inferNodeFromValue(name: string, val: unknown): SchemaPropertyNode {
     }
     const strVal = String(val);
     let format: StringFormat = '';
-    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(strVal)) format = 'email';
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(strVal)) format = 'email';
     else if (/^https?:\/\//.test(strVal)) format = 'uri';
     else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(strVal)) format = 'date-time';
-    else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(strVal)) format = 'uuid';
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(strVal)) format = 'date';
+    else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(strVal)) format = 'uuid';
 
     return {
         id: nextNodeId(),
@@ -497,14 +558,6 @@ function parseJsonSchemaProperties(
     return nodes;
 }
 
-/**
- * Auto-detects and imports:
- * 1) OpenAI Tool JSON ({ type: "function", function: { name, description, strict, parameters } })
- * 2) Anthropic Tool JSON ({ name, description, input_schema })
- * 3) MCP Tool JSON ({ name, description, inputSchema, annotations })
- * 4) Google Gemini FunctionDeclaration ({ name, description, parameters })
- * 5) Raw sample JSON payload ({ orderId: "ORD-1", amount: 42.5 })
- */
 export function reverseImportToAiTool(rawJson: string): AiToolDefinition {
     const parsed = JSON.parse(rawJson);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -514,7 +567,6 @@ export function reverseImportToAiTool(rawJson: string): AiToolDefinition {
     const obj = parsed as Record<string, unknown>;
     const base = createDefaultAiToolDefinition();
 
-    // Case 1: OpenAI wrapper { type: 'function', function: {...} }
     const fnObj =
         obj.type === 'function' && obj.function && typeof obj.function === 'object'
             ? (obj.function as Record<string, unknown>)
@@ -531,6 +583,7 @@ export function reverseImportToAiTool(rawJson: string): AiToolDefinition {
             title: typeof fnObj.title === 'string' ? fnObj.title : undefined,
             description: typeof fnObj.description === 'string' ? fnObj.description : 'Imported AI tool schema.',
             strict: fnObj.strict !== undefined ? Boolean(fnObj.strict) : true,
+            includeOutputSchema: Boolean(fnObj.outputSchema),
             annotations: {
                 readOnlyHint: Boolean(ann.readOnlyHint),
                 destructiveHint: Boolean(ann.destructiveHint),
@@ -541,7 +594,6 @@ export function reverseImportToAiTool(rawJson: string): AiToolDefinition {
         };
     }
 
-    // Case 2: Raw JSON Schema itself ({ type: 'object', properties: {...} })
     if (obj.properties && typeof obj.properties === 'object') {
         return {
             ...base,
@@ -551,11 +603,12 @@ export function reverseImportToAiTool(rawJson: string): AiToolDefinition {
         };
     }
 
-    // Case 3: Sample JSON payload -> infer schema properties
     return {
         name: 'custom_inferred_tool',
+        title: 'Custom Inferred Tool',
         description: 'Auto-inferred AI tool schema from sample JSON payload.',
         strict: true,
+        includeOutputSchema: false,
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         properties: Object.entries(obj).map(([k, v]) => inferNodeFromValue(k, v)),
     };
@@ -588,7 +641,7 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
         score -= penalty;
     };
 
-    // Rule 1: Tool name format (MCP / OpenAI / Anthropic / Gemini universal regex)
+    // Rule 1 (TOOL-001): Tool name format
     if (!def.name.trim() || !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(def.name.trim())) {
         push(
             {
@@ -603,7 +656,7 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
         );
     }
 
-    // Rule 2: Tool description quality
+    // Rule 2 & 3 (TOOL-002 / TOOL-003): Description length & token economy
     if (!def.description.trim() || def.description.trim().length < 15) {
         push(
             {
@@ -630,13 +683,14 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
         );
     }
 
-    // Rule 3: Duplicate parameter names & recursive checks
+    // Rules 4–14: Recursive parameter checks
     const walk = (nodes: SchemaPropertyNode[], prefix: string) => {
         const seen = new Set<string>();
         for (const node of nodes) {
             const pName = node.name.trim();
             const path = prefix ? `${prefix}.${pName || '(unnamed)'}` : pName || '(unnamed)';
 
+            // Rule 4 (PROP-001): Empty parameter name
             if (!pName) {
                 push(
                     {
@@ -652,6 +706,22 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                 continue;
             }
 
+            // Rule 5 (PROP-004): Invalid identifier characters in parameter name
+            if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(pName)) {
+                push(
+                    {
+                        ruleCode: 'PROP-004',
+                        provider: 'all',
+                        severity: 'error',
+                        path,
+                        message: `Parameter "${pName}" contains characters invalid in Python/TypeScript/JSON identifiers.`,
+                        fixHint: 'Use letters, digits, and underscores only (must not start with a digit).',
+                    },
+                    10
+                );
+            }
+
+            // Rule 6 (PROP-002): Duplicate parameter names
             if (seen.has(pName)) {
                 push(
                     {
@@ -667,6 +737,7 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
             }
             seen.add(pName);
 
+            // Rule 7 (PROP-003): Missing parameter description
             if (!node.description.trim()) {
                 push(
                     {
@@ -681,7 +752,7 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                 );
             }
 
-            // OpenAI Strict Mode rule: every property must be in `required` (use nullable for optional!)
+            // Rule 8 (OAI-001): OpenAI Strict Mode requires every property in required[]
             if (def.strict && !node.required) {
                 push(
                     {
@@ -690,13 +761,62 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                         severity: 'error',
                         path,
                         message: `OpenAI strict:true requires "${pName}" to be in the required[] array (mark it required + nullable instead of optional).`,
-                        fixHint: 'Click "Auto-Fix for OpenAI Strict" to set required=true and nullable=true.',
+                        fixHint: 'Click "1-Click Auto-Fix All Providers" to set required=true and nullable=true.',
                     },
                     10
                 );
             }
 
-            // Gemini unsupported keywords check
+            // Rule 9 (REGEX-001): Invalid regex syntax in pattern
+            if (node.pattern) {
+                try {
+                    new RegExp(node.pattern);
+                } catch {
+                    push(
+                        {
+                            ruleCode: 'REGEX-001',
+                            provider: 'all',
+                            severity: 'error',
+                            path,
+                            message: `Invalid regular expression pattern "/${node.pattern}/" on "${pName}".`,
+                            fixHint: 'Fix the regex syntax so runtime validators and Zod/Pydantic do not throw.',
+                        },
+                        12
+                    );
+                }
+            }
+
+            // Rule 10 (BOUNDS-001): minLength > maxLength
+            if (node.minLength !== undefined && node.maxLength !== undefined && node.minLength > node.maxLength) {
+                push(
+                    {
+                        ruleCode: 'BOUNDS-001',
+                        provider: 'all',
+                        severity: 'error',
+                        path,
+                        message: `Impossible string length bounds on "${pName}": minLength (${node.minLength}) > maxLength (${node.maxLength}).`,
+                        fixHint: 'Ensure minLength is less than or equal to maxLength.',
+                    },
+                    10
+                );
+            }
+
+            // Rule 11 (BOUNDS-002): minimum > maximum
+            if (node.minimum !== undefined && node.maximum !== undefined && node.minimum > node.maximum) {
+                push(
+                    {
+                        ruleCode: 'BOUNDS-002',
+                        provider: 'all',
+                        severity: 'error',
+                        path,
+                        message: `Impossible numeric bounds on "${pName}": minimum (${node.minimum}) > maximum (${node.maximum}).`,
+                        fixHint: 'Ensure minimum is less than or equal to maximum.',
+                    },
+                    10
+                );
+            }
+
+            // Rule 12 (GEM-001): Gemini unsupported string constraints info
             if (node.pattern || node.minLength !== undefined || node.maxLength !== undefined) {
                 push(
                     {
@@ -711,7 +831,7 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                 );
             }
 
-            // Safety guardrail: Destructive tool with unconstrained string
+            // Rule 13 (SEC-001): Safety guardrail for destructive tools
             if (
                 def.annotations.destructiveHint &&
                 node.type === 'string' &&
@@ -732,7 +852,7 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                 );
             }
 
-            // Empty nested object warning
+            // Rule 14 (OAI-002): Empty nested object warning
             if (node.type === 'object' && (!node.children || node.children.length === 0)) {
                 push(
                     {
@@ -755,7 +875,7 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
 
     walk(def.properties, '');
 
-    // MCP annotation sanity check
+    // Rule 15 (MCP-001): Conflicting MCP annotations
     if (def.annotations.readOnlyHint && def.annotations.destructiveHint) {
         push(
             {
@@ -771,6 +891,22 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
     }
 
     const stats = countNodesAndDepth(def.properties);
+
+    // Rule 16 (OAI-003): OpenAI Strict hard nesting depth (<= 5) & parameter count (<= 100) limits
+    if (stats.maxDepth > 5 || stats.count > 100) {
+        push(
+            {
+                ruleCode: 'OAI-003',
+                provider: 'openai_strict',
+                severity: 'error',
+                path: 'properties',
+                message: `Schema exceeds OpenAI Strict Structured Outputs limits (depth=${stats.maxDepth}, max 5; params=${stats.count}, max 100).`,
+                fixHint: 'Flatten deeply nested objects or split into smaller focused tools.',
+            },
+            15
+        );
+    }
+
     const mcpJsonStr = JSON.stringify({
         name: def.name,
         description: def.description,
@@ -817,9 +953,6 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
     };
 }
 
-/**
- * 1-Click Auto-Fix for universal MCP + OpenAI Strict + Claude + Gemini compatibility.
- */
 export function autoFixAiToolDefinition(def: AiToolDefinition): AiToolDefinition {
     const cleanName =
         def.name
@@ -832,19 +965,39 @@ export function autoFixAiToolDefinition(def: AiToolDefinition): AiToolDefinition
     const fixNodes = (nodes: SchemaPropertyNode[]): SchemaPropertyNode[] =>
         nodes
             .filter((n) => n.name.trim().length > 0)
-            .map((n) => ({
-                ...n,
-                name: n.name.trim(),
-                description: n.description.trim() || `Parameter ${n.name.trim()} (${n.type}).`,
-                // OpenAI strict compatibility: optional fields become required + nullable
-                required: true,
-                nullable: !n.required ? true : Boolean(n.nullable),
-                maxLength:
-                    def.annotations.destructiveHint && n.type === 'string' && !n.enumValues?.length && !n.pattern && n.maxLength === undefined
-                        ? 500
-                        : n.maxLength,
-                children: n.children ? fixNodes(n.children) : undefined,
-            }));
+            .map((n) => {
+                const safePropName = n.name.trim().replace(/[^a-zA-Z0-9_]/g, '_').replace(/^(\d)/, '_$1');
+                const minLen = n.minLength;
+                const maxLen =
+                    n.maxLength !== undefined && minLen !== undefined && minLen > n.maxLength
+                        ? minLen
+                        : def.annotations.destructiveHint && n.type === 'string' && !n.enumValues?.length && !n.pattern && n.maxLength === undefined
+                            ? 500
+                            : n.maxLength;
+                const minVal = n.minimum;
+                const maxVal = n.maximum !== undefined && minVal !== undefined && minVal > n.maximum ? minVal : n.maximum;
+                let safePattern = n.pattern;
+                if (safePattern) {
+                    try {
+                        new RegExp(safePattern);
+                    } catch {
+                        safePattern = undefined;
+                    }
+                }
+                return {
+                    ...n,
+                    name: safePropName,
+                    description: n.description.trim() || `Parameter ${safePropName} (${n.type}).`,
+                    required: true,
+                    nullable: !n.required ? true : Boolean(n.nullable),
+                    minLength: minLen,
+                    maxLength: maxLen,
+                    minimum: minVal,
+                    maximum: maxVal,
+                    pattern: safePattern,
+                    children: n.children ? fixNodes(n.children) : undefined,
+                };
+            });
 
     return {
         ...def,
@@ -863,12 +1016,50 @@ export function autoFixAiToolDefinition(def: AiToolDefinition): AiToolDefinition
 }
 
 // ============================================================================
-// 6. LIVE TOOL-CALL PAYLOAD VALIDATOR & MOCK ARGUMENT GENERATOR
+// 6. LIVE TOOL-CALL PAYLOAD VALIDATOR (WITH REAL STRING FORMAT CHECKS) & MOCKS
 // ============================================================================
+
+function validateStringFormat(val: string, format: StringFormat): string | null {
+    if (!format) return null;
+    if (format === 'email') {
+        return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val) ? null : `Invalid email address "${val}".`;
+    }
+    if (format === 'uri') {
+        return /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(val) ? null : `Invalid URI "${val}" (expected http:// or https://).`;
+    }
+    if (format === 'uuid') {
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val)
+            ? null
+            : `Invalid UUID "${val}".`;
+    }
+    if (format === 'date') {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return `Invalid ISO date "${val}" (expected YYYY-MM-DD).`;
+        const [y, m, d] = val.split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        const ok = dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+        return ok ? null : `Invalid calendar date "${val}".`;
+    }
+    if (format === 'date-time') {
+        const re = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i;
+        if (!re.test(val) || Number.isNaN(Date.parse(val))) {
+            return `Invalid ISO 8601 date-time "${val}" (expected e.g. 2026-06-15T14:30:00Z).`;
+        }
+        return null;
+    }
+    if (format === 'ipv4') {
+        const parts = val.split('.');
+        const ok =
+            parts.length === 4 &&
+            parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255 && String(Number(p)) === p);
+        return ok ? null : `Invalid IPv4 address "${val}".`;
+    }
+    return null;
+}
 
 function validateValueAgainstNode(
     val: unknown,
     node: SchemaPropertyNode,
+    disallowAdditional: boolean,
     path: string,
     issues: PayloadValidationIssue[]
 ): void {
@@ -893,13 +1084,17 @@ function validateValueAgainstNode(
         if (node.maxLength !== undefined && val.length > node.maxLength) {
             issues.push({ path, message: `String length ${val.length} exceeds maxLength (${node.maxLength}).` });
         }
+        if (node.format) {
+            const fmtErr = validateStringFormat(val, node.format);
+            if (fmtErr) issues.push({ path, message: fmtErr });
+        }
         if (node.pattern) {
             try {
                 if (!new RegExp(node.pattern).test(val)) {
                     issues.push({ path, message: `String "${val}" does not match pattern /${node.pattern}/.` });
                 }
             } catch {
-                // Ignore invalid user regex
+                issues.push({ path, message: `Invalid regex pattern /${node.pattern}/ in schema.` });
             }
         }
         return;
@@ -938,7 +1133,7 @@ function validateValueAgainstNode(
         val.forEach((item, idx) => {
             const itemPath = `${path}[${idx}]`;
             if (itemType === 'object' && node.children) {
-                validateObjectAgainstNodes(item, node.children, true, itemPath, issues);
+                validateObjectAgainstNodes(item, node.children, disallowAdditional, itemPath, issues);
             } else if (itemType === 'integer' && (typeof item !== 'number' || !Number.isInteger(item))) {
                 issues.push({ path: itemPath, message: `Expected integer item, received ${typeof item}.` });
             } else if (itemType !== 'integer' && typeof item !== itemType) {
@@ -949,7 +1144,7 @@ function validateValueAgainstNode(
     }
 
     if (node.type === 'object') {
-        validateObjectAgainstNodes(val, node.children || [], true, path, issues);
+        validateObjectAgainstNodes(val, node.children || [], disallowAdditional, path, issues);
     }
 }
 
@@ -977,7 +1172,7 @@ function validateObjectAgainstNodes(
             }
             continue;
         }
-        validateValueAgainstNode(obj[key], node, p, issues);
+        validateValueAgainstNode(obj[key], node, disallowAdditional, p, issues);
     }
 
     if (disallowAdditional) {
@@ -1024,17 +1219,30 @@ function generateMockValue(node: SchemaPropertyNode): unknown {
         if (node.format === 'uuid') return '550e8400-e29b-41d4-a716-446655440000';
         if (node.format === 'ipv4') return '192.0.2.1';
         if (node.pattern === '^[A-Z]{2}$') return 'US';
+        if (node.pattern === '^[A-Z]{2,10}$') return 'ENG';
+        if (node.pattern === '^[CG][A-Z0-9]{8,12}$') return 'C0123456789';
         if (node.pattern && node.pattern.startsWith('^ch_')) return 'ch_3Q9xK2LkdIwHu7ix';
         if (node.pattern && node.pattern.includes('/')) return 'kivarotools/core';
-        return node.defaultValue || `sample_${node.name}`;
+        let base = node.defaultValue || `sample_${node.name}`;
+        if (node.minLength !== undefined && base.length < node.minLength) {
+            base = base.padEnd(node.minLength, '_');
+        }
+        if (node.maxLength !== undefined && node.maxLength >= 0 && base.length > node.maxLength) {
+            base = base.slice(0, node.maxLength);
+        }
+        return base;
     }
     if (node.type === 'integer') {
-        if (node.defaultValue && Number.isInteger(Number(node.defaultValue))) return Number(node.defaultValue);
-        return node.minimum !== undefined ? Math.ceil(node.minimum) : 10;
+        let v = node.defaultValue && Number.isInteger(Number(node.defaultValue)) ? Number(node.defaultValue) : 10;
+        if (node.minimum !== undefined && v < node.minimum) v = Math.ceil(node.minimum);
+        if (node.maximum !== undefined && v > node.maximum) v = Math.floor(node.maximum);
+        return v;
     }
     if (node.type === 'number') {
-        if (node.defaultValue && Number.isFinite(Number(node.defaultValue))) return Number(node.defaultValue);
-        return node.minimum !== undefined ? node.minimum : 49.99;
+        let v = node.defaultValue && Number.isFinite(Number(node.defaultValue)) ? Number(node.defaultValue) : 49.99;
+        if (node.minimum !== undefined && v < node.minimum) v = node.minimum;
+        if (node.maximum !== undefined && v > node.maximum) v = node.maximum;
+        return v;
     }
     if (node.type === 'boolean') {
         return node.defaultValue === 'true';
@@ -1070,8 +1278,22 @@ export function generateMockToolCallPayload(def: AiToolDefinition): string {
 }
 
 // ============================================================================
-// 7. 10-TARGET MULTI-PROVIDER CODE & SCHEMA EXPORTERS
+// 7. 10-TARGET MULTI-PROVIDER CODE & SCHEMA EXPORTERS (HYPHEN-SAFE + NESTED PYDANTIC)
 // ============================================================================
+
+function escapePyDoc(s: string): string {
+    return s.replace(/\\/g, '\\\\').replace(/"""/g, '\\"\\"\\"').replace(/"$/, '\\"');
+}
+
+function escapeJsDoc(s: string): string {
+    return s.replace(/\*\//g, '*\\/');
+}
+
+function toSafeIdentifier(raw: string): string {
+    const cleaned = raw.trim().replace(/[^a-zA-Z0-9_]+/g, '_').replace(/^_+/, '');
+    if (!cleaned) return 'ai_tool';
+    return /^[0-9]/.test(cleaned) ? `tool_${cleaned}` : cleaned;
+}
 
 function toPascalCase(snake: string): string {
     return (
@@ -1094,6 +1316,8 @@ function buildZodExpr(node: SchemaPropertyNode, indent = '  '): string {
             else if (node.format === 'uri') expr += '.url()';
             else if (node.format === 'uuid') expr += '.uuid()';
             else if (node.format === 'date-time') expr += '.datetime()';
+            else if (node.format === 'date') expr += '.date()';
+            else if (node.format === 'ipv4') expr += '.ip({ version: "v4" })';
             if (node.minLength !== undefined) expr += `.min(${node.minLength})`;
             if (node.maxLength !== undefined) expr += `.max(${node.maxLength})`;
             if (node.pattern) expr += `.regex(/${node.pattern.replace(/\//g, '\\/')}/)`;
@@ -1112,7 +1336,7 @@ function buildZodExpr(node: SchemaPropertyNode, indent = '  '): string {
         const it = node.itemType || 'string';
         if (it === 'object' && node.children && node.children.length > 0) {
             const inner = node.children
-                .map((c) => `${indent}  ${c.name}: ${buildZodExpr(c, indent + '  ')},`)
+                .map((c) => `${indent}  ${toSafeIdentifier(c.name)}: ${buildZodExpr(c, indent + '  ')},`)
                 .join('\n');
             expr = `z.array(z.object({\n${inner}\n${indent}}))`;
         } else {
@@ -1127,7 +1351,7 @@ function buildZodExpr(node: SchemaPropertyNode, indent = '  '): string {
         }
     } else if (node.type === 'object') {
         const inner = (node.children || [])
-            .map((c) => `${indent}  ${c.name}: ${buildZodExpr(c, indent + '  ')},`)
+            .map((c) => `${indent}  ${toSafeIdentifier(c.name)}: ${buildZodExpr(c, indent + '  ')},`)
             .join('\n');
         expr = `z.object({\n${inner}\n${indent}})`;
     }
@@ -1155,7 +1379,7 @@ function buildTsTypeExpr(node: SchemaPropertyNode, indent = '  '): string {
         const it = node.itemType || 'string';
         if (it === 'object' && node.children && node.children.length > 0) {
             const inner = node.children
-                .map((c) => `${indent}  ${c.name}${c.required ? '' : '?'}: ${buildTsTypeExpr(c, indent + '  ')};`)
+                .map((c) => `${indent}  ${toSafeIdentifier(c.name)}${c.required ? '' : '?'}: ${buildTsTypeExpr(c, indent + '  ')};`)
                 .join('\n');
             expr = `Array<{\n${inner}\n${indent}}>`;
         } else {
@@ -1164,7 +1388,7 @@ function buildTsTypeExpr(node: SchemaPropertyNode, indent = '  '): string {
         }
     } else if (node.type === 'object') {
         const inner = (node.children || [])
-            .map((c) => `${indent}  ${c.name}${c.required ? '' : '?'}: ${buildTsTypeExpr(c, indent + '  ')};`)
+            .map((c) => `${indent}  ${toSafeIdentifier(c.name)}${c.required ? '' : '?'}: ${buildTsTypeExpr(c, indent + '  ')};`)
             .join('\n');
         expr = `{\n${inner}\n${indent}}`;
     }
@@ -1172,24 +1396,60 @@ function buildTsTypeExpr(node: SchemaPropertyNode, indent = '  '): string {
     return expr;
 }
 
-function pyTypeForNode(node: SchemaPropertyNode): string {
-    let base = 'str';
+function pyBaseTypeForNode(node: SchemaPropertyNode, nestedModelName?: string): string {
     if (node.type === 'string') {
         if (node.enumValues && node.enumValues.length > 0) {
-            base = `Literal[${node.enumValues.map((e) => JSON.stringify(e)).join(', ')}]`;
-        } else {
-            base = 'str';
+            return `Literal[${node.enumValues.map((e) => JSON.stringify(e)).join(', ')}]`;
         }
-    } else if (node.type === 'integer') base = 'int';
-    else if (node.type === 'number') base = 'float';
-    else if (node.type === 'boolean') base = 'bool';
-    else if (node.type === 'array') {
-        const map: Record<string, string> = { string: 'str', integer: 'int', number: 'float', boolean: 'bool', object: 'dict[str, Any]' };
-        base = `list[${map[node.itemType || 'string'] || 'str'}]`;
-    } else if (node.type === 'object') {
-        base = 'dict[str, Any]';
+        return 'str';
     }
-    return node.nullable || !node.required ? `Optional[${base}]` : base;
+    if (node.type === 'integer') return 'int';
+    if (node.type === 'number') return 'float';
+    if (node.type === 'boolean') return 'bool';
+    if (node.type === 'array') {
+        if (node.itemType === 'object' && nestedModelName) return `list[${nestedModelName}]`;
+        const map: Record<string, string> = { string: 'str', integer: 'int', number: 'float', boolean: 'bool', object: 'dict[str, Any]' };
+        return `list[${map[node.itemType || 'string'] || 'str'}]`;
+    }
+    if (node.type === 'object') {
+        return nestedModelName || 'dict[str, Any]';
+    }
+    return 'str';
+}
+
+function buildPydanticModels(def: AiToolDefinition, rootClassName: string): string {
+    const nestedClasses: string[] = [];
+
+    const emitModel = (className: string, nodes: SchemaPropertyNode[], doc: string): string => {
+        const lines: string[] = [];
+        for (const p of nodes) {
+            if (!p.name.trim()) continue;
+            const safeField = toSafeIdentifier(p.name);
+            let nestedName: string | undefined;
+            if ((p.type === 'object' || (p.type === 'array' && p.itemType === 'object')) && p.children && p.children.length > 0) {
+                nestedName = `${className}${toPascalCase(safeField)}`;
+                nestedClasses.push(emitModel(nestedName, p.children, p.description.trim() || `Nested ${safeField} model.`));
+            }
+            const base = pyBaseTypeForNode(p, nestedName);
+            const pyType = p.nullable || !p.required ? `Optional[${base}]` : base;
+
+            const fieldArgs: string[] = [];
+            if (!p.required || p.nullable) fieldArgs.push('default=None');
+            else fieldArgs.push('...');
+            if (p.description.trim()) fieldArgs.push(`description=${JSON.stringify(p.description.trim())}`);
+            if (p.minLength !== undefined) fieldArgs.push(`min_length=${p.minLength}`);
+            if (p.maxLength !== undefined) fieldArgs.push(`max_length=${p.maxLength}`);
+            if (p.pattern) fieldArgs.push(`pattern=${JSON.stringify(p.pattern)}`);
+            if (p.minimum !== undefined) fieldArgs.push(`ge=${p.minimum}`);
+            if (p.maximum !== undefined) fieldArgs.push(`le=${p.maximum}`);
+
+            lines.push(`    ${safeField}: ${pyType} = Field(${fieldArgs.join(', ')})`);
+        }
+        return `class ${className}(BaseModel):\n    """${escapePyDoc(doc)}"""\n    model_config = ConfigDict(extra=${def.strict ? "'forbid'" : "'ignore'"})\n\n${lines.join('\n') || '    pass'}`;
+    };
+
+    const rootModel = emitModel(rootClassName, def.properties, def.description);
+    return [...nestedClasses, rootModel].join('\n\n\n');
 }
 
 export function exportAiToolSchema(
@@ -1197,15 +1457,17 @@ export function exportAiToolSchema(
     target: AiExportTargetId
 ): { fileName: string; language: string; code: string } {
     const safeSlug = def.name.trim() || 'ai_tool';
+    const safeIdent = toSafeIdentifier(safeSlug);
     const pascal = toPascalCase(safeSlug);
 
     switch (target) {
         case 'mcp_json': {
-            const obj = {
+            const obj: Record<string, unknown> = {
                 name: safeSlug,
-                ...(def.title ? { title: def.title } : {}),
+                ...(def.title?.trim() ? { title: def.title.trim() } : {}),
                 description: def.description,
                 inputSchema: buildRootJsonSchema(def, 'standard'),
+                ...(def.includeOutputSchema ? { outputSchema: buildMcpOutputSchema() } : {}),
                 annotations: def.annotations,
             };
             return { fileName: `${safeSlug}.mcp.json`, language: 'json', code: JSON.stringify(obj, null, 2) };
@@ -1214,8 +1476,11 @@ export function exportAiToolSchema(
         case 'mcp_ts_sdk': {
             const zodFields = def.properties
                 .filter((p) => p.name.trim())
-                .map((p) => `    ${p.name.trim()}: ${buildZodExpr(p, '    ')},`)
+                .map((p) => `    ${toSafeIdentifier(p.name)}: ${buildZodExpr(p, '    ')},`)
                 .join('\n');
+            const outputBlock = def.includeOutputSchema
+                ? `\n    outputSchema: {\n      ok: z.boolean().describe("Whether the tool call succeeded."),\n      data: z.record(z.unknown()).describe("Structured result payload."),\n      error: z.string().nullable().describe("Error message if ok is false."),\n    },`
+                : '';
             const code = `// Model Context Protocol (@modelcontextprotocol/sdk) — Generated by KivaroTools
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -1225,17 +1490,17 @@ const server = new McpServer({ name: 'my-mcp-server', version: '1.0.0' });
 server.registerTool(
   ${JSON.stringify(safeSlug)},
   {
-    title: ${JSON.stringify(def.title || pascal)},
+    title: ${JSON.stringify(def.title?.trim() || pascal)},
     description: ${JSON.stringify(def.description)},
     inputSchema: {
 ${zodFields}
-    },
+    },${outputBlock}
     annotations: ${JSON.stringify(def.annotations)},
   },
   async (args) => {
-    // TODO: Implement tool execution logic
+    const payload = { ok: true, data: args, error: null };
     return {
-      content: [{ type: 'text', text: JSON.stringify({ ok: true, args }) }],
+      content: [{ type: 'text', text: JSON.stringify(payload) }],${def.includeOutputSchema ? '\n      structuredContent: payload,' : ''}
     };
   }
 );`;
@@ -1243,26 +1508,44 @@ ${zodFields}
         }
 
         case 'mcp_python_fastmcp': {
-            const pyParams = def.properties
-                .filter((p) => p.name.trim())
-                .map((p) => `    ${p.name.trim()}: ${pyTypeForNode(p)},`)
+            const validProps = def.properties.filter((p) => p.name.trim());
+            // Python syntax rule: required params (no default) MUST precede optional params (= None)
+            const reqProps = validProps.filter((p) => p.required && !p.nullable);
+            const optProps = validProps.filter((p) => !p.required || p.nullable);
+            const ordered = [...reqProps, ...optProps];
+            const pyParams = ordered
+                .map((p) => {
+                    const isOpt = !p.required || p.nullable;
+                    const base = pyBaseTypeForNode(p);
+                    const pyType = isOpt ? `Optional[${base}]` : base;
+                    const suffix = isOpt ? ' = None' : '';
+                    return `    ${toSafeIdentifier(p.name)}: ${pyType}${suffix},`;
+                })
                 .join('\n');
             const code = `# FastMCP Python Server Tool — Generated by KivaroTools
 from typing import Any, Literal, Optional
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 mcp = FastMCP("my-mcp-server")
 
 @mcp.tool(
     name=${JSON.stringify(safeSlug)},
+    title=${JSON.stringify(def.title?.trim() || pascal)},
     description=${JSON.stringify(def.description)},
+    annotations=ToolAnnotations(
+        readOnlyHint=${def.annotations.readOnlyHint ? 'True' : 'False'},
+        destructiveHint=${def.annotations.destructiveHint ? 'True' : 'False'},
+        idempotentHint=${def.annotations.idempotentHint ? 'True' : 'False'},
+        openWorldHint=${def.annotations.openWorldHint ? 'True' : 'False'},
+    ),
 )
-async def ${safeSlug}(
+async def ${safeIdent}(
 ${pyParams}
 ) -> dict[str, Any]:
-    """${def.description}"""
+    """${escapePyDoc(def.description)}"""
     return {"ok": True}`;
-            return { fileName: `${safeSlug}_fastmcp.py`, language: 'python', code };
+            return { fileName: `${safeIdent}_fastmcp.py`, language: 'python', code };
         }
 
         case 'openai_strict': {
@@ -1299,15 +1582,15 @@ ${pyParams}
         case 'vercel_ai_sdk': {
             const zodFields = def.properties
                 .filter((p) => p.name.trim())
-                .map((p) => `    ${p.name.trim()}: ${buildZodExpr(p, '    ')},`)
+                .map((p) => `    ${toSafeIdentifier(p.name)}: ${buildZodExpr(p, '    ')},`)
                 .join('\n');
             const code = `// Vercel AI SDK Tool — Generated by KivaroTools
 import { tool } from 'ai';
 import { z } from 'zod';
 
-export const ${safeSlug}Tool = tool({
+export const ${safeIdent}Tool = tool({
   description: ${JSON.stringify(def.description)},
-  parameters: z.object({
+  inputSchema: z.object({
 ${zodFields}
   }),
   execute: async (args) => {
@@ -1320,40 +1603,27 @@ ${zodFields}
         case 'zod_ts': {
             const zodFields = def.properties
                 .filter((p) => p.name.trim())
-                .map((p) => `  ${p.name.trim()}: ${buildZodExpr(p, '  ')},`)
+                .map((p) => `  ${toSafeIdentifier(p.name)}: ${buildZodExpr(p, '  ')},`)
                 .join('\n');
             const code = `import { z } from 'zod';\n\nexport const ${pascal}Schema = z.object({\n${zodFields}\n})${def.strict ? '.strict()' : ''};\n\nexport type ${pascal}Input = z.infer<typeof ${pascal}Schema>;`;
             return { fileName: `${safeSlug}.zod.ts`, language: 'typescript', code };
         }
 
         case 'pydantic_v2': {
-            const pyFields = def.properties
-                .filter((p) => p.name.trim())
-                .map((p) => {
-                    const fieldArgs: string[] = [];
-                    if (!p.required || p.nullable) fieldArgs.push('default=None');
-                    else fieldArgs.push('...');
-                    if (p.description.trim()) fieldArgs.push(`description=${JSON.stringify(p.description.trim())}`);
-                    if (p.minLength !== undefined) fieldArgs.push(`min_length=${p.minLength}`);
-                    if (p.maxLength !== undefined) fieldArgs.push(`max_length=${p.maxLength}`);
-                    if (p.minimum !== undefined) fieldArgs.push(`ge=${p.minimum}`);
-                    if (p.maximum !== undefined) fieldArgs.push(`le=${p.maximum}`);
-                    return `    ${p.name.trim()}: ${pyTypeForNode(p)} = Field(${fieldArgs.join(', ')})`;
-                })
-                .join('\n');
-            const code = `from typing import Any, Literal, Optional\nfrom pydantic import BaseModel, ConfigDict, Field\n\nclass ${pascal}Input(BaseModel):\n    """${def.description}"""\n    model_config = ConfigDict(extra=${def.strict ? "'forbid'" : "'ignore'"})\n\n${pyFields || '    pass'}`;
-            return { fileName: `${safeSlug}_pydantic.py`, language: 'python', code };
+            const modelsCode = buildPydanticModels(def, `${pascal}Input`);
+            const code = `from typing import Any, Literal, Optional\nfrom pydantic import BaseModel, ConfigDict, Field\n\n${modelsCode}`;
+            return { fileName: `${safeIdent}_pydantic.py`, language: 'python', code };
         }
 
         case 'typescript_interface': {
             const tsFields = def.properties
                 .filter((p) => p.name.trim())
                 .map((p) => {
-                    const doc = p.description.trim() ? `  /** ${p.description.trim()} */\n` : '';
-                    return `${doc}  ${p.name.trim()}${p.required ? '' : '?'}: ${buildTsTypeExpr(p, '  ')};`;
+                    const doc = p.description.trim() ? `  /** ${escapeJsDoc(p.description.trim())} */\n` : '';
+                    return `${doc}  ${toSafeIdentifier(p.name)}${p.required ? '' : '?'}: ${buildTsTypeExpr(p, '  ')};`;
                 })
                 .join('\n');
-            const code = `/**\n * ${def.description}\n */\nexport interface ${pascal}Input {\n${tsFields}\n}`;
+            const code = `/**\n * ${escapeJsDoc(def.description)}\n */\nexport interface ${pascal}Input {\n${tsFields}\n}`;
             return { fileName: `${safeSlug}.types.ts`, language: 'typescript', code };
         }
     }

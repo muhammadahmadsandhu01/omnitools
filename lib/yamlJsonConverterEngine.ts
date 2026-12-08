@@ -1,6 +1,6 @@
 /**
  * KivaroTools — YAML ↔ JSON Converter, CST Validator & DevOps Linter Engine
- * File: lib/yamlJsonEngine.ts
+ * File: lib/yamlJsonConverterEngine.ts
  *
  * 100% Client-Side, Zero-Dependency TypeScript Engine (v2.7.0-enterprise):
  * 1. Bidirectional Conversion (YAML → JSON, JSON/JSONC/NDJSON → YAML, Auto-Detect).
@@ -968,12 +968,36 @@ interface ParsedYamlLine {
   trimmed: string;
 }
 
-function cloneYamlNode(val: unknown): unknown {
+function cloneYamlNode(
+  val: unknown,
+  budget?: { remaining: number; exceeded: boolean }
+): unknown {
+  if (budget) {
+    if (budget.remaining <= 0) {
+      budget.exceeded = true;
+      return null;
+    }
+    budget.remaining--;
+  }
   if (val === null || typeof val !== 'object') return val;
-  if (Array.isArray(val)) return val.map(cloneYamlNode);
+  if (Array.isArray(val)) {
+    const arr: unknown[] = [];
+    for (let i = 0; i < val.length; i++) {
+      if (budget && budget.remaining <= 0) {
+        budget.exceeded = true;
+        break;
+      }
+      arr.push(cloneYamlNode(val[i], budget));
+    }
+    return arr;
+  }
   const copy: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-    copy[k] = cloneYamlNode(v);
+    if (budget && budget.remaining <= 0) {
+      budget.exceeded = true;
+      break;
+    }
+    copy[k] = cloneYamlNode(v, budget);
   }
   return copy;
 }
@@ -1123,6 +1147,7 @@ export function parseYamlStream(
 
   const documents: unknown[] = [];
   const anchors = new Map<string, unknown>();
+  const aliasNodeBudget = { remaining: MAX_ALIAS_EXPANSIONS * 10, exceeded: false };
 
   for (const group of docLineGroups) {
     // Strip any empty blank lines outside block scalars
@@ -1164,7 +1189,22 @@ export function parseYamlStream(
         });
         return null;
       }
-      return cloneYamlNode(anchors.get(aliasName));
+      const cloned = cloneYamlNode(anchors.get(aliasName), aliasNodeBudget);
+      if (aliasNodeBudget.exceeded) {
+        diagnosticsOut.push({
+          id: `yaml-alias-bomb-nodes-${lineNum}`,
+          severity: 'error',
+          code: 'YAML_ALIAS_EXPANSION_LIMIT',
+          message: `Expanded alias node budget (${MAX_ALIAS_EXPANSIONS * 10} nodes) exceeded ("Billion Laughs" DoS protection).`,
+          line: lineNum,
+          column: colNum,
+          keyPath,
+          snippet: `*${aliasName}`,
+          suggestion: 'Reduce exponential or deeply nested alias expansions.',
+        });
+        return null;
+      }
+      return cloned;
     }
 
     function consumeBlockScalar(indicator: string, parentIndent: number): string {
@@ -2382,14 +2422,18 @@ export function exportYamlJsonAuditCsv(result: YamlJsonConversionResult): string
     ]);
   }
 
-  return [
-    headers.map(escapeCsvCell).join(','),
-    ...rows.map((r) => r.map(escapeCsvCell).join(',')),
-  ].join('\r\n');
+  return (
+    '\uFEFF' +
+    [
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map((r) => r.map(escapeCsvCell).join(',')),
+    ].join('\r\n')
+  );
 }
 
 function escapeXmlStr(str: string): string {
   return str
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

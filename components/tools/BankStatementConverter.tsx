@@ -42,6 +42,7 @@ import {
     categorizeTransaction,
     convertBankStatementPdf,
     exportBankStatement,
+    extractPayeeFromDescription,
     MAX_BATCH_FILES,
     MAX_PDF_FILE_BYTES,
     mergeParsedStatements,
@@ -182,12 +183,14 @@ export default function BankStatementConverter() {
 
     const recalculateResult = (
         base: BankStatementParseResult,
-        updatedTransactions: BankTransaction[]
+        updatedTransactions: BankTransaction[],
+        allowSignAutoCorrection = false
     ): BankStatementParseResult => {
         const { transactions, statementOrder, reconciliation } = reconcileTransactions(
             updatedTransactions,
             base.metadata.detectedOpeningBalance,
-            base.metadata.detectedClosingBalance
+            base.metadata.detectedClosingBalance,
+            allowSignAutoCorrection
         );
         return {
             ...base,
@@ -199,7 +202,14 @@ export default function BankStatementConverter() {
         };
     };
 
-    const processFiles = async (targetFiles: File[], passwordOverride?: string) => {
+    const processFiles = async (
+        targetFiles: File[],
+        overrides: {
+            password?: string;
+            dateFormat?: DateFormatPreference;
+            numberLocale?: NumberLocalePreference;
+        } = {}
+    ) => {
         if (targetFiles.length === 0) return;
         setIsProcessing(true);
         setError(null);
@@ -214,12 +224,12 @@ export default function BankStatementConverter() {
                 const ab = await f.arrayBuffer();
                 try {
                     const parsed = await convertBankStatementPdf(new Uint8Array(ab), f.name, {
-                        dateFormat,
-                        numberLocale,
+                        dateFormat: overrides.dateFormat ?? dateFormat,
+                        numberLocale: overrides.numberLocale ?? numberLocale,
                         flipSigns,
                         maskPii,
                         customRules,
-                        password: passwordOverride || pdfPassword || undefined,
+                        password: overrides.password || pdfPassword || undefined,
                         enableOcrFallback,
                         onOcrProgress: (info) => setOcrProgress(info),
                     });
@@ -330,6 +340,9 @@ export default function BankStatementConverter() {
             if ('debit' in patch || 'credit' in patch) {
                 mergedTx.amount = Number(((mergedTx.credit ?? 0) - (mergedTx.debit ?? 0)).toFixed(2));
             }
+            if ('description' in patch && typeof patch.description === 'string') {
+                mergedTx.payee = extractPayeeFromDescription(patch.description);
+            }
             return mergedTx;
         });
         setResult(recalculateResult(result, updated));
@@ -417,9 +430,14 @@ export default function BankStatementConverter() {
             dateFormatOutput,
         });
         if (exported.textContent) {
-            await navigator.clipboard.writeText(exported.textContent.replace(/^\uFEFF/, ''));
-            setCopiedCsv(true);
-            setTimeout(() => setCopiedCsv(false), 2000);
+            try {
+                await navigator.clipboard.writeText(exported.textContent.replace(/^\uFEFF/, ''));
+                setCopiedCsv(true);
+                setStatusMessage('Copied clean CSV to clipboard.');
+                setTimeout(() => setCopiedCsv(false), 2000);
+            } catch {
+                setStatusMessage('Clipboard access blocked by browser. Use Download CSV instead.');
+            }
         }
     };
 
@@ -499,8 +517,8 @@ export default function BankStatementConverter() {
                         }
                     }}
                     className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 sm:px-6 py-8 text-center transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${isDragging
-                            ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30'
-                            : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-[#0a0f1a]/60 hover:border-blue-500 dark:hover:border-blue-500'
+                        ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30'
+                        : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-[#0a0f1a]/60 hover:border-blue-500 dark:hover:border-blue-500'
                         }`}
                     onClick={() => fileInputRef.current?.click()}
                 >
@@ -513,6 +531,7 @@ export default function BankStatementConverter() {
                         className="hidden"
                         onChange={(e) => {
                             if (e.target.files?.length) handleFileDropOrSelect(e.target.files);
+                            e.target.value = '';
                         }}
                     />
                     <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600/10 text-blue-600 dark:text-blue-400 mb-3">
@@ -581,7 +600,7 @@ export default function BankStatementConverter() {
                             onChange={(e) => {
                                 const v = e.target.value as DateFormatPreference;
                                 setDateFormat(v);
-                                if (files.length > 0) void processFiles(files);
+                                if (files.length > 0) void processFiles(files, { dateFormat: v });
                             }}
                             className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200"
                         >
@@ -605,7 +624,7 @@ export default function BankStatementConverter() {
                             onChange={(e) => {
                                 const v = e.target.value as NumberLocalePreference;
                                 setNumberLocale(v);
-                                if (files.length > 0) void processFiles(files);
+                                if (files.length > 0) void processFiles(files, { numberLocale: v });
                             }}
                             className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200"
                         >
@@ -654,7 +673,7 @@ export default function BankStatementConverter() {
                             />
                             <button
                                 type="button"
-                                onClick={() => void processFiles(files, pdfPassword)}
+                                onClick={() => void processFiles(files, { password: pdfPassword })}
                                 className="rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-1.5 text-sm font-semibold text-white transition"
                             >
                                 Unlock Locally
@@ -731,8 +750,8 @@ export default function BankStatementConverter() {
 
                         <div
                             className={`col-span-2 lg:col-span-1 rounded-2xl border p-4 ${result.reconciliation.isFullyReconciled
-                                    ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40'
-                                    : 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/40'
+                                ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40'
+                                : 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/40'
                                 }`}
                         >
                             <div className="flex items-center justify-between">
@@ -747,8 +766,8 @@ export default function BankStatementConverter() {
                             </div>
                             <div
                                 className={`mt-1 text-base font-bold ${result.reconciliation.isFullyReconciled
-                                        ? 'text-emerald-700 dark:text-emerald-300'
-                                        : 'text-amber-700 dark:text-amber-300'
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : 'text-amber-700 dark:text-amber-300'
                                     }`}
                             >
                                 {result.reconciliation.isFullyReconciled
@@ -848,8 +867,8 @@ export default function BankStatementConverter() {
                                     type="button"
                                     onClick={() => setActiveTab('ledger')}
                                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === 'ledger'
-                                            ? 'bg-blue-600 text-white'
-                                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        ? 'bg-blue-600 text-white'
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                         }`}
                                 >
                                     <Table2 className="w-3.5 h-3.5" />
@@ -859,8 +878,8 @@ export default function BankStatementConverter() {
                                     type="button"
                                     onClick={() => setActiveTab('analytics')}
                                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === 'analytics'
-                                            ? 'bg-blue-600 text-white'
-                                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        ? 'bg-blue-600 text-white'
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                         }`}
                                 >
                                     <BarChart3 className="w-3.5 h-3.5" />
@@ -870,8 +889,8 @@ export default function BankStatementConverter() {
                                     type="button"
                                     onClick={() => setActiveTab('rules')}
                                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === 'rules'
-                                            ? 'bg-blue-600 text-white'
-                                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        ? 'bg-blue-600 text-white'
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                         }`}
                                 >
                                     <Layers className="w-3.5 h-3.5" />
@@ -925,8 +944,8 @@ export default function BankStatementConverter() {
                                                     setPageIndex(0);
                                                 }}
                                                 className={`rounded-lg px-2.5 py-1.5 font-semibold transition ${filterMode === key
-                                                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                                     }`}
                                             >
                                                 {label}
@@ -955,10 +974,10 @@ export default function BankStatementConverter() {
                                                 <tr
                                                     key={tx.id}
                                                     className={`${tx.excluded || tx.isDuplicate
-                                                            ? 'opacity-45 bg-slate-50/70 dark:bg-slate-900/40'
-                                                            : tx.reconciliationStatus === 'mismatch'
-                                                                ? 'bg-rose-50/60 dark:bg-rose-950/30'
-                                                                : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/30'
+                                                        ? 'opacity-45 bg-slate-50/70 dark:bg-slate-900/40'
+                                                        : tx.reconciliationStatus === 'mismatch'
+                                                            ? 'bg-rose-50/60 dark:bg-rose-950/30'
+                                                            : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/30'
                                                         }`}
                                                 >
                                                     <td className="py-2 px-3 font-mono whitespace-nowrap text-slate-700 dark:text-slate-300">

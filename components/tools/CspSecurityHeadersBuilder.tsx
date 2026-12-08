@@ -20,6 +20,7 @@ import {
     ClipboardPaste,
     Share2,
     Bug,
+    Globe,
 } from 'lucide-react';
 import {
     ALL_CSP_DIRECTIVES,
@@ -34,12 +35,15 @@ import {
     createDefaultSecurityHeadersConfig,
     exportDeploymentConfig,
     generateCspNonce,
+    mergeCspTokens,
     mergeServicePreset,
     normalizeCspToken,
+    simulateCspResourceCheck,
     parseCspString,
     parseRawHttpHeadersBlock,
     serializeCsp,
     type CspDirectiveName,
+    type CspResourceType,
     type CspViolationRecommendation,
     type HardeningDiffReport,
     type ExportTargetId,
@@ -51,6 +55,7 @@ import {
 
 const EXPORT_TARGETS: Array<{ id: ExportTargetId; label: string }> = [
     { id: 'nextjs_config', label: 'Next.js (next.config.ts)' },
+    { id: 'nextjs_middleware', label: 'Next.js Middleware (Nonce)' },
     { id: 'cloudflare_headers', label: 'Cloudflare Pages (_headers)' },
     { id: 'cloudflare_worker', label: 'Cloudflare Worker' },
     { id: 'nginx', label: 'Nginx (nginx.conf)' },
@@ -135,6 +140,9 @@ export default function CspSecurityHeadersBuilder() {
     );
     const [violationRecs, setViolationRecs] = useState<CspViolationRecommendation[]>([]);
     const [violationError, setViolationError] = useState<string | null>(null);
+    const [simUrl, setSimUrl] = useState<string>('https://js.stripe.com/v3/');
+    const [simType, setSimType] = useState<CspResourceType>('script');
+    const [simOrigin, setSimOrigin] = useState<string>('https://app.example.com');
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -153,6 +161,10 @@ export default function CspSecurityHeadersBuilder() {
     const exported = useMemo(
         () => exportDeploymentConfig(config, exportTarget),
         [config, exportTarget]
+    );
+    const simResult = useMemo(
+        () => simulateCspResourceCheck(config, simUrl, simType, simOrigin),
+        [config, simUrl, simType, simOrigin]
     );
 
     const handleApplyPreset = (presetId: string) => {
@@ -177,12 +189,16 @@ export default function CspSecurityHeadersBuilder() {
     };
 
     const handleCopyShareLink = async () => {
-        const token = encodeConfigToShareToken(config);
-        const url = `${window.location.origin}${window.location.pathname}#cfg=${token}`;
-        await navigator.clipboard.writeText(url);
-        setCopiedShare(true);
-        setStatusMessage('Copied shareable policy URL to clipboard.');
-        setTimeout(() => setCopiedShare(false), 2000);
+        try {
+            const token = encodeConfigToShareToken(config);
+            const url = `${window.location.origin}${window.location.pathname}#cfg=${token}`;
+            await navigator.clipboard.writeText(url);
+            setCopiedShare(true);
+            setStatusMessage('Copied shareable policy URL to clipboard.');
+            setTimeout(() => setCopiedShare(false), 2000);
+        } catch {
+            setStatusMessage('Clipboard permission blocked — copy the URL from your address bar.');
+        }
     };
 
     const handleAnalyzeViolation = () => {
@@ -217,7 +233,7 @@ export default function CspSecurityHeadersBuilder() {
 
         setConfig((prev) => {
             const existing = prev.cspDirectives[dir] || [];
-            const merged = Array.from(new Set([...existing, ...tokens]));
+            const merged = mergeCspTokens(existing, tokens);
             return {
                 ...prev,
                 cspDirectives: {
@@ -262,7 +278,7 @@ export default function CspSecurityHeadersBuilder() {
         if (!trimmed) return;
         const looksLikeMultiHeader =
             trimmed.includes('\n') &&
-            /(strict-transport-security|x-frame-options|x-content-type-options|referrer-policy|permissions-policy)/i.test(
+            /(strict-transport-security|x-frame-options|x-content-type-options|referrer-policy|permissions-policy|cross-origin-opener-policy|cross-origin-embedder-policy|cross-origin-resource-policy|x-dns-prefetch-control|content-security-policy-report-only)/i.test(
                 trimmed
             );
         if (looksLikeMultiHeader) {
@@ -298,10 +314,14 @@ export default function CspSecurityHeadersBuilder() {
     };
 
     const handleCopyExport = async () => {
-        await navigator.clipboard.writeText(exported.code);
-        setCopiedCode(true);
-        setStatusMessage(`Copied ${exported.fileName} to clipboard.`);
-        setTimeout(() => setCopiedCode(false), 2000);
+        try {
+            await navigator.clipboard.writeText(exported.code);
+            setCopiedCode(true);
+            setStatusMessage(`Copied ${exported.fileName} to clipboard.`);
+            setTimeout(() => setCopiedCode(false), 2000);
+        } catch {
+            setStatusMessage('Clipboard permission blocked — use the Download button instead.');
+        }
     };
 
     const handleDownloadExport = () => {
@@ -363,7 +383,7 @@ export default function CspSecurityHeadersBuilder() {
                 <div className="rounded-3xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20 p-5 space-y-3">
                     <div className="flex items-center justify-between">
                         <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Paste Raw CSP String or Full HTTP Response Headers (`curl -I`)
+                            Paste Raw CSP String or Full HTTP Response Headers (<code className="font-mono">curl -I</code>)
                         </h2>
                         <button
                             type="button"
@@ -426,16 +446,16 @@ export default function CspSecurityHeadersBuilder() {
                             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
                                 <span
                                     className={`rounded-full px-2.5 py-0.5 font-semibold ${audit.hstsPreloadEligible
-                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                                         }`}
                                 >
                                     HSTS Preload: {audit.hstsPreloadEligible ? 'Eligible' : 'Not Eligible'}
                                 </span>
                                 <span
                                     className={`rounded-full px-2.5 py-0.5 font-semibold ${audit.crossOriginIsolatedReady
-                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                                         }`}
                                 >
                                     crossOriginIsolated: {audit.crossOriginIsolatedReady ? 'Ready' : 'Standard'}
@@ -547,7 +567,7 @@ export default function CspSecurityHeadersBuilder() {
                                 ['headers', 'HTTP & Permissions Headers', ShieldCheck],
                                 ['audit', `OWASP Audit (${audit.findings.length})`, ShieldAlert],
                                 ['crypto', 'SHA Hash & Nonce Studio', KeyRound],
-                                ['violations', 'Violation JSON Debugger', Bug],
+                                ['violations', 'URL Simulator & Violation Debugger', Bug],
                             ] as const
                         ).map(([tabId, label, Icon]) => (
                             <button
@@ -555,8 +575,8 @@ export default function CspSecurityHeadersBuilder() {
                                 type="button"
                                 onClick={() => setActiveTab(tabId)}
                                 className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === tabId
-                                        ? 'bg-blue-600 text-white'
-                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    ? 'bg-blue-600 text-white'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                     }`}
                             >
                                 <Icon className="w-3.5 h-3.5" />
@@ -622,8 +642,8 @@ export default function CspSecurityHeadersBuilder() {
                                                     type="button"
                                                     onClick={() => handleToggleValueless(dir.name)}
                                                     className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${isActive
-                                                            ? 'bg-emerald-600 text-white'
-                                                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                                        ? 'bg-emerald-600 text-white'
+                                                        : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                                                         }`}
                                                 >
                                                     {isActive ? 'Enabled' : 'Disabled'}
@@ -638,8 +658,8 @@ export default function CspSecurityHeadersBuilder() {
                                                         <span
                                                             key={tok}
                                                             className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-mono text-[11px] font-semibold ${tok === "'unsafe-inline'" || tok === "'unsafe-eval'" || tok === '*'
-                                                                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
-                                                                    : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                                                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                                                : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
                                                                 }`}
                                                         >
                                                             {tok}
@@ -814,6 +834,9 @@ export default function CspSecurityHeadersBuilder() {
                                         <option value="same-origin">same-origin</option>
                                         <option value="strict-origin">strict-origin</option>
                                         <option value="origin-when-cross-origin">origin-when-cross-origin</option>
+                                        <option value="origin">origin</option>
+                                        <option value="no-referrer-when-downgrade">no-referrer-when-downgrade</option>
+                                        <option value="unsafe-url">unsafe-url (Insecure)</option>
                                         <option value="OMIT">Omit Header</option>
                                     </select>
                                 </label>
@@ -893,6 +916,26 @@ export default function CspSecurityHeadersBuilder() {
                                         }
                                         className="rounded text-blue-600"
                                     />
+                                </label>
+
+                                <label className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-1.5 block sm:col-span-2">
+                                    <span className="font-mono font-bold text-slate-900 dark:text-white block">
+                                        X-DNS-Prefetch-Control
+                                    </span>
+                                    <select
+                                        value={config.xDnsPrefetchControl}
+                                        onChange={(e) =>
+                                            setConfig((p) => ({
+                                                ...p,
+                                                xDnsPrefetchControl: e.target.value as SecurityHeadersConfig['xDnsPrefetchControl'],
+                                            }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                                    >
+                                        <option value="off">off (Block speculative DNS prefetch)</option>
+                                        <option value="on">on (Allow DNS prefetch)</option>
+                                        <option value="OMIT">Omit Header</option>
+                                    </select>
                                 </label>
                             </div>
                         </div>
@@ -1045,13 +1088,22 @@ export default function CspSecurityHeadersBuilder() {
                                                     {hashVal}
                                                 </div>
                                             </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleAddToken('script-src', hashVal)}
-                                                className="rounded-lg bg-blue-600/10 hover:bg-blue-600 hover:text-white px-2.5 py-1 text-[11px] font-bold text-blue-700 dark:text-blue-300 transition shrink-0"
-                                            >
-                                                + Add to script-src
-                                            </button>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleAddToken('script-src', hashVal)}
+                                                    className="rounded-lg bg-blue-600/10 hover:bg-blue-600 hover:text-white px-2.5 py-1 text-[11px] font-bold text-blue-700 dark:text-blue-300 transition"
+                                                >
+                                                    + script-src
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleAddToken('style-src', hashVal)}
+                                                    className="rounded-lg border border-slate-200 dark:border-slate-700 hover:border-blue-500 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition"
+                                                >
+                                                    + style-src
+                                                </button>
+                                            </div>
                                         </div>
                                     ))}
                                 </div>
@@ -1100,89 +1152,158 @@ export default function CspSecurityHeadersBuilder() {
                     </div>
                 )}
 
-                {/* TAB 5: CSP Violation JSON Debugger */}
+                {/* TAB 5: Live CSP Resource URL Simulator & Violation JSON Debugger */}
                 {activeTab === 'violations' && (
-                    <div className="p-5 grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        <div className="space-y-3">
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                                Paste CSP Violation Report JSON (report-uri or Reporting API)
-                            </h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
-                                Paste violation payloads from browser DevTools, Sentry, or Cloudflare Logs to get exact safe directive fixes in 1 click.
-                            </p>
-                            <textarea
-                                rows={8}
-                                value={violationJson}
-                                onChange={(e) => setViolationJson(e.target.value)}
-                                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3 font-mono text-xs text-slate-900 dark:text-white"
-                            />
-                            <button
-                                type="button"
-                                onClick={handleAnalyzeViolation}
-                                className="rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white transition"
-                            >
-                                Analyze Violation &amp; Suggest Fix
-                            </button>
-                            {violationError && (
-                                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{violationError}</p>
-                            )}
+                    <div className="p-5 space-y-6">
+                        {/* Live CSP Resource URL Allow / Block Simulator */}
+                        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                    <Globe className="w-4 h-4 text-blue-600" />
+                                    Live CSP Resource URL Simulator (Test Allow / Block Before Deploying)
+                                </h3>
+                                <span
+                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${simResult.allowed
+                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                        }`}
+                                >
+                                    {simResult.allowed ? 'ALLOWED' : 'BLOCKED'}
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs">
+                                <select
+                                    aria-label="Resource Type"
+                                    value={simType}
+                                    onChange={(e) => setSimType(e.target.value as CspResourceType)}
+                                    className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-semibold"
+                                >
+                                    <option value="script">Script (&lt;script&gt;)</option>
+                                    <option value="style">Stylesheet (&lt;link&gt;)</option>
+                                    <option value="img">Image (&lt;img&gt;)</option>
+                                    <option value="font">Web Font (@font-face)</option>
+                                    <option value="connect">Fetch / XHR / WS</option>
+                                    <option value="frame">Iframe (&lt;iframe&gt;)</option>
+                                    <option value="media">Audio / Video</option>
+                                    <option value="worker">Web Worker</option>
+                                    <option value="form">Form Action</option>
+                                </select>
+                                <input
+                                    type="text"
+                                    aria-label="Resource URL to test"
+                                    value={simUrl}
+                                    onChange={(e) => setSimUrl(e.target.value)}
+                                    placeholder="https://js.stripe.com/v3/"
+                                    className="md:col-span-6 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
+                                />
+                                <input
+                                    type="text"
+                                    aria-label="Your Site Origin"
+                                    value={simOrigin}
+                                    onChange={(e) => setSimOrigin(e.target.value)}
+                                    placeholder="https://app.example.com"
+                                    className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
+                                />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <p className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                                    {simResult.reason}
+                                </p>
+                                {!simResult.allowed && simResult.suggestedToken && (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleAddToken(simResult.suggestedDirective, simResult.suggestedToken || undefined)}
+                                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition"
+                                    >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        Allow {simResult.suggestedToken} in {simResult.suggestedDirective}
+                                    </button>
+                                )}
+                            </div>
                         </div>
 
-                        <div className="space-y-3">
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                                Recommended Directive Fixes ({violationRecs.length})
-                            </h3>
-                            {violationRecs.length === 0 ? (
-                                <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500">
-                                    Click &ldquo;Analyze Violation &amp; Suggest Fix&rdquo; to inspect blocked origins and apply safe fixes.
-                                </div>
-                            ) : (
-                                <div className="space-y-3">
-                                    {violationRecs.map((rec, idx) => (
-                                        <div
-                                            key={idx}
-                                            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2"
-                                        >
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-400">
-                                                    {rec.directive}
-                                                </span>
-                                                <span className="font-mono text-[11px] text-slate-500 break-all">
-                                                    blocked: {rec.blockedUri}
-                                                </span>
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div className="space-y-3">
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                    Paste CSP Violation Report JSON (report-uri or Reporting API)
+                                </h3>
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    Paste violation payloads from browser DevTools, Sentry, or Cloudflare Logs to get exact safe directive fixes in 1 click.
+                                </p>
+                                <textarea
+                                    rows={8}
+                                    value={violationJson}
+                                    onChange={(e) => setViolationJson(e.target.value)}
+                                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3 font-mono text-xs text-slate-900 dark:text-white"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={handleAnalyzeViolation}
+                                    className="rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white transition"
+                                >
+                                    Analyze Violation &amp; Suggest Fix
+                                </button>
+                                {violationError && (
+                                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{violationError}</p>
+                                )}
+                            </div>
+
+                            <div className="space-y-3">
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                    Recommended Directive Fixes ({violationRecs.length})
+                                </h3>
+                                {violationRecs.length === 0 ? (
+                                    <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500">
+                                        Click &ldquo;Analyze Violation &amp; Suggest Fix&rdquo; to inspect blocked origins and apply safe fixes.
+                                    </div>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {violationRecs.map((rec, idx) => (
+                                            <div
+                                                key={idx}
+                                                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2"
+                                            >
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-400">
+                                                        {rec.directive}
+                                                    </span>
+                                                    <span className="font-mono text-[11px] text-slate-500 break-all">
+                                                        blocked: {rec.blockedUri}
+                                                    </span>
+                                                </div>
+                                                <p className="text-xs text-slate-700 dark:text-slate-300">{rec.explanation}</p>
+                                                {rec.warning && (
+                                                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                                                        ⚠ {rec.warning}
+                                                    </p>
+                                                )}
+                                                {rec.recommendedToken && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleAddToken(rec.directive, rec.recommendedToken || undefined)}
+                                                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition"
+                                                    >
+                                                        <Plus className="w-3.5 h-3.5" />
+                                                        Apply: Add {rec.recommendedToken} to {rec.directive}
+                                                    </button>
+                                                )}
                                             </div>
-                                            <p className="text-xs text-slate-700 dark:text-slate-300">{rec.explanation}</p>
-                                            {rec.warning && (
-                                                <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                                                    ⚠ {rec.warning}
-                                                </p>
-                                            )}
-                                            {rec.recommendedToken && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleAddToken(rec.directive, rec.recommendedToken || undefined)}
-                                                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition"
-                                                >
-                                                    <Plus className="w-3.5 h-3.5" />
-                                                    Apply: Add {rec.recommendedToken} to {rec.directive}
-                                                </button>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     </div>
                 )}
             </div>
 
-            {/* 11-Target Production Deployment Config Exporter */}
+            {/* 12-Target Production Deployment Config Exporter */}
             <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 sm:p-6 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                             <FileCode2 className="w-4 h-4 text-blue-600" />
-                            Production Deployment Config Exporter (11 Targets)
+                            Production Deployment Config Exporter (12 Targets)
                         </h2>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                             Drop-in configuration ready for edge networks, Node.js, and reverse proxies.
@@ -1215,8 +1336,8 @@ export default function CspSecurityHeadersBuilder() {
                             type="button"
                             onClick={() => setExportTarget(t.id)}
                             className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${exportTarget === t.id
-                                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                 }`}
                         >
                             {t.label}

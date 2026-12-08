@@ -5,27 +5,32 @@ export const GLOBAL_PAYMENT_VALIDATOR_FAQS = [
     {
         question: 'Which countries and banking standards are supported by this validator?',
         answer:
-            'KivaroTools validates all 89 official ISO 13616 IBAN countries (with SEPA membership detection), ISO 9362 SWIFT/BIC codes across 240+ ISO countries, 35+ Global VAT/GST/Tax IDs (all EU-27, UK GB, India GSTIN, Australia ABN, US EIN, UAE/Saudi TRN, Switzerland CHE-UID, Canada BN/GST, South Africa VAT), and 5 domestic bank routing rails (US ABA RTN, UK Sort Code, Australia BSB, India IFSC, and Canada EFT Transit).',
+            'KivaroTools validates all 89 official ISO 13616 IBAN countries (with SEPA membership detection and National BBAN checksums for FR, IT, ES, NL, BE, PT, and NO), ISO 9362 SWIFT/BIC codes across 240+ ISO countries, 36+ Global VAT/GST/Tax IDs (all EU-27, UK GB, India GSTIN, Australia ABN, US EIN, UAE/Saudi TRN, Switzerland CHE-UID, Canada BN/GST, South Africa VAT, and Singapore GST/UEN), and 6 domestic bank routing rails (US ABA RTN, UK Sort Code, Australia BSB, India IFSC, Canada EFT Transit, and New Zealand Bank Account).',
     },
     {
         question: 'Does this tool check real mathematical checksums or only basic length?',
         answer:
-            'It runs real mathematical checksum algorithms locally in your browser: ISO 7064 Mod-97-10 for IBANs, Federal Reserve weighted Mod-10 for US ABA routing numbers, Luhn Mod-36 for India GSTIN, Weighted Mod-89 for Australia ABN, Mod-11 for Switzerland UID and Poland/Portugal/Greece/Denmark/Finland VAT, Mod-97 for UK/Belgium/France/Netherlands VAT, ISO 7064 Mod 11,10 for Germany VAT, and Luhn for Italy/Sweden VAT and Canada BN.',
+            'It runs real mathematical checksum algorithms locally in your browser: ISO 7064 Mod-97-10 plus National BBAN checksums (France RIB Mod-97, Italy CIN Mod-26, Spain DC Mod-11, Netherlands 11-proef, Belgium Mod-97, Portugal NIB Mod-97, Norway Mod-11) for IBANs, Federal Reserve weighted Mod-10 for US ABA routing numbers, Luhn Mod-36 for India GSTIN, Weighted Mod-89 for Australia ABN, Mod-10 for Austria UID, NIF/NIE/CIF for Spain VAT, Mod-11 for Switzerland UID and Poland/Portugal/Greece/Denmark/Finland VAT, Mod-97 for UK/Belgium/France/Netherlands VAT, ISO 7064 Mod 11,10 for Germany VAT, and Luhn for Italy/Sweden VAT and Canada BN.',
+    },
+    {
+        question: 'Can I audit ISO 20022 SEPA pain.001 XML payment files locally?',
+        answer:
+            'Yes. Drop or paste any ISO 20022 SEPA Credit Transfer XML file (pain.001.001.03 through pain.001.001.09) in Batch mode. KivaroTools extracts every creditor name, IBAN, BIC, and instructed amount locally in your browser, validates IBAN Mod-97 + National BBAN checksums, flags duplicates, and catches BEC IBAN-vs-BIC country mismatches before you upload the XML to your bank.',
     },
     {
         question: 'What is a SWIFT/BIC "Test Code" fraud alert?',
         answer:
-            'Under ISO 9362, if the 8th character of a SWIFT/BIC code is "0" (zero), it designates a non-live Test & Training BIC that cannot receive real wire transfers. Seeing a Test BIC on a vendor invoice or payment instruction is a serious typo or wire-fraud red flag, which KivaroTools flags automatically.',
+            'Under ISO 9362, if the 8th character of a SWIFT/BIC code is "0" (zero), it designates a non-live Test & Training BIC that cannot receive real wire transfers. Seeing a Test BIC on a vendor invoice or payment instruction is a serious typo or wire-fraud red flag, which KivaroTools flags automatically in both single and batch modes.',
     },
     {
         question: 'How does the IBAN vs. SWIFT/BIC country mismatch check protect against wire fraud?',
         answer:
-            'In Batch Cleaner mode, if your vendor spreadsheet contains both an IBAN column and a SWIFT/BIC column, KivaroTools cross-checks the 2-letter country code of both identifiers. A mismatch (such as a German DE IBAN paired with a US SWIFT code) is flagged immediately before you release payroll or AP wires.',
+            'In Batch Cleaner mode (CSV, Excel, or SEPA pain.001 XML), when a row contains both an IBAN and a SWIFT/BIC, KivaroTools validates both codes and cross-checks their 2-letter ISO country codes. Any invalid secondary BIC, Test BIC, or country mismatch (such as a German DE IBAN paired with a US SWIFT code) is flagged immediately before you release payroll or AP wires.',
     },
     {
         question: 'Can this tool confirm whether a bank account or VAT number is actively registered?',
         answer:
-            'No. Offline mathematical validation proves that an IBAN, VAT ID, SWIFT/BIC, or routing number has the exact official structure, country code, and check digits—catching 99%+ of typos, truncations, and malformed entries instantly. Confirming live account ownership or active tax registration requires a bank Verification of Payee (VoP), licensed SWIFT directory, or official tax registry (EU VIES, UK HMRC, India GSTN, or ATO ABR).',
+            'No. Offline mathematical validation proves that an IBAN, VAT ID, SWIFT/BIC, or routing number has the exact official structure, country code, and check digits—catching 99%+ of typos, truncations, and malformed entries instantly. Confirming live account ownership or active tax registration requires a bank Verification of Payee (VoP), licensed SWIFT directory, or official tax registry (EU VIES, UK HMRC, India GSTN, IRAS, or ATO ABR).',
     },
     {
         question: 'How does the IBAN Check-Digit Repair Suggestion work?',
@@ -35,7 +40,7 @@ export const GLOBAL_PAYMENT_VALIDATOR_FAQS = [
     {
         question: 'How many rows can I validate and clean in Batch CSV / Excel mode?',
         answer:
-            'The browser-local engine validates, deduplicates, and cleans 10,000+ rows in under 150 milliseconds and smoothly handles vendor or payroll files up to 25,000 rows without freezing your browser or hitting API rate limits.',
+            'The non-blocking chunked browser engine validates, deduplicates, and cleans 25,000+ rows in under half a second with a live progress bar—including automatic detection of headerless CSV and Excel sheets so Row 1 is never dropped.',
     },
     {
         question: 'Why does Greece use "EL" instead of "GR" for EU VAT numbers?',
@@ -48,9 +53,9 @@ export const GLOBAL_PAYMENT_VALIDATOR_FAQS = [
             'Sheet 1 (Validated_Cleaned_Rows) contains unique, valid, electronic-formatted rows ready for ERP/bank upload; Sheet 2 (Errors_And_Duplicates) isolates failed rows, duplicates, fraud alerts, and repair suggestions for AP review; and Sheet 3 (Batch_Audit_Summary) provides executive totals—all protected with CWE-1236 CSV/Excel formula-injection sanitization.',
     },
     {
-        question: 'Are my vendor IBANs, payroll routing numbers, or spreadsheets uploaded to a server?',
+        question: 'Are my vendor IBANs, SEPA XML files, payroll routing numbers, or spreadsheets uploaded to a server?',
         answer:
-            'Never. Every validation, CSV/Excel parse, deduplication pass, and file export executes 100% locally inside your browser memory with zero network uploads, zero logging, and zero account required.',
+            'Never. Every validation, CSV/Excel/XML parse, deduplication pass, and file export executes 100% locally inside your browser memory with zero network uploads, zero logging, and zero account required.',
     },
 ];
 
@@ -77,19 +82,19 @@ export default function GlobalPaymentValidatorSeo() {
 
             <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 sm:p-8 space-y-4">
                 <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-                    Validate &amp; Batch-Clean Global IBANs, SWIFT/BICs, VAT IDs &amp; Routing Numbers in One Browser-Local Workbench
+                    Validate &amp; Batch-Clean Global IBANs, SWIFT/BICs, VAT IDs, Routing Numbers &amp; SEPA XML in One Browser-Local Workbench
                 </h2>
                 <p className="text-sm sm:text-base leading-relaxed">
                     Failed international wires, rejected SEPA batches, and invalid vendor VAT numbers cost finance teams
                     hundreds of dollars in bank return fees and delayed payroll runs. Most online checkers force you to jump
-                    between separate websites for IBANs, SWIFT codes, EU VAT IDs, India GSTINs, Australia ABNs, and US ABA
-                    routing numbers—or upload sensitive supplier spreadsheets to third-party servers.
+                    between separate websites for IBANs, SWIFT codes, EU VAT IDs, India GSTINs, Singapore GST, Australia ABNs,
+                    and domestic routing numbers—or upload sensitive supplier spreadsheets and SEPA XML files to third-party servers.
                 </p>
                 <p className="text-sm sm:text-base leading-relaxed">
                     KivaroTools unifies every major international payment and tax identifier into a single zero-upload browser
-                    workbench. Paste any single code for an instant visual anatomy breakdown, or drop a 25,000-row CSV/Excel
-                    file to strip hidden whitespace, flag duplicates and IBAN-vs-SWIFT country mismatches, and export
-                    ERP-ready clean spreadsheets in one click.
+                    workbench. Paste any single code for an instant visual anatomy breakdown with National BBAN checksum
+                    verification, or drop a 25,000-row CSV/Excel sheet or ISO 20022 SEPA pain.001 XML file to strip hidden
+                    whitespace, flag duplicates and IBAN-vs-SWIFT country mismatches, and export ERP-ready clean spreadsheets in one click.
                 </p>
             </div>
 
@@ -112,8 +117,8 @@ export default function GlobalPaymentValidatorSeo() {
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">IBAN (ISO 13616)</td>
                                 <td className="py-3 px-4">89 Official Countries</td>
-                                <td className="py-3 px-4">ISO 7064 Mod-97-10 + Length</td>
-                                <td className="py-3 pl-4">SEPA badge, check-digit repair hint, electronic/print copy</td>
+                                <td className="py-3 px-4">ISO 7064 Mod-97-10 + National BBAN (FR, IT, ES, NL, BE, PT, NO)</td>
+                                <td className="py-3 pl-4">SEPA badge, check-digit repair hint, electronic/print/XML copy</td>
                             </tr>
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">SWIFT / BIC (ISO 9362)</td>
@@ -124,20 +129,26 @@ export default function GlobalPaymentValidatorSeo() {
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">EU-27 + UK VAT</td>
                                 <td className="py-3 px-4">28 European Jurisdictions</td>
-                                <td className="py-3 px-4">Mod-97, Mod-11, Luhn &amp; Regex</td>
+                                <td className="py-3 px-4">Mod-97, Mod-11, Mod-10 (AT), NIF/CIF (ES), Luhn &amp; Regex</td>
                                 <td className="py-3 pl-4">Greece EL-vs-GR handling, Post-Brexit UK HMRC note</td>
                             </tr>
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">Global Non-EU Tax IDs</td>
-                                <td className="py-3 px-4">IN, AU, US, AE, SA, CH, CA, ZA</td>
-                                <td className="py-3 px-4">Luhn Mod-36 (GSTIN), Mod-89 (ABN), Mod-11 (UID)</td>
+                                <td className="py-3 px-4">IN, AU, US, SG, AE, SA, CH, CA, ZA</td>
+                                <td className="py-3 px-4">Luhn Mod-36 (GSTIN), Mod-89 (ABN), Mod-11 (UID), IRAS/UEN (SG)</td>
                                 <td className="py-3 pl-4">India 38-state + PAN entity anatomy, IRS EIN campus prefix check</td>
                             </tr>
                             <tr>
-                                <td className="py-3 pr-4 font-semibold">Domestic Bank Routing</td>
-                                <td className="py-3 px-4">US, UK, AU, IN, CA</td>
-                                <td className="py-3 px-4">Fed Mod-10 (US ABA) &amp; National Rules</td>
-                                <td className="py-3 pl-4">Fed district type, AU BSB / IN IFSC / CA bank group lookup</td>
+                                <td className="py-3 pr-4 font-semibold">6 Domestic Bank Routing Rails</td>
+                                <td className="py-3 px-4">US, UK, AU, IN, CA, NZ</td>
+                                <td className="py-3 px-4">Fed Mod-10 (US ABA) &amp; National Clearing Rules</td>
+                                <td className="py-3 pl-4">Fed district type, AU BSB / IN IFSC / CA / NZ bank directory lookup</td>
+                            </tr>
+                            <tr>
+                                <td className="py-3 pr-4 font-semibold">SEPA pain.001 XML</td>
+                                <td className="py-3 px-4">ISO 20022 (v03 – v09)</td>
+                                <td className="py-3 px-4">Local XML Extraction + Full Batch Audit</td>
+                                <td className="py-3 pl-4">Extracts MsgId, Debtor, CtrlSum, Creditor IBAN/BIC/Amount &amp; BEC check</td>
                             </tr>
                         </tbody>
                     </table>

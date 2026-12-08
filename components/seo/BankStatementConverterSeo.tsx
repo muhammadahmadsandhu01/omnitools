@@ -84,7 +84,7 @@ export default function BankStatementConverterSeo() {
                     Banks typically restrict online CSV exports to the past 12–18 months, forcing bookkeepers, accountants,
                     auditors, and business owners to wrestle with multi-page PDF statements for tax filings, loan applications,
                     and historical bookkeeping cleanup. Most online bank statement converters require uploading sensitive client
-                    financial records to third-party servers and gate exports behind 5-page free limits and \$29–\$299/month
+                    financial records to third-party servers and gate exports behind 5-page free limits and $29–$299/month
                     subscriptions.
                 </p>
                 <p className="text-sm sm:text-base leading-relaxed">

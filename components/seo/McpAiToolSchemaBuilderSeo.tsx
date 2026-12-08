@@ -3,14 +3,14 @@ import Link from 'next/link';
 
 export const MCP_AI_TOOL_SCHEMA_FAQS = [
     {
-        question: 'What is the Model Context Protocol (MCP) tool schema format?',
+        question: 'What is the Model Context Protocol (MCP 2025-06) tool schema format?',
         answer:
-            'Model Context Protocol (MCP) standardizes how AI agents and IDEs discover and invoke external tools. Each MCP tool defines a unique name, a clear description, a JSON Schema inputSchema (with type: "object"), and optional behavioral annotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint).',
+            'Model Context Protocol (MCP) standardizes how AI agents and IDEs discover and invoke external tools. Each MCP tool defines a unique name, optional display title, a clear description, a JSON Schema inputSchema (with type: "object"), optional structured outputSchema, and behavioral annotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint).',
     },
     {
         question: 'Why does OpenAI strict: true reject standard optional JSON Schema parameters?',
         answer:
-            'OpenAI Structured Outputs (strict: true) compiles your JSON Schema into a constrained decoding grammar that requires every object to set additionalProperties: false and list every property inside the required[] array. To model an optional parameter in strict mode, include it in required[] and use a nullable type union like ["string", "null"].',
+            'OpenAI Structured Outputs (strict: true) compiles your JSON Schema into a constrained decoding grammar that requires every object to set additionalProperties: false and list every property inside the required[] array. To model an optional parameter in strict mode, include it in required[] and use a nullable type union like ["string", "null"]—which our OpenAI Strict exporter handles automatically.',
     },
     {
         question: 'How does Google Gemini FunctionDeclaration differ from OpenAI and Claude schemas?',
@@ -20,15 +20,15 @@ export const MCP_AI_TOOL_SCHEMA_FAQS = [
     {
         question: 'Can I convert an existing OpenAI function schema into an MCP server or Claude tool?',
         answer:
-            'Yes. Open the "3-Way Reverse Import" tab, paste any OpenAI function JSON, Anthropic Claude input_schema, MCP tool JSON, or even a raw sample JSON payload, and KivaroTools loads it into the visual builder so you can export to all 10 targets in one click.',
+            'Yes. Open the "3-Way Reverse Import" tab, paste any OpenAI function JSON, Anthropic Claude input_schema, MCP tool JSON, Google Gemini FunctionDeclaration, or a raw sample JSON payload, and KivaroTools loads it into the visual builder so you can export to all 10 targets in one click.',
     },
     {
         question: 'How does the Live Tool-Call Payload Validator work?',
         answer:
-            'Paste the JSON arguments returned by an LLM (or click Generate Valid Mock JSON) in the Live Payload Validator tab. Our recursive browser-local validator checks required keys, nested objects, arrays, enums, min/max bounds, regex patterns, and additionalProperties: false in real time.',
+            'Paste the JSON arguments returned by an LLM (or click Generate Valid Mock JSON) in the Live Payload Validator tab. Our recursive browser-local validator checks required keys, nested objects, arrays, enums, string formats (email, uri, uuid, date, date-time, ipv4), min/max bounds, regex patterns, and additionalProperties: false in real time.',
     },
     {
-        question: 'Why does the linter warn about unconstrained strings on destructive tools?',
+        question: 'Why does the 16-rule linter warn about unconstrained strings on destructive tools?',
         answer:
             'When an MCP tool has destructiveHint: true (such as issuing a refund, deleting records, or sending emails), unconstrained string inputs increase prompt-injection blast radius. Adding maxLength, enum values, or a strict regex pattern (like ^ch_[a-zA-Z0-9]+$) constrains what the LLM can pass.',
     },
@@ -40,12 +40,12 @@ export const MCP_AI_TOOL_SCHEMA_FAQS = [
     {
         question: 'Can I export ready-to-run TypeScript (Zod / MCP SDK / Vercel AI SDK) and Python (FastMCP / Pydantic v2) code?',
         answer:
-            'Yes. Alongside JSON schemas for MCP, OpenAI Strict, Claude, and Gemini, KivaroTools compiles clean, typed boilerplate for @modelcontextprotocol/sdk (TypeScript), FastMCP (Python), Vercel AI SDK v4, standalone Zod schemas, Pydantic v2 BaseModels, and TypeScript interfaces.',
+            'Yes. Alongside JSON schemas for MCP 2025-06 (with optional outputSchema), OpenAI Strict, Claude, and Gemini, KivaroTools compiles clean, hyphen-safe typed boilerplate for @modelcontextprotocol/sdk (TypeScript), FastMCP (Python with ToolAnnotations), Vercel AI SDK, standalone Zod schemas, nested Pydantic v2 BaseModels, and TypeScript interfaces.',
     },
     {
         question: 'Are my proprietary API schemas or tool definitions uploaded to a server?',
         answer:
-            'No. All schema editing, multi-provider linting, payload validation, reverse importing, and code generation run 100% client-side in your browser RAM with zero server requests or API keys.',
+            'No. All schema editing, 16-rule multi-provider linting, payload validation, reverse importing, and code generation run 100% client-side in your browser RAM with zero server requests or API keys.',
     },
     {
         question: 'How do shareable schema links work without a backend database?',
@@ -77,7 +77,7 @@ export default function McpAiToolSchemaBuilderSeo() {
 
             <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 sm:p-8 space-y-4">
                 <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-                    Design Once, Deploy Everywhere: MCP, OpenAI Strict, Claude &amp; Gemini Tool Schemas
+                    Design Once, Deploy Everywhere: MCP 2025-06, OpenAI Strict, Claude &amp; Gemini Tool Schemas
                 </h2>
                 <p className="text-sm sm:text-base leading-relaxed">
                     Building production AI agents means maintaining identical tool contracts across incompatible JSON Schema
@@ -86,12 +86,12 @@ export default function McpAiToolSchemaBuilderSeo() {
                     <code className="text-xs">required[]</code>; Anthropic expects <code className="text-xs">input_schema</code>;
                     Google Gemini requires uppercase types (<code className="text-xs">OBJECT</code>,{' '}
                     <code className="text-xs">STRING</code>); and Model Context Protocol (MCP) adds behavioral{' '}
-                    <code className="text-xs">annotations</code>.
+                    <code className="text-xs">annotations</code> and structured <code className="text-xs">outputSchema</code>.
                 </p>
                 <p className="text-sm sm:text-base leading-relaxed">
                     KivaroTools lets AI engineers visually design nested tool schemas (or reverse-import existing JSON), lint
-                    against all 4 provider specs simultaneously, test simulated LLM tool-call arguments locally, and export
-                    production code for 10 TypeScript, Python, and JSON targets.
+                    with 16 multi-provider rules simultaneously, test simulated LLM tool-call arguments with real format
+                    validation locally, and export production code for 10 TypeScript, Python, and JSON targets.
                 </p>
             </div>
 
@@ -114,7 +114,7 @@ export default function McpAiToolSchemaBuilderSeo() {
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">Schema Key</td>
-                                <td className="py-3 px-3 font-mono">inputSchema</td>
+                                <td className="py-3 px-3 font-mono">inputSchema / outputSchema</td>
                                 <td className="py-3 px-3 font-mono">function.parameters</td>
                                 <td className="py-3 px-3 font-mono">input_schema</td>
                                 <td className="py-3 pl-3 font-mono">parameters</td>

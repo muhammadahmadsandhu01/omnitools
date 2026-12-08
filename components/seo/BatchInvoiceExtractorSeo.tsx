@@ -5,7 +5,7 @@ export const BATCH_INVOICE_EXTRACTOR_FAQS = [
     {
         question: 'How does KivaroTools extract data from both digital PDFs and scanned receipt photos locally?',
         answer:
-            'For native digital PDFs, our engine uses coordinate-aware X/Y line reconstruction via pdfjs-dist so right-aligned totals and multi-column line-item tables stay cleanly aligned. For scanned PDFs and photographed thermal receipts (JPG, PNG, WebP), it automatically applies grayscale/contrast enhancement and runs local WebAssembly OCR (Tesseract.js) directly in your browser RAM.',
+            'For native digital PDFs (up to 20 pages per document), our engine uses coordinate-aware X/Y line reconstruction via pdfjs-dist so right-aligned totals and multi-column line-item tables stay cleanly aligned. For scanned PDFs (up to 4 OCR pages per document) and photographed thermal receipts (JPG, PNG, WebP), it automatically applies grayscale/contrast enhancement and reuses a single local WebAssembly OCR worker (Tesseract.js) directly in your browser RAM.',
     },
     {
         question: 'Are my vendor invoices, tax IDs, or expense receipts uploaded to a cloud server?',
@@ -15,37 +15,37 @@ export const BATCH_INVOICE_EXTRACTOR_FAQS = [
     {
         question: 'How does the extractor handle European comma decimals (1.234,56 €) and international dates?',
         answer:
-            'Our multi-locale parser automatically distinguishes European decimals (1.234,56) from US/UK/Indian decimals (1,234.56) and Swiss apostrophe separators (1\'234.56). You can also switch the Date Order selector between Auto, DD/MM/YYYY (EU/UK/Global), and MM/DD/YYYY (US) to prevent ambiguous date misreads.',
+            'Our multi-locale parser automatically distinguishes European decimals (1.234,56 and integer thousands like 1.250), US/UK decimals (1,234.56), Indian lakh/crore grouping (1,00,000.00), Swiss apostrophe separators (1\'234.56), and French space separators (1 234,56). It also parses multilingual month names (English, German, French, Spanish, Dutch, and Italian) with an explicit Auto / DD-MM / MM-DD date selector.',
     },
     {
-        question: 'What is the automatic CFO Math Cross-Check and Duplicate Guard?',
+        question: 'What is the automatic CFO Math Cross-Check, Credit Note Handling, and Duplicate Guard?',
         answer:
-            'Every extracted document is audited to verify that Subtotal + Tax/VAT + Tip/Shipping equals Grand Total within ±0.03 rounding tolerance. Any discrepancy is flagged for quick inline editing before export. The batch engine also flags duplicate invoices matching the same vendor, invoice number/date, and total.',
+            'Every extracted document is audited to verify that Subtotal - Discount + Tax/VAT + Tip/Shipping equals Grand Total within ±0.03 rounding tolerance. Credit Notes are normalized to negative amounts so batch spend nets accurately, discrepancies show expandable inline warnings, and duplicate invoices can be reviewed or manually marked unique.',
     },
     {
         question: 'Which accounting software CSV formats are supported out of the box?',
         answer:
-            'You can export your entire batch in one click as a 3-Sheet Accountant Excel workbook (.xlsx), QuickBooks Online (QBO) Bills CSV, Xero Bills CSV, Expensify / SAP Concur Expense CSV, Clean Generic CSV, or Developer JSON—all with CWE-1236 formula-injection protection.',
+            'You can export your entire batch in one click as a 3-Sheet Accountant Excel workbook (.xlsx), QuickBooks Online (QBO) Bills CSV, Xero Bills CSV (with category-mapped GL account codes), Expensify / SAP Concur Expense CSV, Clean Generic CSV, or Developer JSON—all with CWE-1236 formula-injection protection.',
     },
     {
-        question: 'Does the 3-Sheet Excel export include individual line items?',
+        question: 'Does the 3-Sheet Excel export include individual line items and multi-currency separation?',
         answer:
-            'Yes. Sheet 1 (Invoices_Summary) lists every invoice header, tax ID, category, and total; Sheet 2 (Extracted_Line_Items) extracts quantity, unit price, and line total rows; and Sheet 3 (Category_And_Tax_Audit) summarizes spend and reclaimable tax by currency and expense category.',
+            'Yes. Sheet 1 (Invoices_Summary) lists every invoice header, discount, tax ID, category, audit warnings, and total; Sheet 2 (Extracted_Line_Items) extracts quantity, unit price, and line total rows; and Sheet 3 (Category_And_Tax_Audit) summarizes spend and reclaimable tax cleanly separated by currency and expense category.',
     },
     {
         question: 'Can I edit an extracted value if a faded thermal receipt has an OCR typo?',
         answer:
-            'Yes. Every cell in the Extracted Batch table—Vendor, Invoice #, Issue Date, Expense Category, Subtotal, Tax/VAT, and Grand Total—is editable inline. Totals, math reconciliation status, and all 6 export files update immediately.',
+            'Yes. Every cell in the Extracted Batch table—Vendor, Invoice #, Issue Date, Expense Category, Currency, Subtotal, Discount, Tax/VAT, Tip/Shipping, Grand Total, plus Due Date and Tax ID in the expandable row drawer—is editable inline. Totals, math reconciliation status, and all 6 export files update immediately.',
     },
     {
         question: 'Are duplicate invoices automatically excluded from QuickBooks and Xero exports?',
         answer:
-            'Yes. QuickBooks Online, Xero, and Expensify CSV exports automatically skip rows flagged as DUPLICATE so you never accidentally double-import a supplier bill, while the 3-Sheet Excel and Clean CSV exports keep them clearly marked for audit review.',
+            'Yes. QuickBooks Online, Xero, and Expensify CSV exports automatically skip rows flagged as DUPLICATE so you never accidentally double-import a supplier bill—unless you click Mark as Unique—while the 3-Sheet Excel and Clean CSV exports keep them clearly marked for audit review.',
     },
     {
         question: 'Which currencies and vendor tax IDs are detected automatically?',
         answer:
-            'The engine detects 14+ global currencies (USD, EUR, GBP, CAD, AUD, SGD, INR, PKR, AED, SAR, CHF, JPY, BRL, ZAR) and automatically pulls EU/UK VAT IDs, India GSTINs, Australia ABNs, US EINs, GCC TRNs, Switzerland CHE-UIDs, and IBAN payment references.',
+            'The engine detects 26 global currencies using context-weighted scoring (USD, EUR, GBP, CAD, AUD, NZD, SGD, HKD, CHF, JPY, CNY, INR, PKR, AED, SAR, QAR, KWD, BHD, SEK, NOK, DKK, PLN, MXN, BRL, ZAR, TRY) and automatically pulls EU/UK VAT IDs, India GSTINs, Australia ABNs, US EINs, GCC TRNs, Switzerland CHE-UIDs, and IBAN payment references.',
     },
     {
         question: 'Is there any daily file limit or paid plan required for batch extraction?',
@@ -80,16 +80,16 @@ export default function BatchInvoiceExtractorSeo() {
                     Batch-Extract PDF Invoices &amp; Scanned Receipts to Clean Excel, QuickBooks &amp; Xero — Without Cloud Uploads
                 </h2>
                 <p className="text-sm sm:text-base leading-relaxed">
-                    Manually retyping vendor names, invoice numbers, VAT/GST amounts, and line items from dozens of monthly
+                    Manually retyping vendor names, invoice numbers, VAT/GST amounts, discounts, and line items from dozens of monthly
                     PDFs and crumpled travel receipts wastes hours during month-end close. Yet most online PDF-to-Excel
                     invoice tools lock batch uploads behind $50–$100/month subscriptions and require uploading confidential
                     financial records to external AI servers.
                 </p>
                 <p className="text-sm sm:text-base leading-relaxed">
-                    KivaroTools combines coordinate-aware PDF extraction, browser-local WASM OCR for scanned receipts,
-                    multi-locale European/US number &amp; date parsing, automatic math cross-checks, and duplicate invoice
-                    detection into one private workbench that exports directly to 3-sheet Excel, QuickBooks Online, Xero, and
-                    Expensify.
+                    KivaroTools combines coordinate-aware PDF extraction, reusable browser-local WASM OCR for scanned receipts,
+                    multi-locale European/US/Indian number &amp; multilingual date parsing, automatic discount &amp; credit-note
+                    reconciliation, and duplicate invoice detection into one private workbench that exports directly to 3-sheet Excel,
+                    QuickBooks Online, Xero, and Expensify.
                 </p>
             </div>
 
@@ -111,17 +111,17 @@ export default function BatchInvoiceExtractorSeo() {
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">3-Sheet Accountant Excel (.xlsx)</td>
                                 <td className="py-3 px-4">Month-end close &amp; CFO audit</td>
-                                <td className="py-3 pl-4">Invoices Summary + Extracted Line Items + Category &amp; Currency Tax Totals</td>
+                                <td className="py-3 pl-4">Invoices Summary (incl. Discounts &amp; Warnings) + Extracted Line Items + Per-Currency Category &amp; Tax Totals</td>
                             </tr>
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">QuickBooks Online CSV</td>
                                 <td className="py-3 px-4">Direct QBO Bills / Expenses import</td>
-                                <td className="py-3 pl-4">*BillNo, *Supplier, *BillDate, *DueDate, Category, Amount, TaxAmount</td>
+                                <td className="py-3 pl-4">*BillNo, *Supplier, *BillDate, *DueDate, Category, NetAmount, TaxAmount, GrandTotal, Currency</td>
                             </tr>
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">Xero Bills CSV</td>
                                 <td className="py-3 px-4">Direct Xero Purchases import</td>
-                                <td className="py-3 pl-4">*ContactName, *InvoiceNumber, *InvoiceDate, *UnitAmount, *AccountCode, *TaxType</td>
+                                <td className="py-3 pl-4">*ContactName, *InvoiceNumber, *InvoiceDate, *UnitAmount, *AccountCode (Category GL), *TaxType</td>
                             </tr>
                             <tr>
                                 <td className="py-3 pr-4 font-semibold">Expensify / Concur CSV</td>

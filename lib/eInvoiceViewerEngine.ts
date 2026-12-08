@@ -1,13 +1,13 @@
 /**
- * KivaroTools Client-Side Universal E-Invoice Viewer, Validator & Excel/CSV Exporter (v1.0)
+ * KivaroTools Client-Side Universal E-Invoice Viewer, Validator & Excel/CSV Exporter (v2.0)
  *
  * 100% browser-local parser & validator for:
  * - OASIS UBL 2.1 XML (Peppol BIS Billing 3.0, XRechnung UBL, NLCIUS, AU/NZ PINT, Saudi ZATCA Phase 2)
- * - UN/CEFACT CII XML (CrossIndustryInvoice: XRechnung CII, ZUGFeRD 2.x, French Factur-X)
- * - Hybrid PDF/A-3 (ZUGFeRD / Factur-X) embedded XML extraction via pdf-lib
- * - ZATCA Phase 1 & Phase 2 TLV Base64 QR Decoder (Tags 1–9)
- * - ISO 13616 IBAN Mod-97 Checksum Validator & 25-Rule EN 16931 / Peppol / ZATCA Math Auditor
- * - Batch Multi-Invoice 3-Sheet Enterprise Excel (.xlsx), RFC-4180 CSV & JSON Exporter
+ * - UN/CEFACT CII XML (CrossIndustryInvoice: XRechnung CII, ZUGFeRD 2.x, French Factur-X, w/ attachments)
+ * - Hybrid PDF/A-3 (ZUGFeRD / Factur-X) embedded XML extraction via pdf-lib (/AF + /Names + /Kids + raw fallback)
+ * - ZATCA Phase 1 & Phase 2 TLV Base64 QR Decoder (Tags 1–9 + XML total reconciliation)
+ * - ISO 13616 IBAN Mod-97 Checksum Validator & 25-Rule EN 16931 / Line-Math / VAT-Math / Peppol / ZATCA Auditor
+ * - Deterministic XML Pretty-Printer + Batch 3-Sheet Enterprise Excel (.xlsx), RFC-4180 CSV & JSON Exporter
  *
  * Zero server uploads. Zero React dependencies. Works identically in Browser & Node.js.
  */
@@ -51,6 +51,8 @@ export interface EInvoiceLineItem {
     unitCode: string;
     unitLabel: string;
     unitPrice: number;
+    baseQuantity?: number;
+    lineAllowanceChargeNet?: number;
     lineNetAmount: number;
     vatCategoryCode: string;
     vatCategoryLabel: string;
@@ -113,6 +115,8 @@ export interface EInvoiceValidationFinding {
 
 export interface EInvoiceMathAudit {
     sumOfLineNet: number;
+    allowanceTotalAmount: number;
+    chargeTotalAmount: number;
     taxExclusiveAmount: number;
     lineSumDelta: number;
     sumOfVatBreakdown: number;
@@ -250,7 +254,7 @@ export function sanitizeSpreadsheetCell(val: string): string {
 }
 
 /**
- * ISO 13616 IBAN Mod-97 Checksum Validator (85+ countries).
+ * ISO 13616 IBAN Mod-97 Checksum Validator (89 countries).
  */
 export function validateIbanMod97(rawIban: string): boolean {
     const clean = rawIban.replace(/\s+/g, '').toUpperCase();
@@ -265,7 +269,6 @@ export function validateIbanMod97(rawIban: string): boolean {
             numericStr += rearranged[i];
         }
     }
-    // Streaming Mod-97 to avoid BigInt/Number precision limits
     let remainder = 0;
     for (let i = 0; i < numericStr.length; i++) {
         remainder = (remainder * 10 + (numericStr.charCodeAt(i) - 48)) % 97;
@@ -273,12 +276,44 @@ export function validateIbanMod97(rawIban: string): boolean {
     return remainder === 1;
 }
 
+/**
+ * Pretty-prints minified or unformatted XML into clean 2-space indented lines
+ * so line-by-line search works even on 1-line SAP/Peppol/ZATCA XML payloads.
+ */
+export function formatXmlPretty(rawXml: string): string {
+    const trimmed = String(rawXml ?? '').trim();
+    if (!trimmed) return '';
+    // Split between adjacent tags, preserving inline leaf text (<Tag>value</Tag>)
+    const normalized = trimmed.replace(/>\s*</g, '>\n<');
+    const rawLines = normalized.split(/\r?\n/);
+    const out: string[] = [];
+    let indent = 0;
+
+    for (const rawLine of rawLines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const isClosing = /^<\/[^>]+>$/.test(line);
+        const isSelfClosing = /\/>$/.test(line);
+        const isDeclOrComment = /^<\?|^<!/.test(line);
+        const isInlineLeaf = /^<[^/!?][^>]*>[^<]*<\/[^>]+>$/.test(line);
+
+        if (isClosing) {
+            indent = Math.max(0, indent - 1);
+        }
+        out.push('  '.repeat(indent) + line);
+        if (!isClosing && !isSelfClosing && !isDeclOrComment && !isInlineLeaf && /^<[^/!?]/.test(line)) {
+            indent++;
+        }
+    }
+    return out.join('\n');
+}
+
 // ============================================================================
 // 3. PURE-TS LIGHTWEIGHT XML TREE PARSER (BROWSER + NODE COMPATIBLE)
 // ============================================================================
 
 export interface XmlNode {
-    tag: string; // Local name without namespace prefix (e.g. 'Invoice', 'ID')
+    tag: string;
     rawTag: string;
     attrs: Record<string, string>;
     text: string;
@@ -301,13 +336,8 @@ function localName(rawTag: string): string {
     return idx >= 0 ? rawTag.slice(idx + 1) : rawTag;
 }
 
-/**
- * Deterministic, zero-dependency XML tree parser that runs identically in browser
- * and Node.js without external XML packages or DOMParser polyfills.
- */
 export function parseXmlTree(xmlInput: string): XmlNode | null {
     if (!xmlInput || !xmlInput.trim()) return null;
-    // Strip BOM, XML prolog, processing instructions, DOCTYPE, and comments
     const cleaned = xmlInput
         .replace(/^\uFEFF/, '')
         .replace(/<\?[\s\S]*?\?>/g, '')
@@ -321,12 +351,10 @@ export function parseXmlTree(xmlInput: string): XmlNode | null {
 
     while ((match = tokenRegex.exec(cleaned)) !== null) {
         if (match[1] !== undefined) {
-            // CDATA
             if (stack.length > 0) stack[stack.length - 1].text += match[1];
             continue;
         }
         if (match[6] !== undefined) {
-            // Text node
             if (stack.length > 0) stack[stack.length - 1].text += decodeXmlEntities(match[6]);
             continue;
         }
@@ -337,7 +365,6 @@ export function parseXmlTree(xmlInput: string): XmlNode | null {
         const isSelfClose = match[5] === '/';
 
         if (isClose) {
-            // Pop matching tag
             for (let i = stack.length - 1; i >= 0; i--) {
                 if (stack[i].rawTag === rawTag || stack[i].tag === localName(rawTag)) {
                     stack.length = i;
@@ -417,6 +444,13 @@ function formatCiiDate(raw: string): string {
     return s;
 }
 
+function isValidIsoDate(s: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const [y, m, d] = s.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 // ============================================================================
 // 4. ZATCA PHASE 1 & PHASE 2 BASE64 TLV QR DECODER (TAGS 1–9)
 // ============================================================================
@@ -441,9 +475,6 @@ function bytesToBase64(bytes: Uint8Array): string {
     return btoa(bin);
 }
 
-/**
- * Decodes a Saudi ZATCA Phase 1 (Tags 1–5) or Phase 2 (Tags 1–9) Base64 TLV QR string.
- */
 export function decodeZatcaQrBase64(rawBase64: string): ZatcaQrDecodedData | null {
     try {
         const bytes = base64ToBytes(rawBase64);
@@ -497,9 +528,6 @@ export function decodeZatcaQrBase64(rawBase64: string): ZatcaQrDecodedData | nul
     }
 }
 
-/**
- * Helper to encode ZATCA TLV QR tags (used for sample generation & unit tests).
- */
 export function encodeZatcaQrBase64(fields: Array<{ tag: number; value: string }>): string {
     const enc = new TextEncoder();
     const chunks: number[] = [];
@@ -512,26 +540,69 @@ export function encodeZatcaQrBase64(fields: Array<{ tag: number; value: string }
 
 // ============================================================================
 // 5. HYBRID PDF/A-3 (ZUGFeRD / Factur-X) EMBEDDED XML EXTRACTOR
+//    Supports /AF Associated Files, /Names flat & /Kids trees, + Raw Fallback
 // ============================================================================
 
-/**
- * Extracts embedded ZUGFeRD / Factur-X / XRechnung XML from a hybrid PDF/A-3 file
- * completely locally using pdf-lib.
- */
-export async function extractEmbeddedXmlFromPdf(pdfBytes: Uint8Array): Promise<{
-    xml: string;
-    embeddedFileName: string;
-} | null> {
-    try {
-        const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
-        const names = pdfDoc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
-        if (!names) return null;
-        const embeddedFiles = names.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
-        if (!embeddedFiles) return null;
-        const namesArray = embeddedFiles.lookupMaybe(PDFName.of('Names'), PDFArray);
-        if (!namesArray) return null;
+async function tryDecodeFileSpec(
+    specObj: PDFDict | undefined,
+    fallbackName: string,
+    decoder: TextDecoder
+): Promise<{ xml: string; embeddedFileName: string } | null> {
+    if (!specObj) return null;
+    let fileName = fallbackName;
+    const ufObj = specObj.get(PDFName.of('UF')) || specObj.get(PDFName.of('F'));
+    if (ufObj instanceof PDFString || ufObj instanceof PDFHexString) {
+        fileName = ufObj.decodeText();
+    }
+    const efDict = specObj.lookupMaybe(PDFName.of('EF'), PDFDict);
+    if (!efDict) return null;
+    const streamObj = efDict.lookup(PDFName.of('UF')) || efDict.lookup(PDFName.of('F'));
+    if (!(streamObj instanceof PDFRawStream || streamObj instanceof PDFStream)) return null;
 
-        const decoder = new TextDecoder('utf-8');
+    let rawBytes =
+        streamObj instanceof PDFRawStream
+            ? streamObj.contents
+            : (streamObj as unknown as { contents: Uint8Array }).contents;
+    const filterObj = streamObj instanceof PDFRawStream ? streamObj.dict.get(PDFName.of('Filter')) : undefined;
+    const filterStr = filterObj ? filterObj.toString() : '';
+
+    if (filterStr.includes('FlateDecode') && typeof DecompressionStream !== 'undefined') {
+        try {
+            const ds = new DecompressionStream('deflate');
+            const writer = ds.writable.getWriter();
+            const copy = new Uint8Array(rawBytes.byteLength);
+            copy.set(rawBytes);
+            await writer.write(copy);
+            await writer.close();
+            const decompressed = await new Response(ds.readable).arrayBuffer();
+            rawBytes = new Uint8Array(decompressed);
+        } catch {
+            // Keep rawBytes if already uncompressed or non-standard deflate header
+        }
+    }
+
+    const text = decoder.decode(rawBytes);
+    if (
+        text.includes('<Invoice') ||
+        text.includes(':Invoice') ||
+        text.includes('CrossIndustryInvoice') ||
+        text.includes('CreditNote')
+    ) {
+        return { xml: text, embeddedFileName: fileName };
+    }
+    return null;
+}
+
+async function walkNameTree(
+    treeDict: PDFDict,
+    decoder: TextDecoder,
+    depth = 0
+): Promise<{ xml: string; embeddedFileName: string } | null> {
+    if (depth > 8) return null;
+
+    // 1. Flat /Names leaf array
+    const namesArray = treeDict.lookupMaybe(PDFName.of('Names'), PDFArray);
+    if (namesArray) {
         for (let i = 0; i < namesArray.size(); i += 2) {
             const nameObj = namesArray.get(i);
             const specObj = namesArray.lookupMaybe(i + 1, PDFDict);
@@ -539,58 +610,80 @@ export async function extractEmbeddedXmlFromPdf(pdfBytes: Uint8Array): Promise<{
             if (nameObj instanceof PDFString || nameObj instanceof PDFHexString) {
                 fileName = nameObj.decodeText();
             }
-            if (!specObj) continue;
-            const efDict = specObj.lookupMaybe(PDFName.of('EF'), PDFDict);
-            if (!efDict) continue;
-            const streamObj = efDict.lookup(PDFName.of('F'));
-            if (streamObj instanceof PDFRawStream || streamObj instanceof PDFStream) {
-                let rawBytes = streamObj instanceof PDFRawStream ? streamObj.contents : (streamObj as unknown as { contents: Uint8Array }).contents;
-                const filterObj = streamObj instanceof PDFRawStream ? streamObj.dict.get(PDFName.of('Filter')) : undefined;
-                const filterStr = filterObj ? filterObj.toString() : '';
-                if (filterStr.includes('FlateDecode') && typeof DecompressionStream !== 'undefined') {
-                    try {
-                        const ds = new DecompressionStream('deflate');
-                        const writer = ds.writable.getWriter();
-                        const copy = new Uint8Array(rawBytes.byteLength);
-                        copy.set(rawBytes);
-                        await writer.write(copy);
-                        await writer.close();
-                        const decompressed = await new Response(ds.readable).arrayBuffer();
-                        rawBytes = new Uint8Array(decompressed);
-                    } catch {
-                        // Keep rawBytes if stream was already uncompressed or non-standard
-                    }
-                }
-                const text = decoder.decode(rawBytes);
-                if (text.includes('<Invoice') || text.includes(':Invoice') || text.includes('CrossIndustryInvoice') || text.includes('CreditNote')) {
-                    return { xml: text, embeddedFileName: fileName };
-                }
-            }
+            const found = await tryDecodeFileSpec(specObj, fileName, decoder);
+            if (found) return found;
         }
-    } catch {
-        // Fallback: scan raw PDF bytes for uncompressed embedded XML block
-        try {
-            const latin = new TextDecoder('latin1').decode(pdfBytes);
-            const startMatch = latin.match(/<\?xml[\s\S]*?<(?:[a-z0-9]+:)?(?:Invoice|CreditNote|CrossIndustryInvoice)\b/i);
-            if (startMatch && startMatch.index !== undefined) {
-                const sub = latin.slice(startMatch.index);
-                const endMatch = sub.match(/<\/(?:[a-z0-9]+:)?(?:Invoice|CreditNote|CrossIndustryInvoice)>/i);
-                if (endMatch && endMatch.index !== undefined) {
-                    return {
-                        xml: sub.slice(0, endMatch.index + endMatch[0].length),
-                        embeddedFileName: 'factur-x.xml',
-                    };
-                }
+    }
+
+    // 2. Recursive /Kids intermediate nodes (common in SAP, DATEV, Mustangproject PDF/A-3)
+    const kidsArray = treeDict.lookupMaybe(PDFName.of('Kids'), PDFArray);
+    if (kidsArray) {
+        for (let i = 0; i < kidsArray.size(); i++) {
+            const kidDict = kidsArray.lookupMaybe(i, PDFDict);
+            if (kidDict) {
+                const found = await walkNameTree(kidDict, decoder, depth + 1);
+                if (found) return found;
             }
-        } catch {
-            return null;
         }
     }
     return null;
 }
 
+export async function extractEmbeddedXmlFromPdf(pdfBytes: Uint8Array): Promise<{
+    xml: string;
+    embeddedFileName: string;
+} | null> {
+    const decoder = new TextDecoder('utf-8');
+
+    try {
+        const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+
+        // Path A: PDF/A-3 Catalog /AF (Associated Files — mandatory in ZUGFeRD / Factur-X)
+        const afArray = pdfDoc.catalog.lookupMaybe(PDFName.of('AF'), PDFArray);
+        if (afArray) {
+            for (let i = 0; i < afArray.size(); i++) {
+                const specObj = afArray.lookupMaybe(i, PDFDict);
+                const found = await tryDecodeFileSpec(specObj, 'factur-x.xml', decoder);
+                if (found) return found;
+            }
+        }
+
+        // Path B: Catalog /Names -> /EmbeddedFiles (supports both flat /Names & nested /Kids)
+        const names = pdfDoc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
+        if (names) {
+            const embeddedFiles = names.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
+            if (embeddedFiles) {
+                const found = await walkNameTree(embeddedFiles, decoder);
+                if (found) return found;
+            }
+        }
+    } catch {
+        // Fall through to raw byte scan
+    }
+
+    // Path C: Fallback scan of raw PDF bytes for uncompressed embedded XML block
+    try {
+        const latin = new TextDecoder('latin1').decode(pdfBytes);
+        const startMatch = latin.match(/<\?xml[\s\S]*?<(?:[a-z0-9]+:)?(?:Invoice|CreditNote|CrossIndustryInvoice)\b/i);
+        if (startMatch && startMatch.index !== undefined) {
+            const sub = latin.slice(startMatch.index);
+            const endMatch = sub.match(/<\/(?:[a-z0-9]+:)?(?:Invoice|CreditNote|CrossIndustryInvoice)>/i);
+            if (endMatch && endMatch.index !== undefined) {
+                return {
+                    xml: sub.slice(0, endMatch.index + endMatch[0].length),
+                    embeddedFileName: 'factur-x.xml',
+                };
+            }
+        }
+    } catch {
+        return null;
+    }
+
+    return null;
+}
+
 // ============================================================================
-// 6. UBL 2.1 & UN/CEFACT CII PARSERS + 25-RULE VALIDATOR
+// 6. UBL 2.1 & UN/CEFACT CII PARSERS + 25-RULE EN 16931 / PEPPOL / ZATCA AUDITOR
 // ============================================================================
 
 function parseUblParty(partyNode: XmlNode | null): EInvoiceParty {
@@ -645,7 +738,11 @@ function detectStandard(rootTag: string, customizationId: string, profileId: str
     const low = `${customizationId} ${profileId}`.toLowerCase();
     if (rootTag === 'Invoice' || rootTag === 'CreditNote') {
         if (low.includes('xrechnung')) return { standard: 'UBL_XRECHNUNG', label: 'XRechnung (UBL 2.1)' };
-        if (low.includes('zatca') || rawXml.includes('urn:oasis:names:specification:ubl:schema:xsd:Invoice-2') && (rawXml.includes('reporting:1.0') || rawXml.includes('ZATCA') || rawXml.includes('<cbc:ID>QR</cbc:ID>'))) {
+        if (
+            low.includes('zatca') ||
+            (rawXml.includes('urn:oasis:names:specification:ubl:schema:xsd:Invoice-2') &&
+                (rawXml.includes('reporting:1.0') || rawXml.includes('ZATCA') || rawXml.includes('<cbc:ID>QR</cbc:ID>')))
+        ) {
             return { standard: 'UBL_ZATCA_PHASE2', label: 'Saudi ZATCA Phase 2 (UBL 2.1)' };
         }
         if (low.includes('peppol') || low.includes('en16931')) {
@@ -663,9 +760,6 @@ function detectStandard(rootTag: string, customizationId: string, profileId: str
     return { standard: 'UNKNOWN', label: 'Unrecognized XML Format' };
 }
 
-/**
- * Core synchronous E-Invoice XML parser + 25-rule EN 16931 / Peppol / ZATCA validator.
- */
 export function parseEInvoiceXml(
     rawXml: string,
     sourceFileName = 'invoice.xml',
@@ -728,7 +822,6 @@ export function parseEInvoiceXml(
         seller = parseUblParty(findChild(root, 'AccountingSupplierParty'));
         buyer = parseUblParty(findChild(root, 'AccountingCustomerParty'));
 
-        // Line items (InvoiceLine or CreditNoteLine)
         const lineNodes = [...findChildren(root, 'InvoiceLine'), ...findChildren(root, 'CreditNoteLine')];
         for (const ln of lineNodes) {
             const qtyNode = findChild(ln, 'InvoicedQuantity') || findChild(ln, 'CreditedQuantity');
@@ -736,6 +829,13 @@ export function parseEInvoiceXml(
             const quantity = Number((qtyNode?.text || '0').trim()) || 0;
             const lineNetAmount = numAt(ln, ['LineExtensionAmount']);
             const unitPrice = numAt(ln, ['Price', 'PriceAmount']);
+            const baseQuantity = numAt(ln, ['Price', 'BaseQuantity']) || 1;
+            let lineAllowanceChargeNet = 0;
+            for (const ac of findChildren(ln, 'AllowanceCharge')) {
+                const isCharge = textAt(ac, ['ChargeIndicator']).toLowerCase() === 'true';
+                const amt = numAt(ac, ['Amount']);
+                lineAllowanceChargeNet += isCharge ? amt : -amt;
+            }
             const itemNode = findChild(ln, 'Item');
             const taxCat = findChild(itemNode, 'ClassifiedTaxCategory');
             const vatCatCode = textAt(taxCat, ['ID']) || 'S';
@@ -743,12 +843,14 @@ export function parseEInvoiceXml(
 
             lines.push({
                 id: textAt(ln, ['ID']) || String(lines.length + 1),
-                name: textAt(itemNode, ['Name']) || 'Line Item',
+                name: textAt(itemNode, ['Name']),
                 description: textAt(itemNode, ['Description']),
                 quantity,
                 unitCode,
                 unitLabel: translateUnitCode(unitCode),
                 unitPrice,
+                baseQuantity,
+                lineAllowanceChargeNet,
                 lineNetAmount,
                 vatCategoryCode: vatCatCode,
                 vatCategoryLabel: translateVatCategory(vatCatCode),
@@ -756,7 +858,6 @@ export function parseEInvoiceXml(
             });
         }
 
-        // TaxTotal & VAT subtotals (handle multi-currency Peppol dual TaxTotal blocks)
         const taxTotals = findChildren(root, 'TaxTotal');
         const taxTotalNode =
             taxTotals.find((t) => findChildren(t, 'TaxSubtotal').length > 0) ||
@@ -777,7 +878,6 @@ export function parseEInvoiceXml(
             });
         }
 
-        // Monetary Totals
         const lmt = findChild(root, 'LegalMonetaryTotal');
         allowanceTotalAmount = numAt(lmt, ['AllowanceTotalAmount']);
         chargeTotalAmount = numAt(lmt, ['ChargeTotalAmount']);
@@ -786,7 +886,6 @@ export function parseEInvoiceXml(
         prepaidAmount = numAt(lmt, ['PrepaidAmount']);
         payableAmount = numAt(lmt, ['PayableAmount']);
 
-        // Payment Means
         const pm = findChild(root, 'PaymentMeans');
         const pmCode = textAt(pm, ['PaymentMeansCode']);
         const iban = textAt(pm, ['PayeeFinancialAccount', 'ID']);
@@ -801,7 +900,6 @@ export function parseEInvoiceXml(
             paymentTerms: textAt(root, ['PaymentTerms', 'Note']),
         };
 
-        // AdditionalDocumentReference: ZATCA QR & Embedded Attachments
         for (const docRef of findChildren(root, 'AdditionalDocumentReference')) {
             const docId = textAt(docRef, ['ID']);
             const binNode = findPath(docRef, ['Attachment', 'EmbeddedDocumentBinaryObject']);
@@ -849,6 +947,21 @@ export function parseEInvoiceXml(
         seller = parseCiiParty(findChild(agr, 'SellerTradeParty'));
         buyer = parseCiiParty(findChild(agr, 'BuyerTradeParty'));
 
+        // CII Embedded Attachments (AdditionalReferencedDocument -> AttachmentBinaryObject)
+        for (const docRef of findChildren(agr, 'AdditionalReferencedDocument')) {
+            const docId = textAt(docRef, ['IssuerAssignedID']);
+            const binNode = findChild(docRef, 'AttachmentBinaryObject');
+            if (!binNode || !binNode.text.trim()) continue;
+            const b64 = binNode.text.trim();
+            attachments.push({
+                id: docId || `cii_att_${attachments.length + 1}`,
+                fileName: binNode.attrs.filename || `${docId || 'attachment'}.bin`,
+                mimeType: binNode.attrs.mimeCode || 'application/octet-stream',
+                base64Content: b64,
+                byteLength: Math.floor((b64.length * 3) / 4),
+            });
+        }
+
         const sett = findChild(txn, 'ApplicableHeaderTradeSettlement');
         currencyCode = textAt(sett, ['InvoiceCurrencyCode']) || 'EUR';
 
@@ -861,6 +974,13 @@ export function parseEInvoiceXml(
             const unitCode = qtyNode?.attrs.unitCode || 'C62';
             const quantity = Number((qtyNode?.text || '0').trim()) || 0;
             const unitPrice = numAt(lAgr, ['NetPriceProductTradePrice', 'ChargeAmount']);
+            const baseQuantity = numAt(lAgr, ['NetPriceProductTradePrice', 'BasisQuantity']) || 1;
+            let lineAllowanceChargeNet = 0;
+            for (const ac of findChildren(lSet, 'SpecifiedTradeAllowanceCharge')) {
+                const isCharge = textAt(ac, ['ChargeIndicator', 'Indicator']).toLowerCase() === 'true';
+                const amt = numAt(ac, ['ActualAmount']);
+                lineAllowanceChargeNet += isCharge ? amt : -amt;
+            }
             const lineNetAmount = numAt(lSet, ['SpecifiedTradeSettlementLineMonetarySummation', 'LineTotalAmount']);
             const taxNode = findChild(lSet, 'ApplicableTradeTax');
             const vatCatCode = textAt(taxNode, ['CategoryCode']) || 'S';
@@ -868,12 +988,14 @@ export function parseEInvoiceXml(
 
             lines.push({
                 id: textAt(ln, ['AssociatedDocumentLineDocument', 'LineID']) || String(lines.length + 1),
-                name: textAt(prod, ['Name']) || 'Line Item',
+                name: textAt(prod, ['Name']),
                 description: textAt(prod, ['Description']),
                 quantity,
                 unitCode,
                 unitLabel: translateUnitCode(unitCode),
                 unitPrice,
+                baseQuantity,
+                lineAllowanceChargeNet,
                 lineNetAmount,
                 vatCategoryCode: vatCatCode,
                 vatCategoryLabel: translateVatCategory(vatCatCode),
@@ -921,7 +1043,7 @@ export function parseEInvoiceXml(
 
     const detected = detectStandard(root.tag, customizationId, profileId, rawXml);
 
-    // Integer-cent mathematical reconciliation (EN 16931 BR-CO-10 to BR-CO-16)
+    // Integer-cent mathematical reconciliation (EN 16931 BR-CO-10 to BR-CO-17)
     const sumOfLineNetCents = lines.reduce((acc, l) => acc + toCents(l.lineNetAmount), 0);
     const sumOfVatCents = vatBreakdown.reduce((acc, v) => acc + toCents(v.taxAmount), 0);
     const taxExclCents = toCents(taxExclusiveAmount);
@@ -944,6 +1066,8 @@ export function parseEInvoiceXml(
 
     const mathAudit: EInvoiceMathAudit = {
         sumOfLineNet: fromCents(sumOfLineNetCents),
+        allowanceTotalAmount: fromCents(toCents(allowanceTotalAmount)),
+        chargeTotalAmount: fromCents(toCents(chargeTotalAmount)),
         taxExclusiveAmount: fromCents(taxExclCents),
         lineSumDelta,
         sumOfVatBreakdown: fromCents(sumOfVatCents),
@@ -957,7 +1081,7 @@ export function parseEInvoiceXml(
         isMathematicallyValid,
     };
 
-    // Run 25-Rule EN 16931 / Peppol BIS 3.0 / XRechnung / ZATCA Business Rules Audit
+    // 25-Rule EN 16931 / Peppol BIS 3.0 / XRechnung / ZATCA Business Rules Audit
     const findings: EInvoiceValidationFinding[] = [];
     let score = 100;
     const addFinding = (f: Omit<EInvoiceValidationFinding, 'id'>, penalty: number) => {
@@ -965,22 +1089,72 @@ export function parseEInvoiceXml(
         score -= penalty;
     };
 
+    // 1. BR-02: Invoice Number
     if (!invoiceNumber) addFinding({ ruleId: 'BR-02', severity: 'error', field: 'BT-1 Invoice Number', message: 'Mandatory Invoice Number (BT-1) is missing.' }, 15);
-    if (!issueDate || !/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) addFinding({ ruleId: 'BR-03', severity: 'error', field: 'BT-2 Issue Date', message: `Invalid or missing ISO Issue Date (BT-2): "${issueDate}".` }, 12);
+    // 2. BR-03: Valid ISO Issue Date
+    if (!issueDate || !isValidIsoDate(issueDate)) addFinding({ ruleId: 'BR-03', severity: 'error', field: 'BT-2 Issue Date', message: `Invalid or missing ISO Issue Date (BT-2): "${issueDate}".` }, 12);
+    // 3. BR-04: Document Type Code
+    if (!documentTypeCode || !/^\d{3}$/.test(documentTypeCode)) addFinding({ ruleId: 'BR-04', severity: 'warning', field: 'BT-3 Type Code', message: `Unrecognized UNTDID 1001 invoice type code "${documentTypeCode}".` }, 4);
+    // 4. BR-05: ISO 4217 Currency
     if (!currencyCode || !/^[A-Z]{3}$/.test(currencyCode)) addFinding({ ruleId: 'BR-05', severity: 'error', field: 'BT-5 Currency', message: `Invalid ISO 4217 currency code: "${currencyCode}".` }, 10);
+    // 5. BR-06: Seller Name
     if (!seller.name) addFinding({ ruleId: 'BR-06', severity: 'error', field: 'BT-27 Seller Name', message: 'Seller legal/trading name (BT-27) is missing.' }, 12);
+    // 6. BR-07: Buyer Name
     if (!buyer.name) addFinding({ ruleId: 'BR-07', severity: 'error', field: 'BT-44 Buyer Name', message: 'Buyer name (BT-44) is missing.' }, 12);
+    // 7. BR-09: Seller Country
     if (!seller.countryCode) addFinding({ ruleId: 'BR-09', severity: 'warning', field: 'BT-40 Seller Country', message: 'Seller ISO country code is missing.' }, 5);
+    // 8. BR-11: Buyer Country
     if (!buyer.countryCode) addFinding({ ruleId: 'BR-11', severity: 'warning', field: 'BT-55 Buyer Country', message: 'Buyer ISO country code is missing.' }, 5);
+    // 9. BR-16: At least 1 Line Item
     if (lines.length === 0) addFinding({ ruleId: 'BR-16', severity: 'error', field: 'BG-25 Invoice Lines', message: 'An e-invoice must contain at least one invoice line item.' }, 20);
 
+    // 10–12. Line-level checks (BR-25 Name, BR-26 Duplicate IDs, BR-CO-04 Line Math)
+    const seenLineIds = new Set<string>();
+    for (const ln of lines) {
+        if (!ln.name.trim()) {
+            addFinding({ ruleId: 'BR-25', severity: 'error', field: `Line #${ln.id}`, message: `Invoice line #${ln.id} is missing an Item Name (BT-153).` }, 8);
+        }
+        if (seenLineIds.has(ln.id)) {
+            addFinding({ ruleId: 'BR-26', severity: 'warning', field: `Line #${ln.id}`, message: `Duplicate Invoice Line ID "${ln.id}" detected.` }, 4);
+        }
+        seenLineIds.add(ln.id);
+
+        if (ln.unitPrice !== 0 && ln.quantity !== 0) {
+            const bq = ln.baseQuantity && ln.baseQuantity > 0 ? ln.baseQuantity : 1;
+            const acNet = ln.lineAllowanceChargeNet || 0;
+            const expectedLineCents = toCents((ln.quantity * ln.unitPrice) / bq + acNet);
+            const actualLineCents = toCents(ln.lineNetAmount);
+            if (Math.abs(expectedLineCents - actualLineCents) > 2) {
+                addFinding({
+                    ruleId: 'BR-CO-04',
+                    severity: 'warning',
+                    field: `Line #${ln.id} Math`,
+                    message: `Line #${ln.id} (${ln.name || 'Item'}) Qty × Unit Price differs from Line Net (check line-level discount/charge or rounding).`,
+                    expected: fromCents(expectedLineCents).toFixed(2),
+                    actual: ln.lineNetAmount.toFixed(2),
+                }, 6);
+            }
+        }
+    }
+
+    // 13. BR-CO-09: Due Date >= Issue Date
+    if (issueDate && dueDate && isValidIsoDate(issueDate) && isValidIsoDate(dueDate) && dueDate < issueDate) {
+        addFinding({
+            ruleId: 'BR-CO-09',
+            severity: 'warning',
+            field: 'BT-9 Due Date',
+            message: `Payment Due Date (${dueDate}) is earlier than Invoice Issue Date (${issueDate}).`,
+        }, 6);
+    }
+
+    // 14–17. Header Math Reconciliation (BR-CO-10, BR-CO-14, BR-CO-15, BR-CO-16)
     if (Math.abs(toCents(lineSumDelta)) > 1) {
         addFinding({
             ruleId: 'BR-CO-10',
             severity: 'error',
             field: 'BT-106 / BT-109 Line Sum',
-            message: 'Sum of invoice line net amounts does not match Tax Exclusive Total.',
-            expected: mathAudit.sumOfLineNet.toFixed(2),
+            message: 'Sum of invoice line net amounts (- allowances + charges) does not match Tax Exclusive Total.',
+            expected: fromCents(expectedTaxExclCents).toFixed(2),
             actual: mathAudit.taxExclusiveAmount.toFixed(2),
         }, 18);
     }
@@ -1015,6 +1189,44 @@ export function parseEInvoiceXml(
         }, 15);
     }
 
+    // 18. BR-CO-17: VAT Breakdown Rate Math (Taxable * Rate% === Tax Amount)
+    let hasStandardVat = false;
+    for (const v of vatBreakdown) {
+        if (v.categoryCode === 'S') hasStandardVat = true;
+        const expectedTaxCents = toCents((v.taxableAmount * v.rate) / 100);
+        const actualTaxCents = toCents(v.taxAmount);
+        if (Math.abs(expectedTaxCents - actualTaxCents) > 2) {
+            addFinding({
+                ruleId: 'BR-CO-17',
+                severity: 'error',
+                field: `VAT ${v.rate}% (${v.categoryCode})`,
+                message: `VAT breakdown tax amount does not equal Taxable Amount × ${v.rate}%.`,
+                expected: fromCents(expectedTaxCents).toFixed(2),
+                actual: v.taxAmount.toFixed(2),
+            }, 12);
+        }
+        // 19. BR-E-10: Exempt / Reverse Charge / Intra-EU VAT requires Exemption Reason
+        if (['E', 'AE', 'K', 'G'].includes(v.categoryCode) && !v.exemptionReason.trim()) {
+            addFinding({
+                ruleId: 'BR-E-10',
+                severity: 'warning',
+                field: `BT-120 VAT (${v.categoryCode})`,
+                message: `VAT category "${v.categoryCode}" (${v.categoryLabel}) should include a VAT Exemption Reason (BT-120).`,
+            }, 4);
+        }
+    }
+
+    // 20. BR-S-02: Standard-rated VAT requires Seller VAT ID or Tax Registration
+    if (hasStandardVat && !seller.vatId && !seller.taxNumber) {
+        addFinding({
+            ruleId: 'BR-S-02',
+            severity: 'error',
+            field: 'BT-31 Seller VAT ID',
+            message: 'Invoice contains Standard-rated VAT ("S") but Seller VAT ID (BT-31) / Tax Number (BT-32) is missing.',
+        }, 12);
+    }
+
+    // 21. IBAN-97: Payment IBAN Mod-97
     if (payment.iban && payment.ibanValid === false) {
         addFinding({
             ruleId: 'IBAN-97',
@@ -1024,6 +1236,7 @@ export function parseEInvoiceXml(
         }, 12);
     }
 
+    // 22. BR-DE-15: XRechnung Leitweg-ID / BuyerReference
     if ((detected.standard === 'UBL_XRECHNUNG' || detected.standard === 'CII_XRECHNUNG') && !buyerReference) {
         addFinding({
             ruleId: 'BR-DE-15',
@@ -1033,6 +1246,17 @@ export function parseEInvoiceXml(
         }, 6);
     }
 
+    // 23. PEPPOL-EN16931-R010 / R020: Electronic Address EndpointID
+    if (detected.standard === 'UBL_PEPPOL_BIS3') {
+        if (!seller.endpointId) {
+            addFinding({ ruleId: 'PEPPOL-R020', severity: 'warning', field: 'BT-34 Seller EndpointID', message: 'Peppol BIS Billing 3.0 requires Seller electronic address (EndpointID).' }, 4);
+        }
+        if (!buyer.endpointId) {
+            addFinding({ ruleId: 'PEPPOL-R010', severity: 'warning', field: 'BT-49 Buyer EndpointID', message: 'Peppol BIS Billing 3.0 requires Buyer electronic address (EndpointID).' }, 4);
+        }
+    }
+
+    // 24–25. KSA-QR-01 / KSA-VAT-15 / KSA-QR-MATH
     if (detected.standard === 'UBL_ZATCA_PHASE2') {
         if (!zatcaQr) {
             addFinding({ ruleId: 'KSA-QR-01', severity: 'error', field: 'ZATCA QR', message: 'Missing embedded ZATCA Base64 TLV QR code.' }, 15);
@@ -1080,9 +1304,6 @@ export function parseEInvoiceXml(
     };
 }
 
-/**
- * Unified async entry point: accepts either an `.xml` file or a hybrid `.pdf` (ZUGFeRD/Factur-X).
- */
 export async function parseEInvoiceFile(
     bytes: Uint8Array,
     fileName: string
@@ -1159,49 +1380,20 @@ export function exportEInvoicesBatch(
 
     if (format === 'csv') {
         const header = [
-            'Invoice_Number',
-            'Standard',
-            'Issue_Date',
-            'Due_Date',
-            'Seller_Name',
-            'Seller_VAT',
-            'Buyer_Name',
-            'Currency',
-            'Line_ID',
-            'Item_Name',
-            'Quantity',
-            'Unit',
-            'Unit_Price',
-            'Line_Net',
-            'VAT_Category',
-            'VAT_Rate_%',
-            'Invoice_Total_Incl_VAT',
-            'IBAN',
-            'Validation_Status',
+            'Invoice_Number', 'Standard', 'Issue_Date', 'Due_Date', 'Seller_Name', 'Seller_VAT',
+            'Buyer_Name', 'Currency', 'Line_ID', 'Item_Name', 'Quantity', 'Unit', 'Unit_Price',
+            'Line_Net', 'VAT_Category', 'VAT_Rate_%', 'Invoice_Total_Incl_VAT', 'IBAN', 'Validation_Status',
         ];
         const rows: string[] = [formatCsvRow(header)];
         for (const inv of invoices) {
             for (const ln of inv.lines) {
                 rows.push(
                     formatCsvRow([
-                        inv.invoiceNumber,
-                        inv.standardLabel,
-                        inv.issueDate,
-                        inv.dueDate,
-                        inv.seller.name,
-                        inv.seller.vatId,
-                        inv.buyer.name,
-                        inv.currencyCode,
-                        ln.id,
-                        ln.name,
-                        ln.quantity,
-                        ln.unitLabel,
-                        ln.unitPrice.toFixed(2),
-                        ln.lineNetAmount.toFixed(2),
-                        ln.vatCategoryLabel,
-                        ln.vatRate,
-                        inv.mathAudit.taxInclusiveAmount.toFixed(2),
-                        inv.payment.iban,
+                        inv.invoiceNumber, inv.standardLabel, inv.issueDate, inv.dueDate,
+                        inv.seller.name, inv.seller.vatId, inv.buyer.name, inv.currencyCode,
+                        ln.id, ln.name, ln.quantity, ln.unitLabel, ln.unitPrice.toFixed(2),
+                        ln.lineNetAmount.toFixed(2), ln.vatCategoryLabel, ln.vatRate,
+                        inv.mathAudit.taxInclusiveAmount.toFixed(2), inv.payment.iban,
                         inv.isValid ? 'VALID' : 'ERRORS',
                     ])
                 );
@@ -1219,23 +1411,10 @@ export function exportEInvoicesBatch(
 
     const regAoa: Array<Array<string | number>> = [
         [
-            'Invoice Number',
-            'Standard',
-            'Type',
-            'Issue Date',
-            'Due Date',
-            'Seller',
-            'Seller VAT',
-            'Buyer',
-            'Currency',
-            'Net Amount',
-            'VAT Amount',
-            'Gross Total',
-            'Payable Amount',
-            'IBAN',
-            'IBAN Valid',
-            'Compliance Score',
-            'Status',
+            'Invoice Number', 'Standard', 'Type', 'Issue Date', 'Due Date',
+            'Seller', 'Seller VAT', 'Buyer', 'Currency', 'Net Amount',
+            'Allowances', 'Charges', 'VAT Amount', 'Gross Total', 'Payable Amount',
+            'IBAN', 'IBAN Valid', 'Compliance Score', 'Status',
         ],
         ...invoices.map((inv) => [
             sanitizeSpreadsheetCell(inv.invoiceNumber),
@@ -1248,6 +1427,8 @@ export function exportEInvoicesBatch(
             sanitizeSpreadsheetCell(inv.buyer.name),
             inv.currencyCode,
             inv.mathAudit.taxExclusiveAmount,
+            inv.mathAudit.allowanceTotalAmount,
+            inv.mathAudit.chargeTotalAmount,
             inv.mathAudit.taxTotalAmount,
             inv.mathAudit.taxInclusiveAmount,
             inv.mathAudit.payableAmount,
@@ -1261,7 +1442,8 @@ export function exportEInvoicesBatch(
     wsReg['!cols'] = [
         { wch: 18 }, { wch: 26 }, { wch: 18 }, { wch: 12 }, { wch: 12 },
         { wch: 26 }, { wch: 18 }, { wch: 26 }, { wch: 10 }, { wch: 14 },
-        { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 26 }, { wch: 12 }, { wch: 14 }, { wch: 16 },
+        { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 14 },
+        { wch: 26 }, { wch: 12 }, { wch: 14 }, { wch: 16 },
     ];
     XLSX.utils.book_append_sheet(wb, wsReg, 'Invoices_Register');
 
@@ -1293,8 +1475,8 @@ export function exportEInvoicesBatch(
         ['Invoice Number', 'Rule ID', 'Severity', 'Field', 'Message'],
         ...invoices.flatMap((inv) =>
             inv.findings.length > 0
-                ? inv.findings.map((f) => [inv.invoiceNumber, f.ruleId, f.severity.toUpperCase(), f.field, f.message])
-                : [[inv.invoiceNumber, 'PASS', 'INFO', 'ALL', '100% EN 16931 / Math & IBAN checks passed']]
+                ? inv.findings.map((f) => [sanitizeSpreadsheetCell(inv.invoiceNumber), f.ruleId, f.severity.toUpperCase(), sanitizeSpreadsheetCell(f.field), sanitizeSpreadsheetCell(f.message)])
+                : [[sanitizeSpreadsheetCell(inv.invoiceNumber), 'PASS', 'INFO', 'ALL', '100% EN 16931 / Math & IBAN checks passed']]
         ),
     ];
     const wsAudit = XLSX.utils.aoa_to_sheet(auditAoa);
@@ -1466,7 +1648,6 @@ export function buildSampleEInvoiceXml(sampleId: SampleEInvoiceId): { fileName: 
         };
     }
 
-    // Default: German XRechnung / Peppol BIS 3.0 UBL 2.1
     return {
         fileName: 'xrechnung_berlin_2026.xml',
         xml: `<?xml version="1.0" encoding="UTF-8"?>

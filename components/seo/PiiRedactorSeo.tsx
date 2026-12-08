@@ -2,15 +2,12 @@ import React from 'react';
 import Link from 'next/link';
 import {
   ShieldCheck,
-  ShieldAlert,
   Cpu,
   Layers,
   Terminal,
   HelpCircle,
   Sparkles,
-  FileSpreadsheet,
   Search,
-  Lock,
   ArrowRightLeft,
   KeyRound,
 } from 'lucide-react';

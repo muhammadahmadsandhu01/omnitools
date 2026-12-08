@@ -1,5 +1,5 @@
 /**
- * KivaroTools Client-Side SaaS Pricing Tier, AI COGS Margin & LTV:CAC Payback Modeler Engine (v1.0)
+ * KivaroTools Client-Side SaaS Pricing Tier, AI COGS Margin & LTV:CAC Payback Modeler Engine (v1.1)
  *
  * 100% browser-local CFO unit economics & AI inference COGS engine:
  * - 4-Tier Hybrid Pricing (Free + Starter + Pro + Enterprise) with Free-User Subsidy Allocation
@@ -52,6 +52,7 @@ export interface AiInferenceConfig {
 export interface SaasModelInput {
     currency: SaasCurrencyCode;
     currencySymbol: string;
+    usdToLocalFx?: number; // 1 USD in local currency (defaults to SAAS_REFERENCE_FX_PER_USD[currency])
     vatIncludedPct: number; // 0 if tax-exclusive, e.g., 20 for UK/EU VAT-inclusive pricing
     paymentProcessor: PaymentProcessorId;
     customFeePct: number;
@@ -129,6 +130,7 @@ export interface SaasEconomicsReport {
     cacPaybackMonths: number | null;
     effectivePaybackWithAnnualPrepay: number | null;
     costPerAiTask: number;
+    effectiveUsdToLocalFx: number;
     healthGrade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
     warnings: string[];
     tierResults: TierEconomicsResult[];
@@ -155,6 +157,27 @@ export const SAAS_CURRENCIES: Record<SaasCurrencyCode, string> = {
     SGD: 'S$',
 };
 
+export const SAAS_REFERENCE_FX_PER_USD: Record<SaasCurrencyCode, number> = {
+    USD: 1,
+    EUR: 0.92,
+    GBP: 0.79,
+    CAD: 1.38,
+    AUD: 1.53,
+    INR: 85.0,
+    PKR: 278.5,
+    AED: 3.67,
+    ZAR: 18.2,
+    SGD: 1.34,
+};
+
+export function resolveUsdToLocalFx(input: Pick<SaasModelInput, 'currency' | 'usdToLocalFx'>): number {
+    if (input.currency === 'USD') return 1;
+    if (typeof input.usdToLocalFx === 'number' && Number.isFinite(input.usdToLocalFx) && input.usdToLocalFx > 0) {
+        return input.usdToLocalFx;
+    }
+    return SAAS_REFERENCE_FX_PER_USD[input.currency] ?? 1;
+}
+
 export const PROCESSOR_FEES: Record<Exclude<PaymentProcessorId, 'custom'>, { pct: number; fixed: number; label: string }> = {
     stripe_us: { pct: 3.6, fixed: 0.3, label: 'Stripe US + Billing (2.9% + 0.7% + $0.30)' },
     stripe_intl: { pct: 5.1, fixed: 0.3, label: 'Stripe Intl + Billing (4.4% + 0.7% + $0.30)' },
@@ -177,6 +200,7 @@ export function createSaasPreset(presetId: SaasPresetId = 'ai_writing_saas'): Sa
         return {
             currency: 'USD',
             currencySymbol: '$',
+            usdToLocalFx: 1,
             vatIncludedPct: 0,
             paymentProcessor: 'stripe_us',
             customFeePct: 3.6,
@@ -213,6 +237,7 @@ export function createSaasPreset(presetId: SaasPresetId = 'ai_writing_saas'): Sa
         return {
             currency: 'USD',
             currencySymbol: '$',
+            usdToLocalFx: 1,
             vatIncludedPct: 0,
             paymentProcessor: 'stripe_us',
             customFeePct: 2.9,
@@ -249,6 +274,7 @@ export function createSaasPreset(presetId: SaasPresetId = 'ai_writing_saas'): Sa
         return {
             currency: 'USD',
             currencySymbol: '$',
+            usdToLocalFx: 1,
             vatIncludedPct: 0,
             paymentProcessor: 'mor_paddle',
             customFeePct: 5.0,
@@ -285,6 +311,7 @@ export function createSaasPreset(presetId: SaasPresetId = 'ai_writing_saas'): Sa
     return {
         currency: 'USD',
         currencySymbol: '$',
+        usdToLocalFx: 1,
         vatIncludedPct: 0,
         paymentProcessor: 'stripe_us',
         customFeePct: 3.6,
@@ -339,8 +366,10 @@ export function sanitizeCsvCell(val: string | number): string {
  */
 export function computeCostPerAiTask(
     ai: AiInferenceConfig,
-    overridePrimary?: { inputPer1M: number; outputPer1M: number }
+    overridePrimary?: { inputPer1M: number; outputPer1M: number },
+    usdToLocalFx = 1
 ): number {
+    const safeFx = Number.isFinite(usdToLocalFx) && usdToLocalFx > 0 ? usdToLocalFx : 1;
     const shockMult = Math.max(0, 1 + (ai.apiPriceShockPct || 0) / 100);
     const cacheHit = Math.min(0.95, Math.max(0, ai.promptCacheHitPct / 100));
     const cacheDisc = Math.min(0.95, Math.max(0, ai.cacheDiscountPct / 100));
@@ -361,10 +390,10 @@ export function computeCostPerAiTask(
         1_000_000;
     const outputCost = (ai.outputTokensPerTask * effectiveOutRate) / 1_000_000;
 
-    return Math.max(0, inputCost + outputCost);
+    return Math.max(0, (inputCost + outputCost) * safeFx);
 }
 
-function getProcessorFees(input: SaasModelInput): { pct: number; fixed: number } {
+function getProcessorFees(input: SaasModelInput, usdToLocalFx: number): { pct: number; fixed: number } {
     if (input.paymentProcessor === 'custom') {
         return {
             pct: Math.max(0, input.customFeePct),
@@ -372,7 +401,7 @@ function getProcessorFees(input: SaasModelInput): { pct: number; fixed: number }
         };
     }
     const preset = PROCESSOR_FEES[input.paymentProcessor];
-    return { pct: preset.pct, fixed: preset.fixed };
+    return { pct: preset.pct, fixed: preset.fixed * usdToLocalFx };
 }
 
 function evaluateCoreEconomics(
@@ -380,8 +409,9 @@ function evaluateCoreEconomics(
     overridePrimaryModel?: { inputPer1M: number; outputPer1M: number }
 ): Omit<SaasEconomicsReport, 'modelSensitivity'> {
     const warnings: string[] = [];
-    const costPerAiTask = computeCostPerAiTask(input.ai, overridePrimaryModel);
-    const { pct: feePct, fixed: feeFixed } = getProcessorFees(input);
+    const effectiveUsdToLocalFx = resolveUsdToLocalFx(input);
+    const costPerAiTask = computeCostPerAiTask(input.ai, overridePrimaryModel, effectiveUsdToLocalFx);
+    const { pct: feePct, fixed: feeFixed } = getProcessorFees(input, effectiveUsdToLocalFx);
 
     const totalUsers = input.tiers.reduce((s, t) => s + Math.max(0, t.users), 0);
     const paidUsers = input.tiers
@@ -628,6 +658,7 @@ function evaluateCoreEconomics(
         effectivePaybackWithAnnualPrepay:
             effectivePaybackWithAnnualPrepay !== null ? round2(effectivePaybackWithAnnualPrepay) : null,
         costPerAiTask: Math.round(costPerAiTask * 100000) / 100000,
+        effectiveUsdToLocalFx: round2(effectiveUsdToLocalFx),
         healthGrade,
         warnings,
         tierResults,
@@ -806,6 +837,7 @@ export function exportSaasEconomicsReport(
     const kpiAoa: Array<Array<string | number>> = [
         ['Executive SaaS KPI', 'Value'],
         ['Currency', input.currency],
+        ['USD to Local FX Rate', report.effectiveUsdToLocalFx],
         ['Health Grade', report.healthGrade],
         ['Total MRR', report.totalMrr],
         ['Total ARR', report.totalArr],

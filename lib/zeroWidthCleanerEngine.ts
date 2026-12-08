@@ -1493,6 +1493,30 @@ export function encodeStegoWatermark(
   if (options.insertPosition === 'end') {
     return coverText + hiddenCarrier;
   }
+  if (options.insertPosition === 'distributed') {
+    const words = coverText.split(' ');
+    if (words.length > 1) {
+      const carrierChars = Array.from(hiddenCarrier);
+      const slots = words.length - 1;
+      const chunkSize = Math.max(1, Math.ceil(carrierChars.length / slots));
+      const parts: string[] = [];
+      let cursor = 0;
+      for (let i = 0; i < words.length; i++) {
+        parts.push(words[i]);
+        if (i < slots) {
+          if (cursor < carrierChars.length) {
+            parts.push(carrierChars.slice(cursor, cursor + chunkSize).join(''));
+            cursor += chunkSize;
+          }
+          parts.push(' ');
+        }
+      }
+      if (cursor < carrierChars.length) {
+        parts.push(carrierChars.slice(cursor).join(''));
+      }
+      return parts.join('');
+    }
+  }
   const firstSpaceIdx = coverText.indexOf(' ');
   if (firstSpaceIdx === -1) {
     return coverSymbols[0] + hiddenCarrier + coverSymbols.slice(1).join('');
@@ -2281,13 +2305,33 @@ export function scanAndCleanUnicodeText(
 
   // Post-clean verification check: ensure zero REMOVED characters remain in cleanedText
   let verificationPassed = true;
+  const cleanedCodePoints: number[] = [];
   for (const cpChar of cleanedText) {
-    const cp = cpChar.codePointAt(0)!;
+    cleanedCodePoints.push(cpChar.codePointAt(0)!);
+  }
+  const cleanedFlagIndices = options.protectRegionalFlags
+    ? detectValidRegionalFlagIndices(cleanedCodePoints)
+    : new Set<number>();
+  for (let idx = 0; idx < cleanedCodePoints.length; idx++) {
+    const cp = cleanedCodePoints[idx];
     if (options.removeBidiControls && NAMED_CODE_POINTS[cp]?.category === 'bidi_control') {
       verificationPassed = false;
       break;
     }
     if (options.removeInvisibleMath && NAMED_CODE_POINTS[cp]?.category === 'invisible_math') {
+      verificationPassed = false;
+      break;
+    }
+    if (options.removeBlankFillers && NAMED_CODE_POINTS[cp]?.category === 'blank_filler') {
+      verificationPassed = false;
+      break;
+    }
+    if (
+      options.removeTagCharacters &&
+      cp >= 0xe0000 &&
+      cp <= 0xe007f &&
+      !cleanedFlagIndices.has(idx)
+    ) {
       verificationPassed = false;
       break;
     }

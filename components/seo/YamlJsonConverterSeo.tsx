@@ -1,7 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
 import {
-  ArrowRightLeft,
   Code2,
   Cpu,
   Layers,
@@ -11,7 +10,6 @@ import {
   Search,
   ShieldCheck,
   AlertTriangle,
-  FileSpreadsheet,
 } from 'lucide-react';
 
 export interface SeoMetaConfig {

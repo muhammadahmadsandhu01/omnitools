@@ -1,16 +1,21 @@
 /**
- * KivaroTools Batch PDF Invoice & Receipt Data Extractor Engine (v1.0)
+ * KivaroTools Batch PDF Invoice & Receipt Data Extractor Engine (v2.0)
  *
  * 100% browser-local multi-locale invoice & receipt parser + accounting exporter:
- * - Global Multi-Locale Number Parser: US/UK (1,234.56), European (1.234,56), Swiss (1'234.56),
- *   Indian (1,23,456.78), and negative credit-note formats
- * - Global Date Normalizer (ISO YYYY-MM-DD) with explicit Auto / DD-MM / MM-DD disambiguation
- * - 14 Extracted Fields + Line-Item Table Parser + 10 Automatic Expense Categories
- * - 15 Global Currencies & Vendor Tax ID Extraction (EU/UK VAT, India GSTIN, AU ABN, US EIN, GCC TRN, CH UID)
- * - CFO Reconciliation: Automatic Subtotal + Tax + Tip/Shipping === Grand Total audit,
- *   0-100% Confidence Scoring, and Batch Duplicate Invoice/Receipt Detection
- * - 6 Accounting Exports (CWE-1236 Safe): 3-Sheet Excel (.xlsx), QuickBooks Online CSV,
- *   Xero Bills CSV, Expensify/Concur CSV, Clean Generic CSV, and Developer JSON
+ * - Global Multi-Locale Number Parser: US/UK (1,234.56), European (1.234,56 & 1.250),
+ *   Swiss (1'234.56), French/Nordic (1 234,56), Indian (1,23,456.78), trailing minus,
+ *   and accounting parentheses ((250.00))
+ * - Multilingual Date Normalizer (ISO YYYY-MM-DD): EN/DE/FR/ES/NL/IT month names,
+ *   calendar day-in-month validation, and explicit Auto / DD-MM / MM-DD disambiguation
+ * - 15 Extracted Fields (incl. Discount & Credit Note sign normalization) + 3-Layout
+ *   Line-Item Parser + 10 Automatic Expense Categories with Xero GL Account Mapping
+ * - 26 Global Currencies (context-weighted scoring) & Vendor Tax ID Extraction
+ *   (EU/UK VAT, India GSTIN, AU ABN, US EIN, GCC TRN, CH UID)
+ * - CFO Reconciliation: Subtotal - Discount + Tax + Tip/Shipping === Grand Total,
+ *   0-100% Confidence Scoring, Batch Duplicate Detection with Manual Override,
+ *   and Currency-Safe Category Breakdowns (never mixes USD + EUR totals)
+ * - 6 Accounting Exports (Full CWE-1236 Safe): 3-Sheet Excel (.xlsx), QuickBooks Online CSV,
+ *   Xero Bills CSV (category GL codes), Expensify/Concur CSV, Clean Generic CSV, and JSON
  *
  * Zero server uploads. Zero React dependencies. Deterministic parsing.
  */
@@ -56,6 +61,7 @@ export interface ExtractedInvoiceRecord {
     dueDate: string; // ISO YYYY-MM-DD or ''
     currency: string;
     subtotal: number;
+    discountAmount: number; // Positive magnitude on invoices; negative on credit notes (or 0)
     taxAmount: number;
     tipOrShipping: number;
     grandTotal: number;
@@ -68,6 +74,8 @@ export interface ExtractedInvoiceRecord {
     confidenceScore: number; // 0 - 100
     isDuplicate: boolean;
     duplicateOfId?: string;
+    ignoreDuplicate?: boolean;
+    extractionError?: string;
     warnings: string[];
     rawText: string;
 }
@@ -78,8 +86,10 @@ export interface BatchExtractionAudit {
     needsReviewCount: number;
     duplicateCount: number;
     totalLineItems: number;
+    isSingleCurrency: boolean;
     totalsByCurrency: Record<string, { spend: number; tax: number; count: number }>;
     totalsByCategory: Record<string, { count: number; total: number }>;
+    totalsByCategoryByCurrency: Record<string, Record<string, { count: number; total: number }>>;
     records: ExtractedInvoiceRecord[];
 }
 
@@ -102,6 +112,27 @@ export const EXPENSE_CATEGORIES: ReadonlyArray<ExpenseCategory> = [
     'General Expense',
 ];
 
+export const DEFAULT_XERO_ACCOUNT_CODES: Record<ExpenseCategory, string> = {
+    'Software & SaaS': '463',
+    'Cloud & Hosting': '463',
+    'Travel & Lodging': '493',
+    'Meals & Dining': '420',
+    'Office & Supplies': '461',
+    'Telecom & Utilities': '489',
+    'Marketing & Ads': '400',
+    'Logistics & Shipping': '425',
+    'Professional Services': '412',
+    'General Expense': '429',
+};
+
+export const SUPPORTED_CURRENCIES: ReadonlyArray<string> = [
+    'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'CHF', 'JPY',
+    'CNY', 'INR', 'PKR', 'AED', 'SAR', 'QAR', 'KWD', 'BHD', 'SEK', 'NOK',
+    'DKK', 'PLN', 'MXN', 'BRL', 'ZAR', 'TRY',
+];
+
+const THREE_DECIMAL_CURRENCIES = new Set(['KWD', 'BHD', 'OMR', 'JOD', 'TND']);
+
 const CATEGORY_KEYWORDS: Array<{ category: ExpenseCategory; pattern: RegExp }> = [
     { category: 'Cloud & Hosting', pattern: /\b(aws|amazon web services|google cloud|gcp|azure|cloudflare|vercel|digitalocean|hetzner|linode|supabase|heroku|hosting|server|domain)\b/i },
     { category: 'Software & SaaS', pattern: /\b(github|figma|notion|slack|openai|anthropic|stripe|adobe|microsoft 365|atlassian|jira|linear|zoom|dropbox|saas|subscription|license|software)\b/i },
@@ -115,7 +146,8 @@ const CATEGORY_KEYWORDS: Array<{ category: ExpenseCategory; pattern: RegExp }> =
 ];
 
 export function round2(n: number): number {
-    return Math.round((n + Number.EPSILON) * 100) / 100;
+    const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
+    return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 export function sanitizeCsvCell(val: string | number | boolean | null | undefined): string {
@@ -127,20 +159,21 @@ export function sanitizeCsvCell(val: string | number | boolean | null | undefine
 }
 
 // ============================================================================
-// 3. MULTI-LOCALE NUMBER, CURRENCY & DATE PARSERS
+// 3. MULTI-LOCALE NUMBER, CURRENCY & MULTILINGUAL DATE PARSERS
 // ============================================================================
 
 /**
- * Parses amounts across US/UK (1,234.56), European (1.234,56), Swiss (1'234.56),
- * Indian (1,23,456.78), and negative parentheses ((250.00)).
+ * Parses amounts across US/UK (1,234.56), European (1.234,56 & 1.250), Swiss (1'234.56),
+ * French/Nordic (1 234,56), Indian (1,23,456.78), trailing minus (250.00-),
+ * and negative parentheses ((250.00)).
  */
-export function parseLocaleAmount(raw: string): number | null {
+export function parseLocaleAmount(raw: string, currencyHint?: string): number | null {
     if (!raw) return null;
     let s = raw.trim();
-    const isNeg = /^\(.*\)$/.test(s) || /^-/.test(s);
-    s = s.replace(/[()]/g, '').replace(/^[-+]/, '');
-    // Keep only digits, commas, dots, apostrophes, spaces
-    s = s.replace(/[^0-9.,'\s]/g, '').replace(/['\s]/g, '');
+    const isNeg = /^\(.*\)$/.test(s) || /^[-−]/.test(s) || /[-−]$/.test(s);
+    s = s.replace(/[()]/g, '').replace(/^[-+−]/, '').replace(/[-+−]$/, '');
+    // Keep only digits, commas, dots, apostrophes, and spaces (including NBSP)
+    s = s.replace(/[^0-9.,'\s\u00A0]/g, '').replace(/['\s\u00A0]/g, '').replace(/^[.,]+|[.,]+$/g, '');
     if (!s || !/\d/.test(s)) return null;
 
     const lastComma = s.lastIndexOf(',');
@@ -159,15 +192,25 @@ export function parseLocaleAmount(raw: string): number | null {
         const afterComma = s.slice(lastComma + 1);
         if (afterComma.length === 2 || afterComma.length === 1) {
             // European decimal comma: 125,50 -> 125.50
-            normalized = s.replace(/,/g, (m, offset) => (offset === lastComma ? '.' : ''));
+            normalized = s.replace(/,/g, (_m, offset) => (offset === lastComma ? '.' : ''));
         } else {
-            // Thousands separator: 1,250 -> 1250
+            // Thousands separator: 1,250 or 1,23,456 -> 1250
             normalized = s.replace(/,/g, '');
         }
     } else if (lastDot > -1) {
         const parts = s.split('.');
         if (parts.length > 2) {
             // Multiple dots (e.g. 1.234.567) -> thousands separators
+            normalized = s.replace(/\./g, '');
+        } else if (
+            parts.length === 2 &&
+            parts[1].length === 3 &&
+            parts[0].length >= 1 &&
+            parts[0].length <= 3 &&
+            parts[0] !== '0' &&
+            !THREE_DECIMAL_CURRENCIES.has((currencyHint || '').toUpperCase())
+        ) {
+            // European integer thousands without decimal comma: 1.250 -> 1250
             normalized = s.replace(/\./g, '');
         }
     }
@@ -178,41 +221,79 @@ export function parseLocaleAmount(raw: string): number | null {
 }
 
 const MONTHS: Record<string, string> = {
+    // English
     jan: '01', january: '01', feb: '02', february: '02', mar: '03', march: '03',
     apr: '04', april: '04', may: '05', jun: '06', june: '06', jul: '07', july: '07',
     aug: '08', august: '08', sep: '09', sept: '09', september: '09', oct: '10', october: '10',
     nov: '11', november: '11', dec: '12', december: '12',
+    // German
+    januar: '01', februar: '02', mär: '03', marz: '03', märz: '03', mai: '05',
+    juni: '06', juli: '07', okt: '10', oktober: '10', dez: '12', dezember: '12',
+    // French
+    janv: '01', janvier: '01', fév: '02', fev: '02', février: '02', fevrier: '02',
+    mars: '03', avr: '04', avril: '04', juin: '06', juil: '07', juillet: '07',
+    août: '08', aout: '08', septembre: '09', octobre: '10', novembre: '11',
+    déc: '12', décembre: '12', decembre: '12',
+    // Spanish
+    ene: '01', enero: '01', febrero: '02', marzo: '03', abr: '04', abril: '04',
+    mayo: '05', junio: '06', julio: '07', ago: '08', agosto: '08',
+    septiembre: '09', octubre: '10', noviembre: '11', dic: '12', diciembre: '12',
+    // Dutch / Italian
+    mrt: '03', maart: '03', mei: '05',
+    gen: '01', gennaio: '01', febbraio: '02', aprile: '04', mag: '05', maggio: '05',
+    giu: '06', giugno: '06', lug: '07', luglio: '07', set: '09', settembre: '09',
+    ott: '10', ottobre: '10', dicembre: '12',
 };
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+    if (year < 1990 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+    const d = new Date(Date.UTC(year, month - 1, day));
+    return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
 
 export function normalizeDateString(raw: string, pref: DateOrderPreference = 'auto'): string {
     const s = raw.trim();
     if (!s) return '';
 
     // 1. ISO YYYY-MM-DD or YYYY/MM/DD
-    const iso = s.match(/\b(20\d{2})[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])\b/);
+    const iso = s.match(/\b((?:19|20)\d{2})[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])\b/);
     if (iso) {
-        return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+        const y = Number(iso[1]);
+        const m = Number(iso[2]);
+        const d = Number(iso[3]);
+        if (isValidCalendarDate(y, m, d)) {
+            return `${iso[1]}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
     }
 
-    // 2. Named Month: "15 Mar 2026" or "March 15, 2026"
-    const dmyNamed = s.match(/\b(0?[1-9]|[12]\d|3[01])[\s.-]+([A-Za-z]{3,9})[\s.,-]+(20\d{2})\b/);
+    // 2. Named Month (Multilingual): "15 Mär 2026", "15 mars 2026", "March 15, 2026"
+    const dmyNamed = s.match(/(?:^|[\s:,(])(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?[\s.,-]+([A-Za-zÀ-ÿ]{3,12})\.?[\s.,-]+((?:19|20)\d{2})\b/);
     if (dmyNamed) {
         const m = MONTHS[dmyNamed[2].toLowerCase()];
-        if (m) return `${dmyNamed[3]}-${m}-${dmyNamed[1].padStart(2, '0')}`;
+        const y = Number(dmyNamed[3]);
+        const d = Number(dmyNamed[1]);
+        if (m && isValidCalendarDate(y, Number(m), d)) {
+            return `${dmyNamed[3]}-${m}-${String(d).padStart(2, '0')}`;
+        }
     }
-    const mdyNamed = s.match(/\b([A-Za-z]{3,9})[\s.]+(0?[1-9]|[12]\d|3[01])[\s,]+(20\d{2})\b/);
+    const mdyNamed = s.match(/(?:^|[\s:,(])([A-Za-zÀ-ÿ]{3,12})\.?[\s.]+(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?[\s,]+((?:19|20)\d{2})\b/);
     if (mdyNamed) {
         const m = MONTHS[mdyNamed[1].toLowerCase()];
-        if (m) return `${mdyNamed[3]}-${m}-${mdyNamed[2].padStart(2, '0')}`;
+        const y = Number(mdyNamed[3]);
+        const d = Number(mdyNamed[2]);
+        if (m && isValidCalendarDate(y, Number(m), d)) {
+            return `${mdyNamed[3]}-${m}-${String(d).padStart(2, '0')}`;
+        }
     }
 
     // 3. Numeric DD/MM/YYYY, MM/DD/YYYY, DD.MM.YYYY
-    const num = s.match(/\b(0?[1-9]|[12]\d|3[01])([/.-])(0?[1-9]|[12]\d|3[01])\2(20\d{2}|\d{2})\b/);
+    const num = s.match(/\b(0?[1-9]|[12]\d|3[01])([/.-])(0?[1-9]|[12]\d|3[01])\2((?:19|20)\d{2}|\d{2})\b/);
     if (num) {
         const a = Number(num[1]);
         const sep = num[2];
         const b = Number(num[3]);
-        const y = num[4].length === 2 ? `20${num[4]}` : num[4];
+        const yStr = num[4].length === 2 ? `20${num[4]}` : num[4];
+        const y = Number(yStr);
 
         let day = a;
         let month = b;
@@ -229,38 +310,95 @@ export function normalizeDateString(raw: string, pref: DateOrderPreference = 'au
             day = a;
             month = b;
         } else {
-            // Auto fallback: ISO-friendly DMY for ambiguous slash/dash unless US-pref chosen
             day = a;
             month = b;
         }
-        if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-            return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        if (isValidCalendarDate(y, month, day)) {
+            return `${yStr}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
         }
     }
 
     return '';
 }
 
+const CURRENCY_PATTERNS: Array<{ code: string; regex: RegExp }> = [
+    { code: 'USD', regex: /\bUSD\b|US\$/g },
+    { code: 'EUR', regex: /\bEUR\b|€/g },
+    { code: 'GBP', regex: /\bGBP\b|£/g },
+    { code: 'CAD', regex: /\bCAD\b|C\$/g },
+    { code: 'AUD', regex: /\bAUD\b|A\$/g },
+    { code: 'NZD', regex: /\bNZD\b|NZ\$/g },
+    { code: 'SGD', regex: /\bSGD\b|S\$/g },
+    { code: 'HKD', regex: /\bHKD\b|HK\$/g },
+    { code: 'CHF', regex: /\bCHF\b/g },
+    { code: 'JPY', regex: /\bJPY\b|¥/g },
+    { code: 'CNY', regex: /\b(?:CNY|RMB)\b/g },
+    { code: 'INR', regex: /\bINR\b|₹/g },
+    { code: 'PKR', regex: /\bPKR\b/g },
+    { code: 'AED', regex: /\bAED\b/g },
+    { code: 'SAR', regex: /\bSAR\b/g },
+    { code: 'QAR', regex: /\bQAR\b/g },
+    { code: 'KWD', regex: /\bKWD\b/g },
+    { code: 'BHD', regex: /\bBHD\b/g },
+    { code: 'SEK', regex: /\bSEK\b/g },
+    { code: 'NOK', regex: /\bNOK\b/g },
+    { code: 'DKK', regex: /\bDKK\b/g },
+    { code: 'PLN', regex: /\bPLN\b|zł/gi },
+    { code: 'MXN', regex: /\bMXN\b|MX\$/g },
+    { code: 'BRL', regex: /\bBRL\b|R\$/g },
+    { code: 'ZAR', regex: /\bZAR\b/g },
+    { code: 'TRY', regex: /\bTRY\b|₺/g },
+];
+
+const TOTAL_CONTEXT_RE = /\b(total|subtotal|sub-total|amount|due|paid|netto|summe|ttc|ht|mwst|vat|gst|tax|balance|credit|payable)\b/i;
+
+/**
+ * Context-weighted currency detection across 26 global currencies.
+ * Lines mentioning totals/tax receive 3x weight so wire footnotes don't hijack the currency.
+ */
 export function detectCurrency(text: string): string {
-    if (/\b(EUR)\b|€/i.test(text)) return 'EUR';
-    if (/\b(GBP)\b|£/i.test(text)) return 'GBP';
-    if (/\b(CAD)\b|C\$/i.test(text)) return 'CAD';
-    if (/\b(AUD)\b|A\$/i.test(text)) return 'AUD';
-    if (/\b(SGD)\b|S\$/i.test(text)) return 'SGD';
-    if (/\b(INR)\b|₹/i.test(text)) return 'INR';
-    if (/\b(PKR)\b|\bRs\.?\s?\d/i.test(text)) return 'PKR';
-    if (/\b(AED)\b/i.test(text)) return 'AED';
-    if (/\b(SAR)\b/i.test(text)) return 'SAR';
-    if (/\b(CHF)\b/i.test(text)) return 'CHF';
-    if (/\b(JPY)\b|¥/i.test(text)) return 'JPY';
-    if (/\b(BRL)\b|R\$/i.test(text)) return 'BRL';
-    if (/\b(ZAR)\b/i.test(text)) return 'ZAR';
-    if (/\b(USD)\b|\$/i.test(text)) return 'USD';
-    return 'USD';
+    const scores: Record<string, number> = {};
+    const lines = text.split(/\r?\n/);
+
+    for (const line of lines) {
+        const weight = TOTAL_CONTEXT_RE.test(line) ? 3 : 1;
+
+        for (const { code, regex } of CURRENCY_PATTERNS) {
+            regex.lastIndex = 0;
+            const matches = line.match(regex);
+            if (matches) {
+                scores[code] = (scores[code] || 0) + matches.length * weight;
+            }
+        }
+
+        // Bare "$" (not preceded by C/A/S/R/US/NZ/HK/MX) -> mild USD vote
+        const bareDollars = line.match(/(?<![A-Z])\$(?=\s*[\d(])/g);
+        if (bareDollars) {
+            scores['USD'] = (scores['USD'] || 0) + bareDollars.length * weight;
+        }
+
+        // Disambiguate "Rs." between INR and PKR using regional cues
+        const rsMatches = line.match(/\bRs\.?\s*[\d]/gi);
+        if (rsMatches) {
+            const isIndia = /\b(gstin|cgst|sgst|igst|inr|india)\b/i.test(text);
+            const target = isIndia ? 'INR' : 'PKR';
+            scores[target] = (scores[target] || 0) + rsMatches.length * weight;
+        }
+    }
+
+    let bestCode = 'USD';
+    let bestScore = 0;
+    for (const [code, score] of Object.entries(scores)) {
+        if (score > bestScore) {
+            bestScore = score;
+            bestCode = code;
+        }
+    }
+    return bestCode;
 }
 
 export function inferExpenseCategory(vendor: string, text: string): ExpenseCategory {
-    const combined = `${vendor} ${text.slice(0, 1200)}`;
+    const combined = `${vendor} ${text.slice(0, 1400)}`;
     for (const rule of CATEGORY_KEYWORDS) {
         if (rule.pattern.test(combined)) return rule.category;
     }
@@ -271,28 +409,29 @@ export function inferExpenseCategory(vendor: string, text: string): ExpenseCateg
 // 4. CORE INVOICE & RECEIPT TEXT PARSER
 // ============================================================================
 
-const AMOUNT_TOKEN_RE = /\(?-?\s*(?:US\$|C\$|A\$|S\$|R\$|Rs\.?|AED|SAR|CHF|EUR|GBP|USD|INR|PKR|[$€£₹¥])?\s*(?:\d{1,3}(?:[.,'\s]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\)?/g;
+const AMOUNT_TOKEN_RE = /\(?[-−]?\s*(?:US\$|C\$|A\$|NZ\$|S\$|HK\$|MX\$|R\$|Rs\.?|AED|SAR|QAR|KWD|BHD|CHF|EUR|GBP|USD|CAD|AUD|NZD|SGD|HKD|INR|PKR|JPY|CNY|SEK|NOK|DKK|PLN|ZAR|TRY|[$€£₹¥₺])?\s*(?:\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?|\d{1,3}(?:[.,'\s\u00A0]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)[-−]?\)?/g;
 
-function extractLastAmountFromLine(line: string): number | null {
-    // Remove dates and percentages before scanning for monetary amounts
+function extractLastAmountFromLine(line: string, currencyHint?: string): number | null {
+    // Remove dates, percentages, and known tax/registration IDs before scanning for monetary amounts
     const scrubbed = line
-        .replace(/\b20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b/g, ' ')
+        .replace(/\b(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b/g, ' ')
         .replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, ' ')
-        .replace(/\b\d+(?:[.,]\d+)?\s*%/g, ' ');
+        .replace(/\b\d+(?:[.,]\d+)?\s*%/g, ' ')
+        .replace(/\b(?:DE|FR|GB|NL|ES|IT|BE|AT|PL|SE|DK|FI|IE|PT|EL)\s?(?=(?:[A-Z0-9]*\d){4})[A-Z0-9]{8,12}\b/g, ' ');
     const matches = scrubbed.match(AMOUNT_TOKEN_RE);
     if (!matches || matches.length === 0) return null;
     for (let i = matches.length - 1; i >= 0; i--) {
-        const val = parseLocaleAmount(matches[i]);
+        const val = parseLocaleAmount(matches[i], currencyHint);
         if (val !== null) return val;
     }
     return null;
 }
 
 function extractVendorName(lines: string[], fileName: string): string {
-    const skipRe = /^(invoice|tax invoice|receipt|credit note|bill to|ship to|date|page \d|www\.|http|tel:|phone:|email:|vat|gst|abn|ein)/i;
+    const skipRe = /^(invoice|tax invoice|receipt|credit note|credit memo|rechnung|facture|factura|bill to|ship to|sold to|date|page \d|www\.|http|tel:|phone:|email:|vat|gst|abn|ein|trn|iban)/i;
     for (const raw of lines.slice(0, 8)) {
         const clean = raw.replace(/\s+/g, ' ').trim();
-        if (clean.length < 3 || clean.length > 70) continue;
+        if (clean.length < 3 || clean.length > 75) continue;
         if (skipRe.test(clean)) continue;
         if (/^\d[\d\s\-/.]+$/.test(clean)) continue;
         return clean;
@@ -300,42 +439,67 @@ function extractVendorName(lines: string[], fileName: string): string {
     return fileName.replace(/\.(pdf|png|jpe?g|webp|txt)$/i, '').replace(/[_-]+/g, ' ').trim() || 'Unknown Vendor';
 }
 
-function extractLineItems(lines: string[]): ExtractedLineItem[] {
-    const items: ExtractedLineItem[] = [];
-    const stopRe = /\b(subtotal|sub-total|net total|tax|vat|gst|mwst|tip|gratuity|shipping|freight|grand total|total due|amount due|balance due|gesamtsumme|total)\b/i;
+const PURE_SUMMARY_LABEL_RE = /^(?:subtotal|sub-total|net\s*(?:total|amount)|netto(?:betrag)?|zwischensumme|montant\s*ht|total(?:\s*(?:ht|ttc|due|payable|paid|incl\.?|excl\.?|vat|gst|tax))?|grand\s*total|amount\s*(?:due|paid)|balance\s*due|gesamtsumme|gesamtbetrag|sales\s*tax|vat|gst|igst|cgst|sgst|mwst|ust|tva|iva|tax|tip|gratuity|shipping|freight|delivery\s*fee|discount|rabatt|remise|descuento)[:\s-]*$/i;
 
-    for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed.length < 6 || stopRe.test(trimmed)) continue;
-        // Pattern: Description   Qty   UnitPrice   LineTotal  (e.g., "Pro Plan Seats   5   $29.00   $145.00")
-        const m3 = trimmed.match(/^(.{3,65}?)\s+(\d+(?:[.,]\d+)?)\s+(?:x\s+)?(?:[$€£₹¥]|EUR|USD|GBP|Rs\.?)?\s*(\d[\d.,']*)\s+(?:[$€£₹¥]|EUR|USD|GBP|Rs\.?)?\s*(\d[\d.,']*)\s*(?:[$€£₹¥]|EUR|USD|GBP)?$/i);
-        if (m3) {
-            const desc = m3[1].trim();
-            const qty = parseLocaleAmount(m3[2]) ?? 1;
-            const unit = parseLocaleAmount(m3[3]);
-            const tot = parseLocaleAmount(m3[4]);
-            if (unit !== null && tot !== null && qty > 0 && Math.abs(qty * unit - tot) <= Math.max(0.05, tot * 0.02)) {
+function extractLineItemsWithIndex(lines: string[], currencyHint?: string): { items: ExtractedLineItem[]; lineIndices: Set<number> } {
+    const items: ExtractedLineItem[] = [];
+    const lineIndices = new Set<number>();
+
+    for (let idx = 0; idx < lines.length; idx++) {
+        const trimmed = lines[idx].trim();
+        if (trimmed.length < 6) continue;
+
+        // Layout 1: Description   Qty   UnitPrice   LineTotal  (US/Global: "Pro Plan Seats   5   $29.00   $145.00")
+        const m1 = trimmed.match(/^(.{3,65}?)\s+(\d+(?:[.,]\d+)?)\s+(?:x\s+)?(?:[$€£₹¥₺]|EUR|USD|GBP|CAD|AUD|CHF|INR|PKR|Rs\.?)?\s*(\d[\d.,'\s]*?)\s+(?:[$€£₹¥₺]|EUR|USD|GBP|CAD|AUD|CHF|INR|PKR|Rs\.?)?\s*(\d[\d.,'\s]*?)\s*(?:[$€£₹¥₺]|EUR|USD|GBP|CAD|AUD|CHF|INR|PKR)?$/i);
+        if (m1) {
+            const desc = m1[1].trim();
+            const qty = parseLocaleAmount(m1[2], currencyHint) ?? 1;
+            const unit = parseLocaleAmount(m1[3], currencyHint);
+            const tot = parseLocaleAmount(m1[4], currencyHint);
+            if (!PURE_SUMMARY_LABEL_RE.test(desc) && unit !== null && tot !== null && qty > 0 && Math.abs(qty * unit - tot) <= Math.max(0.05, Math.abs(tot) * 0.02)) {
                 items.push({ description: desc, quantity: qty, unitPrice: unit, lineTotal: tot });
+                lineIndices.add(idx);
                 continue;
             }
         }
-        // Pattern: Qty x Description ... Amount (common on receipts: "2x Flat White   £7.50")
-        const m2 = trimmed.match(/^(\d+)\s*[xX×]\s+(.{3,55}?)\s+(?:[$€£₹¥]|EUR|USD|GBP)?\s*(\d[\d.,']*)\s*(?:[$€£₹¥]|EUR|USD|GBP)?$/);
+
+        // Layout 2: Qty   Description   UnitPrice   LineTotal  (EU/German/QuickBooks: "2   Dedicated Server   500,00   1.000,00 EUR")
+        const m2 = trimmed.match(/^(\d+(?:[.,]\d+)?)\s+([A-Za-zÀ-ÿ].{2,60}?)\s+(?:[$€£₹¥₺]|EUR|USD|GBP|CHF)?\s*(\d[\d.,']*)\s+(?:[$€£₹¥₺]|EUR|USD|GBP|CHF)?\s*(\d[\d.,']*)\s*(?:[$€£₹¥₺]|EUR|USD|GBP|CHF)?$/i);
         if (m2) {
-            const qty = Number(m2[1]);
+            const qty = parseLocaleAmount(m2[1], currencyHint) ?? 1;
             const desc = m2[2].trim();
-            const tot = parseLocaleAmount(m2[3]);
-            if (qty > 0 && tot !== null && tot > 0) {
+            const unit = parseLocaleAmount(m2[3], currencyHint);
+            const tot = parseLocaleAmount(m2[4], currencyHint);
+            if (!PURE_SUMMARY_LABEL_RE.test(desc) && unit !== null && tot !== null && qty > 0 && Math.abs(qty * unit - tot) <= Math.max(0.05, Math.abs(tot) * 0.02)) {
+                items.push({ description: desc, quantity: qty, unitPrice: unit, lineTotal: tot });
+                lineIndices.add(idx);
+                continue;
+            }
+        }
+
+        // Layout 3: Qty x Description ... Amount (POS/Receipts: "2x Flat White   £7.50")
+        const m3 = trimmed.match(/^(\d+)\s*[xX×]\s+(.{3,55}?)\s+(?:[$€£₹¥₺]|EUR|USD|GBP|CHF)?\s*(\d[\d.,']*)\s*(?:[$€£₹¥₺]|EUR|USD|GBP|CHF)?$/);
+        if (m3) {
+            const qty = Number(m3[1]);
+            const desc = m3[2].trim();
+            const tot = parseLocaleAmount(m3[3], currencyHint);
+            if (!PURE_SUMMARY_LABEL_RE.test(desc) && qty > 0 && tot !== null && tot > 0) {
                 items.push({ description: desc, quantity: qty, unitPrice: round2(tot / qty), lineTotal: tot });
+                lineIndices.add(idx);
             }
         }
     }
-    return items.slice(0, 50);
+    return { items: items.slice(0, 60), lineIndices };
 }
 
 export function evaluateRecordMathAndConfidence(rec: ExtractedInvoiceRecord): ExtractedInvoiceRecord {
     const warnings: string[] = [];
-    const expectedTotal = round2(rec.subtotal + rec.taxAmount + rec.tipOrShipping);
+    if (rec.extractionError) {
+        warnings.push(`Extraction error: ${rec.extractionError}`);
+    }
+
+    const discount = rec.discountAmount || 0;
+    const expectedTotal = round2(rec.subtotal - discount + rec.taxAmount + rec.tipOrShipping);
     const delta = round2(rec.grandTotal - expectedTotal);
 
     let mathStatus: MathAuditStatus = 'partial';
@@ -344,8 +508,9 @@ export function evaluateRecordMathAndConfidence(rec: ExtractedInvoiceRecord): Ex
             mathStatus = 'matched';
         } else {
             mathStatus = 'mismatch';
+            const discPart = discount !== 0 ? ` - Discount (${discount})` : '';
             warnings.push(
-                `Math mismatch: Subtotal (${rec.subtotal}) + Tax (${rec.taxAmount}) + Tip/Ship (${rec.tipOrShipping}) = ${expectedTotal} vs. Grand Total (${rec.grandTotal}).`
+                `Math mismatch: Subtotal (${rec.subtotal})${discPart} + Tax (${rec.taxAmount}) + Tip/Ship (${rec.tipOrShipping}) = ${expectedTotal} vs. Grand Total (${rec.grandTotal}).`
             );
         }
     } else if (rec.grandTotal !== 0) {
@@ -356,7 +521,9 @@ export function evaluateRecordMathAndConfidence(rec: ExtractedInvoiceRecord): Ex
     }
 
     if (!rec.issueDate) warnings.push('Issue Date not detected — please verify.');
-    if (rec.source === 'ocr_scan') warnings.push('Extracted via local WASM OCR — spot-check totals before accounting import.');
+    if (rec.source === 'ocr_scan' && !rec.extractionError) {
+        warnings.push('Extracted via local WASM OCR — spot-check totals before accounting import.');
+    }
 
     let score = 30;
     if (rec.vendorName && rec.vendorName !== 'Unknown Vendor') score += 15;
@@ -366,9 +533,11 @@ export function evaluateRecordMathAndConfidence(rec: ExtractedInvoiceRecord): Ex
     if (mathStatus === 'matched') score += 15;
     else if (mathStatus === 'mismatch') score -= 15;
     if (rec.source === 'ocr_scan') score -= 8;
+    if (rec.extractionError) score = 10;
 
     return {
         ...rec,
+        discountAmount: discount,
         mathStatus,
         mathDelta: delta,
         confidenceScore: Math.max(10, Math.min(100, score)),
@@ -376,12 +545,15 @@ export function evaluateRecordMathAndConfidence(rec: ExtractedInvoiceRecord): Ex
     };
 }
 
+const TAX_METADATA_EXCLUDE_RE = /\b(tax\s*(?:id|no\.?|num(?:ber)?|reg(?:istration)?|invoice|code|exempt)|vat\s*(?:id|no\.?|num(?:ber)?|reg(?:istration)?|code)|gst\s*(?:id|no\.?|num(?:ber)?|reg(?:istration)?)|gstin|ust[\s-]?id|steuernummer|abn|ein|trn|excl\.?\s*(?:vat|gst|tax)|ex\s*(?:vat|gst|tax)|excluding\s*(?:vat|gst|tax)|without\s*(?:vat|gst|tax)|before\s*tax|pre-tax)\b/i;
+
 export function parseInvoiceOrReceiptText(
     rawText: string,
     fileName: string,
     source: ExtractionSource = 'pdf_text',
     datePref: DateOrderPreference = 'auto',
-    id?: string
+    id?: string,
+    extractionError?: string
 ): ExtractedInvoiceRecord {
     const lines = rawText
         .split(/\r?\n/)
@@ -394,26 +566,26 @@ export function parseInvoiceOrReceiptText(
 
     // Document type
     let documentType: ExtractedDocType = 'Invoice';
-    if (/\b(credit note|credit memo|gutschrift|refund)\b/i.test(fullText)) {
+    if (/\b(credit\s*note|credit\s*memo|gutschrift|avoir|nota\s*de\s*cr[eé]dito|refund\s*receipt)\b/i.test(fullText)) {
         documentType = 'Credit Note';
     } else if (/\b(receipt|pos|cashier|table #|gratuity|tip|thank you for dining|terminal id)\b/i.test(fullText)) {
         documentType = 'Receipt';
     }
 
-    // Invoice / Receipt Number
+    // Invoice / Receipt / Credit Note Number
     let invoiceNumber = '';
     const invNumMatch = fullText.match(
-        /\b(?:invoice\s*(?:no\.?|number|#)|inv\s*#|rechnungsnummer|receipt\s*(?:no\.?|#)|bill\s*(?:no\.?|#)|order\s*#)\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-/]{2,24})/i
+        /\b(?:invoice\s*(?:no\.?|number|#)|inv\s*#|credit\s*(?:note|memo)\s*(?:no\.?|number|#)|rechnungsnummer|facture\s*(?:n[°o]\.?|#)|factura\s*(?:n[°o]\.?|#)|receipt\s*(?:no\.?|#)|bill\s*(?:no\.?|#)|order\s*#)\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-/]{2,24})/i
     );
     if (invNumMatch) invoiceNumber = invNumMatch[1].trim();
 
-    // Dates (Issue Date & Due Date)
+    // Dates (Issue Date & Due Date — Multilingual)
     let issueDate = '';
     let dueDate = '';
     for (const line of lines) {
-        if (!dueDate && /\b(due\s*date|payment\s*due|fällig\s*am|pay\s*by)\b/i.test(line)) {
+        if (!dueDate && /(?:^|[\s:;,(])(due\s*date|payment\s*due|fällig\s*am|échéance|date\s*d'échéance|vencimiento|vervaldatum|scadenza|pay\s*by)(?=$|[\s:;,)])/i.test(line)) {
             dueDate = normalizeDateString(line, datePref);
-        } else if (!issueDate && /\b(invoice\s*date|date\s*of\s*issue|issue\s*date|rechnungsdatum|date)\b/i.test(line)) {
+        } else if (!issueDate && /\b(invoice\s*date|date\s*of\s*issue|issue\s*date|bill\s*date|transaction\s*date|rechnungsdatum|date\s*de\s*factur|fecha|data\s*fattura|date)\b/i.test(line)) {
             issueDate = normalizeDateString(line, datePref);
         }
     }
@@ -430,7 +602,7 @@ export function parseInvoiceOrReceiptText(
     // Vendor Tax ID (EU/UK VAT, India GSTIN, AU ABN, US EIN, GCC TRN, CH UID)
     let vendorTaxId = '';
     const taxIdMatch = fullText.match(
-        /\b(?:(?:DE|FR|GB|NL|ES|IT|BE|AT|PL|SE|DK|FI|IE|PT|EL)\s?[A-Z0-9]{8,12}|\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]|CHE[-.\s]?\d{3}[.\s]?\d{3}[.\s]?\d{3}\s?(?:MWST|TVA|IVA)?|(?:ABN|TRN|EIN)\s*[:#-]?\s*[\d\s-]{9,18})\b/i
+        /\b(?:(?:DE|FR|GB|NL|ES|IT|BE|AT|PL|SE|DK|FI|IE|PT|EL)\s?(?=(?:[A-Z0-9]*\d){4})[A-Z0-9]{8,12}|\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]|CHE[-.\s]?\d{3}[.\s]?\d{3}[.\s]?\d{3}\s?(?:MWST|TVA|IVA)?|(?:ABN|TRN|EIN)\s*[:#-]?\s*[\d\s-]{9,18})\b/
     );
     if (taxIdMatch) vendorTaxId = taxIdMatch[0].replace(/\s+/g, ' ').trim();
 
@@ -441,39 +613,81 @@ export function parseInvoiceOrReceiptText(
     if (ibanMatch) paymentReference = ibanMatch[0].replace(/\s+/g, '');
     else if (cardMatch) paymentReference = `Card ****${cardMatch[1]}`;
 
+    // Extract line items first so product lines (e.g. "Shipping Insurance") never pollute summary totals
+    const { items: lineItems, lineIndices: lineItemIndices } = extractLineItemsWithIndex(lines, currency);
+
     // Financial Totals
     let subtotal = 0;
-    let taxAmount = 0;
+    let discountAmount = 0;
+    let taxComponentSum = 0;
+    let explicitTotalTax: number | null = null;
     let tipOrShipping = 0;
     let grandTotal = 0;
 
-    for (const line of lines) {
+    for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+        if (lineItemIndices.has(lineIdx)) continue;
+        const line = lines[lineIdx];
         const low = line.toLowerCase();
-        const amt = extractLastAmountFromLine(line);
+        const amt = extractLastAmountFromLine(line, currency);
         if (amt === null) continue;
 
-        if (/\b(grand\s*total|total\s*due|amount\s*due|balance\s*due|total\s*payable|gesamtsumme|gesamtbetrag|total\s*incl)/i.test(low)) {
+        // 1. Grand Total (including Total Credit / Montant TTC / Total incl. VAT)
+        if (/\b(grand\s*total|total\s*due|amount\s*due|balance\s*due|total\s*payable|total\s*credit|gesamtsumme|gesamtbetrag|montant\s*ttc|total\s*ttc|total\s*incl\.?\s*(?:vat|gst|tax)?)\b/i.test(low)) {
             grandTotal = amt;
-        } else if (/^(?:total|summe|amount\s*paid)\b/i.test(low) && !/subtotal|sub-total|net|vat|gst|igst|cgst|sgst|mwst|tax|tip|gratuity|shipping|freight|discount/i.test(low)) {
-            grandTotal = amt;
-        } else if (/\b(subtotal|sub-total|net\s*amount|netto|zwischensumme|taxable\s*amount)\b/i.test(low)) {
+            continue;
+        }
+        // 2. Subtotal / Net Total (explicitly catches "Total excl. VAT", "Net Total (ex VAT)", "Montant HT")
+        if (/\b(subtotal|sub-total|net\s*amount|net\s*total|netto(?:betrag)?|zwischensumme|taxable\s*amount|montant\s*ht|total\s*ht|base\s*imponible|total\s*(?:excl\.?|ex|excluding|before)\s*(?:vat|gst|tax))\b/i.test(low)) {
             subtotal = amt;
-        } else if (/\b(vat|gst|igst|cgst|sgst|mwst|sales\s*tax|tax\s*amount|ust|tax)\b/i.test(low) && !/tax\s*id|tax\s*invoice|vat\s*no|vat\s*id|gstin/i.test(low)) {
-            taxAmount = round2(taxAmount + amt);
-        } else if (/\b(tip|gratuity|service\s*charge|shipping|freight|delivery\s*fee)\b/i.test(low)) {
+            continue;
+        }
+        // 3. Discounts (always store magnitude; applied as subtotal - discount)
+        if (/\b(discount|rabatt|remise|descuento|promo\s*code|coupon|rebate)\b/i.test(low)) {
+            discountAmount = round2(discountAmount + Math.abs(amt));
+            continue;
+        }
+        // 4. Explicit Total Tax / VAT summary line (prevents double-counting breakdown + summary)
+        if (/\b(total\s*(?:vat|gst|tax|mwst|tva|iva))\b/i.test(low) && !TAX_METADATA_EXCLUDE_RE.test(low)) {
+            explicitTotalTax = amt;
+            continue;
+        }
+        // 5. Generic "Total" / "Summe" / "Amount Paid" at start of line
+        if (/^(?:total|summe|amount\s*paid|total\s*paid)\b/i.test(low) && !/subtotal|sub-total|net|vat|gst|igst|cgst|sgst|mwst|tax|tip|gratuity|shipping|freight|discount/i.test(low)) {
+            grandTotal = amt;
+            continue;
+        }
+        // 6. Individual Tax / VAT / GST / MwSt / TVA / IVA lines (strictly excluding Tax/VAT ID & Excl. VAT lines)
+        if (/\b(vat|gst|igst|cgst|sgst|mwst|tva|iva|sales\s*tax|tax\s*amount|ust|tax)\b/i.test(low) && !TAX_METADATA_EXCLUDE_RE.test(low)) {
+            taxComponentSum = round2(taxComponentSum + amt);
+            continue;
+        }
+        // 7. Tip / Gratuity / Shipping / Freight
+        if (/\b(tip|gratuity|service\s*charge|shipping|freight|delivery\s*fee)\b/i.test(low)) {
             tipOrShipping = round2(tipOrShipping + amt);
         }
     }
 
-    const lineItems = extractLineItems(lines);
+    let taxAmount = explicitTotalTax !== null ? explicitTotalTax : taxComponentSum;
+
     if (subtotal === 0 && lineItems.length > 0) {
         subtotal = round2(lineItems.reduce((s, li) => s + li.lineTotal, 0));
     }
-    if (grandTotal === 0 && subtotal > 0) {
-        grandTotal = round2(subtotal + taxAmount + tipOrShipping);
+
+    // Credit Note sign normalization: ensure credits reduce spend consistently
+    if (documentType === 'Credit Note') {
+        if (grandTotal > 0) grandTotal = -Math.abs(grandTotal);
+        if (subtotal > 0) subtotal = -Math.abs(subtotal);
+        if (taxAmount > 0) taxAmount = -Math.abs(taxAmount);
+        if (tipOrShipping > 0) tipOrShipping = -Math.abs(tipOrShipping);
+        if (discountAmount > 0) discountAmount = -Math.abs(discountAmount);
     }
-    if (subtotal === 0 && grandTotal > 0 && taxAmount > 0 && grandTotal >= taxAmount) {
-        subtotal = round2(grandTotal - taxAmount - tipOrShipping);
+
+    // Fallback math derivations (works for both positive invoices and negative credit notes)
+    if (grandTotal === 0 && subtotal !== 0) {
+        grandTotal = round2(subtotal - discountAmount + taxAmount + tipOrShipping);
+    }
+    if (subtotal === 0 && grandTotal !== 0 && taxAmount !== 0 && Math.abs(grandTotal) >= Math.abs(taxAmount)) {
+        subtotal = round2(grandTotal - taxAmount - tipOrShipping + discountAmount);
     }
 
     const baseRecord: ExtractedInvoiceRecord = {
@@ -487,6 +701,7 @@ export function parseInvoiceOrReceiptText(
         dueDate,
         currency,
         subtotal,
+        discountAmount,
         taxAmount,
         tipOrShipping,
         grandTotal,
@@ -498,6 +713,8 @@ export function parseInvoiceOrReceiptText(
         mathDelta: 0,
         confidenceScore: 50,
         isDuplicate: false,
+        ignoreDuplicate: false,
+        extractionError,
         warnings: [],
         rawText,
     };
@@ -514,6 +731,7 @@ export function recomputeBatchAudit(rawRecords: ExtractedInvoiceRecord[]): Batch
     const seenDateKey = new Map<string, string>();
     const totalsByCurrency: Record<string, { spend: number; tax: number; count: number }> = {};
     const totalsByCategory: Record<string, { count: number; total: number }> = {};
+    const totalsByCategoryByCurrency: Record<string, Record<string, { count: number; total: number }>> = {};
 
     let matchedCount = 0;
     let needsReviewCount = 0;
@@ -524,13 +742,15 @@ export function recomputeBatchAudit(rawRecords: ExtractedInvoiceRecord[]): Batch
         const rec = evaluateRecordMathAndConfidence({ ...orig, isDuplicate: false, duplicateOfId: undefined });
         const normVendor = rec.vendorName.toLowerCase().replace(/[^a-z0-9]/g, '');
         const invKey = rec.invoiceNumber ? `${normVendor}|${rec.invoiceNumber.toLowerCase()}|${rec.grandTotal.toFixed(2)}` : '';
-        const dateKey = rec.issueDate && rec.grandTotal > 0 ? `${normVendor}|${rec.issueDate}|${rec.grandTotal.toFixed(2)}` : '';
+        const dateKey = rec.issueDate && Math.abs(rec.grandTotal) > 0 ? `${normVendor}|${rec.issueDate}|${rec.grandTotal.toFixed(2)}` : '';
 
         let dupOf: string | undefined;
-        if (invKey && seenInvKey.has(invKey)) {
-            dupOf = seenInvKey.get(invKey);
-        } else if (dateKey && seenDateKey.has(dateKey)) {
-            dupOf = seenDateKey.get(dateKey);
+        if (!rec.ignoreDuplicate) {
+            if (invKey && seenInvKey.has(invKey)) {
+                dupOf = seenInvKey.get(invKey);
+            } else if (dateKey && seenDateKey.has(dateKey)) {
+                dupOf = seenDateKey.get(dateKey);
+            }
         }
 
         if (invKey && !seenInvKey.has(invKey)) seenInvKey.set(invKey, rec.id);
@@ -539,12 +759,14 @@ export function recomputeBatchAudit(rawRecords: ExtractedInvoiceRecord[]): Batch
         if (dupOf) {
             rec.isDuplicate = true;
             rec.duplicateOfId = dupOf;
-            rec.warnings.push('Potential DUPLICATE invoice/receipt detected in this batch.');
+            rec.warnings.push('Potential DUPLICATE invoice/receipt detected in this batch (excluded from QBO/Xero exports unless marked unique).');
             duplicateCount++;
         }
 
         if (rec.mathStatus === 'matched') matchedCount++;
-        if (rec.mathStatus === 'mismatch' || rec.confidenceScore < 70) needsReviewCount++;
+        if (rec.mathStatus === 'mismatch' || rec.confidenceScore < 70 || Boolean(rec.extractionError)) {
+            needsReviewCount++;
+        }
         totalLineItems += rec.lineItems.length;
 
         if (!rec.isDuplicate) {
@@ -560,10 +782,23 @@ export function recomputeBatchAudit(rawRecords: ExtractedInvoiceRecord[]): Batch
             }
             totalsByCategory[rec.category].count++;
             totalsByCategory[rec.category].total = round2(totalsByCategory[rec.category].total + rec.grandTotal);
+
+            if (!totalsByCategoryByCurrency[rec.currency]) {
+                totalsByCategoryByCurrency[rec.currency] = {};
+            }
+            if (!totalsByCategoryByCurrency[rec.currency][rec.category]) {
+                totalsByCategoryByCurrency[rec.currency][rec.category] = { count: 0, total: 0 };
+            }
+            totalsByCategoryByCurrency[rec.currency][rec.category].count++;
+            totalsByCategoryByCurrency[rec.currency][rec.category].total = round2(
+                totalsByCategoryByCurrency[rec.currency][rec.category].total + rec.grandTotal
+            );
         }
 
         return rec;
     });
+
+    const isSingleCurrency = Object.keys(totalsByCurrency).length <= 1;
 
     return {
         totalDocs: records.length,
@@ -571,14 +806,16 @@ export function recomputeBatchAudit(rawRecords: ExtractedInvoiceRecord[]): Batch
         needsReviewCount,
         duplicateCount,
         totalLineItems,
+        isSingleCurrency,
         totalsByCurrency,
         totalsByCategory,
+        totalsByCategoryByCurrency,
         records,
     };
 }
 
 // ============================================================================
-// 6. 6 ACCOUNTING-READY EXPORTERS (CWE-1236 FORMULA-INJECTION SAFE)
+// 6. 6 ACCOUNTING-READY EXPORTERS (FULL CWE-1236 FORMULA-INJECTION SAFE)
 // ============================================================================
 
 function formatCsvRow(cells: Array<string | number | boolean | null | undefined>): string {
@@ -608,24 +845,26 @@ export function exportExtractedInvoices(
     }
 
     if (format === 'qbo_csv') {
-        const header = ['*BillNo', '*Supplier', '*BillDate', '*DueDate', 'Category', 'Description', 'Amount', 'TaxAmount', 'Currency'];
+        const header = ['*BillNo', '*Supplier', '*BillDate', '*DueDate', 'Category', 'Description', 'NetAmount', 'TaxAmount', 'GrandTotal', 'Currency'];
         const lines = [
             formatCsvRow(header),
             ...audit.records
                 .filter((r) => !r.isDuplicate)
-                .map((r) =>
-                    formatCsvRow([
+                .map((r) => {
+                    const net = round2(r.subtotal !== 0 ? r.subtotal - (r.discountAmount || 0) + r.tipOrShipping : r.grandTotal - r.taxAmount);
+                    return formatCsvRow([
                         r.invoiceNumber || r.fileName,
                         r.vendorName,
                         r.issueDate,
                         r.dueDate || r.issueDate,
                         r.category,
                         `${r.documentType} - ${r.fileName}`,
-                        r.grandTotal,
+                        net,
                         r.taxAmount,
+                        r.grandTotal,
                         r.currency,
-                    ])
-                ),
+                    ]);
+                }),
         ];
         return {
             fileName: 'quickbooks_online_bills_import.csv',
@@ -640,20 +879,22 @@ export function exportExtractedInvoices(
             formatCsvRow(header),
             ...audit.records
                 .filter((r) => !r.isDuplicate)
-                .map((r) =>
-                    formatCsvRow([
+                .map((r) => {
+                    const unitNet = r.subtotal !== 0 ? round2(r.subtotal - (r.discountAmount || 0) + r.tipOrShipping) : r.grandTotal;
+                    const accountCode = DEFAULT_XERO_ACCOUNT_CODES[r.category] || '429';
+                    return formatCsvRow([
                         r.vendorName,
                         r.invoiceNumber || r.fileName,
                         r.issueDate,
                         r.dueDate || r.issueDate,
-                        `${r.category} (${r.fileName})`,
+                        `${r.category} (${r.documentType} - ${r.fileName})`,
                         1,
-                        r.subtotal > 0 ? r.subtotal : r.grandTotal,
-                        '400',
-                        r.taxAmount > 0 ? 'Tax on Purchases' : 'Tax Exempt',
+                        unitNet,
+                        accountCode,
+                        Math.abs(r.taxAmount) > 0 ? 'Tax on Purchases' : 'Tax Exempt',
                         r.currency,
-                    ])
-                ),
+                    ]);
+                }),
         ];
         return {
             fileName: 'xero_bills_import.csv',
@@ -691,17 +932,17 @@ export function exportExtractedInvoices(
     if (format === 'clean_csv') {
         const header = [
             'File', 'Type', 'Vendor', 'Invoice_No', 'Issue_Date', 'Due_Date', 'Currency',
-            'Subtotal', 'Tax_VAT', 'Tip_Shipping', 'Grand_Total', 'Category', 'Vendor_Tax_ID',
-            'Payment_Ref', 'Math_Status', 'Confidence_%', 'Duplicate',
+            'Subtotal', 'Discount', 'Tax_VAT', 'Tip_Shipping', 'Grand_Total', 'Category',
+            'Vendor_Tax_ID', 'Payment_Ref', 'Math_Status', 'Confidence_%', 'Duplicate', 'Warnings',
         ];
         const lines = [
             formatCsvRow(header),
             ...audit.records.map((r) =>
                 formatCsvRow([
                     r.fileName, r.documentType, r.vendorName, r.invoiceNumber, r.issueDate, r.dueDate,
-                    r.currency, r.subtotal, r.taxAmount, r.tipOrShipping, r.grandTotal, r.category,
-                    r.vendorTaxId, r.paymentReference, r.mathStatus.toUpperCase(), r.confidenceScore,
-                    r.isDuplicate ? 'DUPLICATE' : 'Unique',
+                    r.currency, r.subtotal, r.discountAmount || 0, r.taxAmount, r.tipOrShipping, r.grandTotal,
+                    r.category, r.vendorTaxId, r.paymentReference, r.mathStatus.toUpperCase(),
+                    r.confidenceScore, r.isDuplicate ? 'DUPLICATE' : 'Unique', r.warnings.join(' | '),
                 ])
             ),
         ];
@@ -712,24 +953,25 @@ export function exportExtractedInvoices(
         };
     }
 
-    // 3-Sheet Accountant Excel (.xlsx)
+    // 3-Sheet Accountant Excel (.xlsx) — Full CWE-1236 Sanitized
     const wb = XLSX.utils.book_new();
 
     const wsSummary = XLSX.utils.aoa_to_sheet([
         [
             'File', 'Type', 'Vendor', 'Invoice #', 'Issue Date', 'Due Date', 'Currency',
-            'Subtotal', 'Tax / VAT', 'Tip / Ship', 'Grand Total', 'Category', 'Tax ID',
-            'Payment Ref', 'Math Audit', 'Confidence %', 'Duplicate',
+            'Subtotal', 'Discount', 'Tax / VAT', 'Tip / Ship', 'Grand Total', 'Category',
+            'Tax ID', 'Payment Ref', 'Math Audit', 'Confidence %', 'Duplicate', 'Warnings',
         ],
         ...audit.records.map((r) => [
             sanitizeCsvCell(r.fileName), r.documentType, sanitizeCsvCell(r.vendorName),
-            sanitizeCsvCell(r.invoiceNumber), r.issueDate, r.dueDate, r.currency,
-            r.subtotal, r.taxAmount, r.tipOrShipping, r.grandTotal, r.category,
-            sanitizeCsvCell(r.vendorTaxId), sanitizeCsvCell(r.paymentReference),
+            sanitizeCsvCell(r.invoiceNumber), r.issueDate, r.dueDate, sanitizeCsvCell(r.currency),
+            r.subtotal, r.discountAmount || 0, r.taxAmount, r.tipOrShipping, r.grandTotal,
+            sanitizeCsvCell(r.category), sanitizeCsvCell(r.vendorTaxId), sanitizeCsvCell(r.paymentReference),
             r.mathStatus.toUpperCase(), r.confidenceScore, r.isDuplicate ? 'DUPLICATE' : 'Unique',
+            sanitizeCsvCell(r.warnings.join(' | ')),
         ]),
     ]);
-    wsSummary['!cols'] = Array(17).fill({ wch: 16 });
+    wsSummary['!cols'] = Array(19).fill({ wch: 16 });
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Invoices_Summary');
 
     const lineRows: Array<Array<string | number>> = [
@@ -741,7 +983,7 @@ export function exportExtractedInvoices(
                 sanitizeCsvCell(r.fileName),
                 sanitizeCsvCell(r.vendorName),
                 sanitizeCsvCell(r.invoiceNumber),
-                r.currency,
+                sanitizeCsvCell(r.currency),
                 sanitizeCsvCell(li.description),
                 li.quantity,
                 li.unitPrice,
@@ -753,14 +995,21 @@ export function exportExtractedInvoices(
     wsLines['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 16 }, { wch: 10 }, { wch: 34 }, { wch: 8 }, { wch: 14 }, { wch: 14 }];
     XLSX.utils.book_append_sheet(wb, wsLines, 'Extracted_Line_Items');
 
+    const categoryRows: Array<Array<string | number>> = [];
+    for (const [cur, catMap] of Object.entries(audit.totalsByCategoryByCurrency)) {
+        for (const [cat, v] of Object.entries(catMap)) {
+            categoryRows.push([sanitizeCsvCell(cur), sanitizeCsvCell(cat), v.count, v.total]);
+        }
+    }
+
     const wsAudit = XLSX.utils.aoa_to_sheet([
-        ['Currency Spend & Tax Summary', 'Docs', 'Total Spend', 'Total Tax / VAT'],
-        ...Object.entries(audit.totalsByCurrency).map(([cur, v]) => [cur, v.count, v.spend, v.tax]),
+        ['Currency Spend & Tax Summary (Unique Docs)', 'Docs', 'Total Spend', 'Total Tax / VAT'],
+        ...Object.entries(audit.totalsByCurrency).map(([cur, v]) => [sanitizeCsvCell(cur), v.count, v.spend, v.tax]),
         ['', '', '', ''],
-        ['Expense Category Breakdown', 'Docs', 'Total Amount', ''],
-        ...Object.entries(audit.totalsByCategory).map(([cat, v]) => [cat, v.count, v.total, '']),
+        ['Expense Category Breakdown (By Currency)', 'Category', 'Docs', 'Total Amount'],
+        ...categoryRows,
     ]);
-    wsAudit['!cols'] = [{ wch: 30 }, { wch: 12 }, { wch: 18 }, { wch: 18 }];
+    wsAudit['!cols'] = [{ wch: 36 }, { wch: 24 }, { wch: 14 }, { wch: 18 }];
     XLSX.utils.book_append_sheet(wb, wsAudit, 'Category_And_Tax_Audit');
 
     const rawOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -772,7 +1021,7 @@ export function exportExtractedInvoices(
 }
 
 // ============================================================================
-// 7. 4 GLOBAL SAMPLE INVOICES & RECEIPTS (INSTANT DEMO)
+// 7. 5 GLOBAL SAMPLE INVOICES, RECEIPTS & CREDIT NOTES (INSTANT DEMO)
 // ============================================================================
 
 export const SAMPLE_GLOBAL_INVOICES: ReadonlyArray<{ fileName: string; rawText: string }> = [
@@ -798,13 +1047,14 @@ INVOICE / RECHNUNG
 Rechnungsnummer: DE-2026-44109
 Rechnungsdatum: 22.11.2026
 Fällig am: 06.12.2026
-VAT ID: DE812871812
+VAT Number: DE812871812
 IBAN: DE89370400440532013000
 Dedicated Server AX102   2   500,00   1.000,00 EUR
 Managed Firewall   1   234,56   234,56 EUR
 Nettobetrag / Subtotal: 1.234,56 €
-MwSt 19%: 234,57 €
-Gesamtsumme / Grand Total: 1.469,13 €`,
+Rabatt / Discount: -34,56 €
+MwSt 19%: 228,00 €
+Gesamtsumme / Grand Total: 1.428,00 €`,
     },
     {
         fileName: 'Soho_Bistro_London_Receipt.jpg',
@@ -812,7 +1062,7 @@ Gesamtsumme / Grand Total: 1.469,13 €`,
 RECEIPT
 Receipt #: POS-9921
 Date: 29/11/2026
-VAT No: GB999999973
+VAT Reg No: GB999999973
 2x Grilled Sea Bass   £48.00
 2x Sparkling Water   £8.00
 Subtotal: £56.00
@@ -820,6 +1070,17 @@ VAT (20%): £11.20
 Tip / Gratuity: £8.40
 Total Paid: £75.60 GBP
 Mastercard ****8819`,
+    },
+    {
+        fileName: 'AWS_Cloud_CreditNote_US.pdf',
+        rawText: `Amazon Web Services, Inc.
+CREDIT NOTE
+Credit Note Number: CN-2026-0091
+Issue Date: November 25, 2026
+EIN: 91-1646860
+Subtotal: $100.00
+Sales Tax (8.25%): $8.25
+Total Credit: $108.25 USD`,
     },
     {
         fileName: 'AWS_Cloud_Invoice_US_COPY.pdf',

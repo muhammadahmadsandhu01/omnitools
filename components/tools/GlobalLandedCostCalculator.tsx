@@ -15,6 +15,8 @@ import {
     BarChart3,
     Globe2,
     RotateCcw,
+    Copy,
+    Check,
 } from 'lucide-react';
 import {
     ResponsiveContainer,
@@ -28,6 +30,7 @@ import {
 } from 'recharts';
 import {
     DESTINATION_RULES,
+    REFERENCE_FX_PER_USD,
     calculateLandedCost,
     createLandedCostPreset,
     exportLandedCostReport,
@@ -59,6 +62,7 @@ export default function GlobalLandedCostCalculator() {
     const [input, setInput] = useState<LandedCostInput>(() => createLandedCostPreset('cn_to_us_fba'));
     const [activeTab, setActiveTab] = useState<'shipment' | 'ddp_ddu' | 'charts' | 'markets'>('shipment');
     const [statusMessage, setStatusMessage] = useState<string>('');
+    const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
 
     const report = useMemo(() => calculateLandedCost(input), [input]);
     const sym = report.destinationSpec.symbol;
@@ -73,6 +77,7 @@ export default function GlobalLandedCostCalculator() {
         setInput((prev) => ({
             ...prev,
             destination: dest,
+            supplierFxToDest: 1,
             vatGstRatePct: rule.defaultVatGstPct,
             includeUsMpfHmf: dest === 'US',
             additionalTariffPct: dest === 'US' ? prev.additionalTariffPct : dest === 'PK' ? 7 : 0,
@@ -88,7 +93,7 @@ export default function GlobalLandedCostCalculator() {
     };
 
     const handleAddSku = () => {
-        if (input.skus.length >= 10) return;
+        if (input.skus.length >= 50) return;
         const idx = input.skus.length + 1;
         const rule = DESTINATION_RULES[input.destination];
         setInput((prev) => ({
@@ -131,6 +136,24 @@ export default function GlobalLandedCostCalculator() {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
         setStatusMessage(`Exported ${out.fileName} locally.`);
+    };
+
+    const handleCopySummary = async () => {
+        const lines = [
+            `Landed Cost Summary — ${report.destinationSpec.name} (${report.destinationSpec.currency}, ${report.destinationSpec.valuationBasis})`,
+            `Total Units: ${report.totalUnits} | FOB: ${fmtMoney(report.totalFobValue, sym)} | Freight+Ins: ${fmtMoney(report.totalFreightAndInsurance, sym)}`,
+            `Duties+Tariffs+Surcharges: ${fmtMoney(report.totalBaseDuty + report.totalAdditionalTariff + report.totalSurcharges, sym)} | ${report.destinationSpec.vatLabel}: ${fmtMoney(report.totalImportVatGst, sym)}`,
+            `Cash Landed Total: ${fmtMoney(report.totalCashLandedCost, sym)} (${fmtMoney(report.blendedCashPerUnit, sym)}/unit)`,
+            `True Net COGS: ${fmtMoney(report.totalNetCogsCost, sym)} (${fmtMoney(report.blendedNetCogsPerUnit, sym)}/unit) | Recommended Incoterm: ${report.ddpVsDdu.recommendedIncoterm}`,
+        ];
+        try {
+            await navigator.clipboard.writeText(lines.join('\n'));
+            setCopiedSummary(true);
+            setStatusMessage('Copied executive landed cost summary to clipboard.');
+            setTimeout(() => setCopiedSummary(false), 1800);
+        } catch {
+            setStatusMessage('Clipboard permission blocked — use CSV/Excel download instead.');
+        }
     };
 
     const costStackData = useMemo(
@@ -236,6 +259,14 @@ export default function GlobalLandedCostCalculator() {
                         <Code2 className="w-3.5 h-3.5" />
                         JSON
                     </button>
+                    <button
+                        type="button"
+                        onClick={() => void handleCopySummary()}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500"
+                    >
+                        {copiedSummary ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedSummary ? 'Copied' : 'Copy Summary'}
+                    </button>
                 </div>
             </div>
 
@@ -331,8 +362,8 @@ export default function GlobalLandedCostCalculator() {
                             type="button"
                             onClick={() => setActiveTab(id)}
                             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === id
-                                    ? 'bg-blue-600 text-white'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                ? 'bg-blue-600 text-white'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                 }`}
                         >
                             <Icon className="w-3.5 h-3.5" />
@@ -464,6 +495,43 @@ export default function GlobalLandedCostCalculator() {
                                 />
                             </label>
 
+                            <label className="space-y-1">
+                                <span className="text-slate-500 block font-semibold">
+                                    Supplier FX → {report.destinationSpec.currency}
+                                </span>
+                                <div className="flex items-center gap-1">
+                                    <input
+                                        type="number"
+                                        min={0.01}
+                                        step="0.01"
+                                        aria-label="Supplier Currency FX Multiplier"
+                                        value={input.supplierFxToDest ?? 1}
+                                        onChange={(e) =>
+                                            setInput((p) => ({
+                                                ...p,
+                                                supplierFxToDest: Math.max(0.01, Number(e.target.value) || 1),
+                                            }))
+                                        }
+                                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-2 font-mono"
+                                    />
+                                    {input.destination !== 'US' && input.destination !== 'CUSTOM' && (
+                                        <button
+                                            type="button"
+                                            title={`Set indicative USD → ${report.destinationSpec.currency} rate (${REFERENCE_FX_PER_USD[input.destination]})`}
+                                            onClick={() =>
+                                                setInput((p) => ({
+                                                    ...p,
+                                                    supplierFxToDest: REFERENCE_FX_PER_USD[p.destination] || 1,
+                                                }))
+                                            }
+                                            className="shrink-0 rounded-lg border border-blue-200 dark:border-blue-800 px-2 py-2 text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                                        >
+                                            USD
+                                        </button>
+                                    )}
+                                </div>
+                            </label>
+
                             <div className="col-span-2 flex flex-wrap items-end gap-4 pb-1.5">
                                 <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
                                     <input
@@ -520,11 +588,11 @@ export default function GlobalLandedCostCalculator() {
                         <div className="space-y-2.5">
                             <div className="flex items-center justify-between">
                                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                                    Shipment SKUs ({input.skus.length} / 10)
+                                    Shipment SKUs ({input.skus.length} / 50)
                                 </h3>
                                 <button
                                     type="button"
-                                    disabled={input.skus.length >= 10}
+                                    disabled={input.skus.length >= 50}
                                     onClick={handleAddSku}
                                     className="inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-3 py-1.5 text-xs font-bold disabled:opacity-40"
                                 >
@@ -576,6 +644,7 @@ export default function GlobalLandedCostCalculator() {
                                                             type="number"
                                                             min={0}
                                                             step="0.5"
+                                                            aria-label="Unit FOB Cost"
                                                             value={sku.unitCost}
                                                             onChange={(e) => handleUpdateSku(sku.id, { unitCost: Math.max(0, Number(e.target.value) || 0) })}
                                                             className="w-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono"
@@ -585,6 +654,7 @@ export default function GlobalLandedCostCalculator() {
                                                         <input
                                                             type="number"
                                                             min={1}
+                                                            aria-label="Quantity"
                                                             value={sku.quantity}
                                                             onChange={(e) => handleUpdateSku(sku.id, { quantity: Math.max(1, Number(e.target.value) || 1) })}
                                                             className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono"
@@ -595,6 +665,7 @@ export default function GlobalLandedCostCalculator() {
                                                             type="number"
                                                             min={0}
                                                             step="0.1"
+                                                            aria-label="Unit Weight kg"
                                                             value={sku.weightKgPerUnit}
                                                             onChange={(e) => handleUpdateSku(sku.id, { weightKgPerUnit: Math.max(0, Number(e.target.value) || 0) })}
                                                             className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono"
@@ -606,6 +677,7 @@ export default function GlobalLandedCostCalculator() {
                                                             min={0}
                                                             max={150}
                                                             step="0.5"
+                                                            aria-label="Customs Duty Percent"
                                                             value={sku.dutyRatePct}
                                                             onChange={(e) => handleUpdateSku(sku.id, { dutyRatePct: Math.max(0, Number(e.target.value) || 0) })}
                                                             className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono"
@@ -616,6 +688,7 @@ export default function GlobalLandedCostCalculator() {
                                                             type="number"
                                                             min={0}
                                                             step="0.5"
+                                                            aria-label="Target Selling Price"
                                                             value={sku.targetSellingPrice}
                                                             onChange={(e) => handleUpdateSku(sku.id, { targetSellingPrice: Math.max(0, Number(e.target.value) || 0) })}
                                                             className="w-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono"
@@ -803,34 +876,43 @@ export default function GlobalLandedCostCalculator() {
                     </div>
                 )}
 
-                {/* TAB 4: 6-MARKET SIDE-BY-SIDE COMPARISON */}
+                {/* TAB 4: 6-MARKET SIDE-BY-SIDE COMPARISON (FX-NORMALIZED) */}
                 {activeTab === 'markets' && (
                     <div className="p-5 space-y-3">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Same Shipment Simulated Across 6 Major Import Markets (2026 Rules)
-                        </h3>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                Same Shipment Simulated Across 6 Major Import Markets (FX-Normalized · 2026 Rules)
+                            </h3>
+                            <span className="text-[11px] text-slate-500">
+                                Local thresholds &amp; duties normalized via indicative reference FX rates
+                            </span>
+                        </div>
                         <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
                             <table className="w-full text-left border-collapse text-xs">
                                 <thead>
                                     <tr className="bg-slate-50 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                                         <th className="py-2.5 px-3 font-semibold">Destination</th>
                                         <th className="py-2.5 px-3 font-semibold">Basis</th>
-                                        <th className="py-2.5 px-3 font-semibold text-right">Duties &amp; Tariffs</th>
-                                        <th className="py-2.5 px-3 font-semibold text-right">Import VAT / GST</th>
-                                        <th className="py-2.5 px-3 font-semibold text-right">Cash Landed Total</th>
-                                        <th className="py-2.5 px-3 font-semibold text-right">Landed / Unit</th>
+                                        <th className="py-2.5 px-3 font-semibold text-right">Duties &amp; Tariffs (Local)</th>
+                                        <th className="py-2.5 px-3 font-semibold text-right">Import VAT / GST (Local)</th>
+                                        <th className="py-2.5 px-3 font-semibold text-right">Cash Landed (Local)</th>
+                                        <th className="py-2.5 px-3 font-semibold text-right">{report.destinationSpec.currency} Equiv.</th>
                                         <th className="py-2.5 px-3 font-semibold text-right">Tax Burden %</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                                     {report.marketComparison.map((m) => (
                                         <tr key={m.destination} className={m.destination === input.destination ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''}>
-                                            <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{m.name}</td>
+                                            <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">
+                                                {m.name} <span className="text-[10px] font-mono text-slate-400">({m.currency})</span>
+                                            </td>
                                             <td className="py-2.5 px-3 font-mono">{m.valuationBasis}</td>
-                                            <td className="py-2.5 px-3 text-right font-mono">{fmtMoney(m.totalDutiesAndTariffs, sym)}</td>
-                                            <td className="py-2.5 px-3 text-right font-mono">{fmtMoney(m.totalImportVatGst, sym)}</td>
-                                            <td className="py-2.5 px-3 text-right font-mono font-bold">{fmtMoney(m.totalCashLandedCost, sym)}</td>
-                                            <td className="py-2.5 px-3 text-right font-mono">{fmtMoney(m.cashLandedPerUnit, sym)}</td>
+                                            <td className="py-2.5 px-3 text-right font-mono">{fmtMoney(m.totalDutiesAndTariffs, m.symbol)}</td>
+                                            <td className="py-2.5 px-3 text-right font-mono">{fmtMoney(m.totalImportVatGst, m.symbol)}</td>
+                                            <td className="py-2.5 px-3 text-right font-mono font-bold">{fmtMoney(m.totalCashLandedCost, m.symbol)}</td>
+                                            <td className="py-2.5 px-3 text-right font-mono text-slate-600 dark:text-slate-300">
+                                                {fmtMoney(m.primaryCurrencyLandedTotal, sym)}
+                                            </td>
                                             <td className="py-2.5 px-3 text-right font-mono font-bold text-blue-600 dark:text-blue-400">
                                                 {m.effectiveTaxBurdenPct.toFixed(1)}%
                                             </td>

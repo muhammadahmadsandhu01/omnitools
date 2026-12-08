@@ -40,7 +40,7 @@ export const GLOBAL_LANDED_COST_FAQS = [
     {
         question: 'How are US Merchandise Processing Fee (MPF) and Harbor Maintenance Fee (HMF) calculated?',
         answer:
-            'For formal US commercial entries (> $2,500), MPF is 0.3464% of FOB value subject to a statutory minimum of $32.71 and maximum of $634.62 (informal automated entries are modeled at $2.62). Ocean freight shipments also incur a 0.125% Harbor Maintenance Fee (HMF) on FOB value.',
+            'For formal US commercial entries (> $2,500), MPF is 0.3464% of FOB value subject to a FY 2026 statutory minimum of $33.58 and maximum of $651.50 (informal automated entries are modeled at $2.69). Ocean freight shipments also incur a 0.125% Harbor Maintenance Fee (HMF) on FOB value.',
     },
     {
         question: 'Are these calculations binding customs assessments?',
