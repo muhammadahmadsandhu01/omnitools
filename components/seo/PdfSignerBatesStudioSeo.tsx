@@ -4,7 +4,6 @@ import {
     FileSignature,
     Stamp,
     Layers,
-    ShieldCheck,
     AlertTriangle,
     CheckCircle2,
     HelpCircle,
@@ -19,7 +18,7 @@ export const PDF_SIGNER_BATES_FAQS: { question: string; answer: string }[] = [
     {
         question: 'What is the difference between a visual PDF signature and an ISO 32000-1 /ByteRange cryptographic seal?',
         answer:
-            'A visual-only PDF signature simply draws an image or vector stroke onto a page without protecting the file against post-signing modifications. An ISO 32000-1 cryptographic seal embeds a /Type /Sig dictionary containing /SubFilter /adbe.pkcs7.detached, a /ByteRange [0 offset1 offset2 len2] array covering the entire PDF byte stream outside the /Contents hex container, and a SHA-256 document digest. If even a single byte is altered after sealing, the SHA-256 hash no longer matches and our Built-In Verifier (Tab 4) flags the document as tampered.',
+            'A visual-only PDF signature simply draws an image or vector stroke onto a page without protecting the file against post-signing modifications. An ISO 32000-1 cryptographic seal embeds a /Type /Sig dictionary containing /SubFilter /Kivaro.SHA256.IntegritySeal, a /ByteRange [0 offset1 offset2 len2] array covering the entire PDF byte stream outside the /Contents hex container, and a SHA-256 document digest. If even a single byte is altered after sealing, the SHA-256 hash no longer matches and our Built-In Verifier (Tab 4) flags the document as tampered.',
     },
     {
         question: 'How does "Shrink-Page-to-Fit Safe MarginBox (94%)" prevent Bates numbers from overwriting footnotes?',
@@ -69,7 +68,7 @@ export const PDF_SIGNER_BATES_FAQS: { question: string; answer: string }[] = [
     {
         question: 'What is the Appended SHA-256 Tamper-Evident Certificate of Completion Page?',
         answer:
-            'When enabled, our engine appends a dedicated final page to the PDF summarizing the execution audit trail: original document filename, pre-signing SHA-256 hash, signer full name and email, title/role, signing reason, jurisdiction/location, assigned Bates production range, UTC timestamp, and /SubFilter /adbe.pkcs7.detached /ByteRange status.',
+            'When enabled, our engine appends a dedicated final page to the PDF summarizing the execution audit trail: original document filename, pre-signing SHA-256 hash, signer full name and email, title/role, signing reason, jurisdiction/location, assigned Bates production range, UTC timestamp, and /SubFilter /Kivaro.SHA256.IntegritySeal /ByteRange status.',
     },
     {
         question: 'Why does Rule PDF-SIG-003 warn about unflattened AcroForm fields before signing?',

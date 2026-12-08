@@ -193,8 +193,8 @@ section('1 — Engine Bootstrap & Constants');
 
 assert(typeof PDF_SCRUBBER_ENGINE_VERSION === 'string' && PDF_SCRUBBER_ENGINE_VERSION.length > 0,
     'PDF_SCRUBBER_ENGINE_VERSION is a non-empty string');
-assert(PDF_SCRUBBER_ENGINE_VERSION === '2.0',
-    'PDF_SCRUBBER_ENGINE_VERSION is "2.0"');
+assert(PDF_SCRUBBER_ENGINE_VERSION === '2.1',
+    'PDF_SCRUBBER_ENGINE_VERSION is "2.1"');
 assert(typeof MAX_SAFE_PDF_BYTES === 'number' && MAX_SAFE_PDF_BYTES > 0,
     'MAX_SAFE_PDF_BYTES is a positive number');
 assert(MAX_SAFE_PDF_BYTES === 250 * 1024 * 1024,
@@ -1012,8 +1012,8 @@ try {
     vaultObj = {};
     assert(false, 'Vault is NOT valid JSON');
 }
-assert(vaultObj.format === 'KIVARO_ENCRYPTED_REDACTION_VAULT_V2', 'vault.format is correct');
-assert(vaultObj.kdf === 'SHA256-CTR-HMAC', 'vault.kdf is SHA256-CTR-HMAC');
+assert(vaultObj.format === 'KIVARO_ENCRYPTED_REDACTION_VAULT_V3', 'vault.format is KIVARO_ENCRYPTED_REDACTION_VAULT_V3');
+assert(vaultObj.kdf === 'PBKDF2-HMAC-SHA256', 'vault.kdf is PBKDF2-HMAC-SHA256');
 assert(typeof vaultObj.saltHex === 'string' && (vaultObj.saltHex as string).length === 32, 'vault.saltHex is 32-char hex');
 assert(typeof vaultObj.macHex === 'string' && (vaultObj.macHex as string).length === 64, 'vault.macHex is 64-char hex');
 assert(typeof vaultObj.cipherHex === 'string' && (vaultObj.cipherHex as string).length > 0, 'vault.cipherHex is non-empty');
@@ -1037,8 +1037,8 @@ assertThrows(
 // Short passphrase throws
 assertThrows(
     () => encryptRedactionVault(vaultParsed, 'ab'),
-    '4 character',
-    'encryptRedactionVault throws if passphrase < 4 chars'
+    '8 character',
+    'encryptRedactionVault throws if passphrase < 8 chars'
 );
 
 // Corrupted vault throws

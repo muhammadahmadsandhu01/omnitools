@@ -73,7 +73,7 @@ export const PDF_SCRUBBER_FAQS: FaqItem[] = [
     {
         question: 'What is the difference between Surgical Vector CDR Mode (Mode B) and Burn-In Flattened Mode (Mode A)?',
         answer:
-            'Both modes physically remove redacted substrings from the content stream and purge all 12 hidden PDF surfaces into a single-generation xref file. Mode B preserves unredacted text and replacement tokens as crisp, searchable vector text operators, whereas Mode A converts redacted regions into opaque vector bars with zero underlying PII text tokens.',
+            'Both modes physically remove redacted substrings from the content stream and purge all 12 hidden PDF surfaces into a single-generation xref file. Mode B preserves unredacted text and replacement tokens as crisp, searchable vector text operators, whereas Mode A renders each page to a 2x Canvas (preserving original logos, tables, and layout), burns opaque redaction boxes directly into the pixels, and exports a clean zero-metadata, zero-text-layer flat PDF.',
     },
     {
         question: 'How does the Live Forensic "Unredact Self-Test" verify the output PDF?',
@@ -93,7 +93,7 @@ export const PDF_SCRUBBER_FAQS: FaqItem[] = [
     {
         question: 'How does the Reversible Encrypted Sidecar (.kivaro-vault) work?',
         answer:
-            'Because permanent redaction physically destroys the original characters inside the exported PDF, the PDF itself can never be unredacted. If you want a private backup of your redaction selections, you can enter a passphrase to download an encrypted .kivaro-vault sidecar (protected with a SHA256-CTR keystream and HMAC-SHA256 integrity verification) that only you can unlock locally.',
+            'Because permanent redaction physically destroys the original characters inside the exported PDF, the PDF itself can never be unredacted. If you want a private backup of your redaction selections, you can enter a passphrase to download an encrypted .kivaro-vault sidecar (protected with PBKDF2-HMAC-SHA256 10,000-iteration key derivation, a 128-bit CSPRNG salt, and RFC 2104 HMAC-SHA256 integrity verification) that only you can unlock locally.',
     },
     {
         question: 'Why are password-encrypted PDFs (/Encrypt) rejected until unlocked?',

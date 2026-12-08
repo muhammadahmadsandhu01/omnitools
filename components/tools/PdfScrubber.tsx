@@ -3,14 +3,12 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
     Shield,
-    ShieldAlert,
     ShieldCheck,
     Upload,
     FileText,
     Download,
     Lock,
     Unlock,
-    Eye,
     EyeOff,
     AlertTriangle,
     CheckCircle2,
@@ -22,13 +20,11 @@ import {
     FileSpreadsheet,
     FileCode,
     Sparkles,
-    RefreshCw,
     Plus,
     Trash2,
     Sliders,
     Info,
     Check,
-    Copy,
     FileCheck,
     KeyRound,
     Table,
@@ -59,9 +55,11 @@ import {
     type DetectedPiiEntity,
     type FinancialTransactionRow,
     type PdfScrubberParseResult,
+    type PageRedactionBoxSpec,
     type RedactionExecutionOutcome,
     type PdfScrubberWorkerDispatcher
 } from '@/lib/pdfFinancialScrubberEngine';
+import { loadBrowserPdfJs } from '@/lib/pdfClientEngine';
 
 type WorkbenchTab =
     | 'redaction_studio'
@@ -181,6 +179,103 @@ function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/**
+ * Mode A True Visual Pixel-Burn-In Rasterizer:
+ * Renders each original PDF page onto a 2x Canvas (preserving 100% of bank logos, tables,
+ * stamps & layout), burns opaque redaction boxes directly into the pixels, and assembles
+ * a clean zero-metadata, zero-text-layer flat PDF via pdf-lib.
+ */
+async function renderVisualBurnInFlattenedPdf(
+    originalPdfBytes: Uint8Array,
+    boxes: PageRedactionBoxSpec[]
+): Promise<Uint8Array | null> {
+    try {
+        const [pdfjsLib, pdfLibMod] = await Promise.all([
+            loadBrowserPdfJs(),
+            import('pdf-lib'),
+        ]);
+        if (!pdfjsLib || !pdfLibMod?.PDFDocument) return null;
+
+        const srcPdf = await pdfjsLib.getDocument({
+            data: new Uint8Array(originalPdfBytes),
+            useSystemFonts: true,
+        }).promise;
+
+        try {
+            const outDoc = await pdfLibMod.PDFDocument.create();
+            const scale = 2.0;
+
+            for (let p = 1; p <= srcPdf.numPages; p++) {
+                const page = await srcPdf.getPage(p);
+                const baseViewport = page.getViewport({ scale: 1.0 });
+                const viewport = page.getViewport({ scale });
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(viewport.width);
+                canvas.height = Math.round(viewport.height);
+                const ctx = canvas.getContext('2d');
+                if (!ctx) continue;
+
+                await page.render({ canvasContext: ctx, viewport }).promise;
+
+                // Paint opaque redaction boxes directly into the rasterized pixels
+                const pageBoxes = boxes.filter((b) => b.pageIndex === p - 1);
+                for (const box of pageBoxes) {
+                    const sx = canvas.width / Math.max(1, box.pageWidth || baseViewport.width);
+                    const sy = canvas.height / Math.max(1, box.pageHeight || baseViewport.height);
+                    const rectX = Math.max(0, box.x * sx - 2);
+                    const rectW = Math.max(16, box.width * sx + 4);
+                    const rectH = Math.max(14, box.height * sy + 4);
+                    // Convert PDF bottom-left Y to Canvas top-left Y
+                    const rectY = Math.max(0, canvas.height - (box.y + box.height) * sy - 2);
+
+                    const r = Math.round(box.fillRgb[0] * 255);
+                    const g = Math.round(box.fillRgb[1] * 255);
+                    const b = Math.round(box.fillRgb[2] * 255);
+                    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                    ctx.fillRect(rectX, rectY, rectW, rectH);
+
+                    if (box.labelText) {
+                        const isLight = (r + g + b) / 3 > 160;
+                        ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc';
+                        ctx.font = `bold ${Math.max(10, Math.round(rectH * 0.52))}px monospace`;
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(box.labelText.slice(0, 28), rectX + 4, rectY + rectH / 2, Math.max(8, rectW - 8));
+                    }
+                }
+
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+                const b64 = dataUrl.split(',')[1] || '';
+                const binStr = atob(b64);
+                const jpgBytes = new Uint8Array(binStr.length);
+                for (let i = 0; i < binStr.length; i++) jpgBytes[i] = binStr.charCodeAt(i);
+
+                const embeddedImg = await outDoc.embedJpg(jpgBytes);
+                const outPage = outDoc.addPage([baseViewport.width, baseViewport.height]);
+                outPage.drawImage(embeddedImg, {
+                    x: 0,
+                    y: 0,
+                    width: baseViewport.width,
+                    height: baseViewport.height,
+                });
+            }
+
+            // Explicitly zero out metadata
+            outDoc.setTitle('');
+            outDoc.setAuthor('');
+            outDoc.setSubject('');
+            outDoc.setCreator('');
+            outDoc.setProducer('');
+            outDoc.setKeywords([]);
+
+            return await outDoc.save();
+        } finally {
+            srcPdf.destroy?.();
+        }
+    } catch {
+        return null;
+    }
+}
+
 export default function PdfScrubber() {
     const [parsed, setParsed] = useState<PdfScrubberParseResult | null>(null);
     const [activePreset, setActivePreset] = useState<FinancialPresetId>('landlord_income_proof');
@@ -225,6 +320,8 @@ export default function PdfScrubber() {
 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const dispatcherRef = useRef<PdfScrubberWorkerDispatcher | null>(null);
+    const originalPdfBytesRef = useRef<Uint8Array | null>(null);
+    const [isBurningFlattenedPdf, setIsBurningFlattenedPdf] = useState<boolean>(false);
 
     useEffect(() => {
         dispatcherRef.current = createPdfScrubberWorkerDispatcher();
@@ -273,6 +370,7 @@ export default function PdfScrubber() {
 
     const handleLoadBytes = useCallback(
         async (bytes: Uint8Array, fileName: string, presetToApply: FinancialPresetId) => {
+            originalPdfBytesRef.current = bytes;
             setIsLoading(true);
             setErrorMessage(null);
             setStatusBanner(null);
@@ -577,8 +675,28 @@ export default function PdfScrubber() {
         URL.revokeObjectURL(url);
     };
 
-    const handleDownloadScrubbedPdf = () => {
+    const handleDownloadScrubbedPdf = async () => {
         if (!redactionOutcome) return;
+        if (outputMode === 'burn_in_flattened' && originalPdfBytesRef.current) {
+            setIsBurningFlattenedPdf(true);
+            try {
+                const burnedBytes = await renderVisualBurnInFlattenedPdf(
+                    originalPdfBytesRef.current,
+                    redactionOutcome.redactionBoxes
+                );
+                if (burnedBytes && burnedBytes.length > 0) {
+                    const flattenedName = redactionOutcome.redactedFileName.replace(
+                        /_scrubbed_verified\.pdf$/i,
+                        '_burned_flattened.pdf'
+                    );
+                    triggerBlobDownload(burnedBytes, flattenedName, 'application/pdf');
+                    setStatusBanner('Downloaded True Pixel-Flattened PDF (logos & layout preserved, zero selectable text under redactions).');
+                    return;
+                }
+            } finally {
+                setIsBurningFlattenedPdf(false);
+            }
+        }
         triggerBlobDownload(
             redactionOutcome.redactedPdfBytes,
             redactionOutcome.redactedFileName,
@@ -732,11 +850,11 @@ export default function PdfScrubber() {
                         {redactionOutcome && (
                             <button
                                 type="button"
-                                onClick={handleDownloadScrubbedPdf}
+                                onClick={() => void handleDownloadScrubbedPdf()}
                                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition"
                             >
                                 <Download className="w-4 h-4" />
-                                <span>Download Verified Scrubbed PDF ({formatBytes(redactionOutcome.redactedPdfBytes.length)})</span>
+                                <span>{isBurningFlattenedPdf ? 'Burning Flattened Pixels...' : `Download Verified Scrubbed PDF (${formatBytes(redactionOutcome.redactedPdfBytes.length)})`}</span>
                             </button>
                         )}
                     </div>
@@ -864,8 +982,8 @@ export default function PdfScrubber() {
                                         type="button"
                                         onClick={() => handlePresetChange(preset.id)}
                                         className={`text-left p-3 rounded-xl border transition ${isActive
-                                                ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500/40'
-                                                : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-800/30'
+                                            ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500/40'
+                                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-800/30'
                                             }`}
                                     >
                                         <div className="flex items-center justify-between gap-2 mb-1">
@@ -874,8 +992,8 @@ export default function PdfScrubber() {
                                             </span>
                                             <span
                                                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${isActive
-                                                        ? 'bg-emerald-600 text-white'
-                                                        : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
                                                     }`}
                                             >
                                                 {preset.shortBadge}
@@ -916,8 +1034,8 @@ export default function PdfScrubber() {
                             <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Math Leak Guard</div>
                             <div
                                 className={`text-sm font-bold mt-0.5 ${liveMathWarnings.length > 0
-                                        ? 'text-amber-600 dark:text-amber-400'
-                                        : 'text-emerald-600 dark:text-emerald-400'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-emerald-600 dark:text-emerald-400'
                                     }`}
                             >
                                 {liveMathWarnings.length > 0
@@ -971,8 +1089,8 @@ export default function PdfScrubber() {
                             type="button"
                             onClick={() => setActiveTab('redaction_studio')}
                             className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'redaction_studio'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
                                 }`}
                         >
                             <EyeOff className="w-3.5 h-3.5" />
@@ -983,8 +1101,8 @@ export default function PdfScrubber() {
                             type="button"
                             onClick={() => setActiveTab('math_guard')}
                             className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'math_guard'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
                                 }`}
                         >
                             <Calculator className="w-3.5 h-3.5" />
@@ -995,8 +1113,8 @@ export default function PdfScrubber() {
                             type="button"
                             onClick={() => setActiveTab('deep_cdr_xray')}
                             className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'deep_cdr_xray'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
                                 }`}
                         >
                             <Layers className="w-3.5 h-3.5" />
@@ -1007,8 +1125,8 @@ export default function PdfScrubber() {
                             type="button"
                             onClick={() => setActiveTab('forensic_proof')}
                             className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'forensic_proof'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
                                 }`}
                         >
                             <ShieldCheck className="w-3.5 h-3.5" />
@@ -1019,8 +1137,8 @@ export default function PdfScrubber() {
                             type="button"
                             onClick={() => setActiveTab('vault_and_logs')}
                             className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'vault_and_logs'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
                                 }`}
                         >
                             <KeyRound className="w-3.5 h-3.5" />
@@ -1076,12 +1194,12 @@ export default function PdfScrubber() {
                                                 <div
                                                     key={line.lineIndex}
                                                     className={`p-2 rounded-lg border transition ${line.isInvisibleOcr
-                                                            ? 'border-rose-400/70 bg-rose-50/70 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300'
-                                                            : isFullRowRedacted
-                                                                ? 'border-slate-800 bg-slate-900 text-white'
-                                                                : lineEntities.some((e) => e.selected)
-                                                                    ? 'border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900'
-                                                                    : 'border-slate-200/70 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/50'
+                                                        ? 'border-rose-400/70 bg-rose-50/70 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300'
+                                                        : isFullRowRedacted
+                                                            ? 'border-slate-800 bg-slate-900 text-white'
+                                                            : lineEntities.some((e) => e.selected)
+                                                                ? 'border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900'
+                                                                : 'border-slate-200/70 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/50'
                                                         }`}
                                                 >
                                                     <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 mb-1">
@@ -1110,8 +1228,8 @@ export default function PdfScrubber() {
                                                                     type="button"
                                                                     onClick={() => handleToggleEntity(ent.id)}
                                                                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold transition ${ent.selected
-                                                                            ? 'bg-slate-900 text-white dark:bg-emerald-700'
-                                                                            : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                                                        ? 'bg-slate-900 text-white dark:bg-emerald-700'
+                                                                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                                                                         }`}
                                                                     title={`Click to toggle redaction (${ent.validatorName})`}
                                                                 >
@@ -1248,7 +1366,7 @@ export default function PdfScrubber() {
                                                     Mode B: Surgical Vector CDR Rebuild (Searchable Unredacted Text)
                                                 </option>
                                                 <option value="burn_in_flattened">
-                                                    Mode A: Burn-In Flattened Boxes (Zero Underlying PII Tokens)
+                                                    Mode A: True Pixel-Burn-In Flattened PDF (Preserves Logos/Layout, Zero Text Layer)
                                                 </option>
                                             </select>
                                         </div>
@@ -1382,8 +1500,8 @@ export default function PdfScrubber() {
                                             <div
                                                 key={ent.id}
                                                 className={`p-3 rounded-xl border text-xs transition ${ent.selected
-                                                        ? 'border-emerald-300 dark:border-emerald-800/90 bg-emerald-50/30 dark:bg-emerald-950/20'
-                                                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 opacity-75'
+                                                    ? 'border-emerald-300 dark:border-emerald-800/90 bg-emerald-50/30 dark:bg-emerald-950/20'
+                                                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 opacity-75'
                                                     }`}
                                             >
                                                 <div className="flex items-start justify-between gap-2">
@@ -1404,10 +1522,10 @@ export default function PdfScrubber() {
                                                                 </span>
                                                                 <span
                                                                     className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${ent.confidence === 'CRITICAL_CHECKSUM'
-                                                                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
-                                                                            : ent.confidence === 'MATH_COUPLED'
-                                                                                ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
-                                                                                : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
+                                                                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                                                                        : ent.confidence === 'MATH_COUPLED'
+                                                                            ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                                                                            : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
                                                                         }`}
                                                                 >
                                                                     {ent.validatorName}
@@ -1587,9 +1705,9 @@ export default function PdfScrubber() {
                                                         <td className="py-2.5 px-2.5">
                                                             <span
                                                                 className={`px-2 py-0.5 rounded text-[10px] font-semibold ${tx.category === 'PAYROLL_DEPOSIT' ||
-                                                                        tx.category === 'CLIENT_INFLOW'
-                                                                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
-                                                                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                                                    tx.category === 'CLIENT_INFLOW'
+                                                                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                                                                    : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                                                                     }`}
                                                             >
                                                                 {tx.category}
@@ -1702,8 +1820,8 @@ export default function PdfScrubber() {
                                                     <td className="py-2.5 px-2.5">
                                                         <span
                                                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${s.statusInOriginal === 'EXPOSED'
-                                                                    ? 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300'
-                                                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                                                                ? 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300'
+                                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                                                                 }`}
                                                         >
                                                             {s.statusInOriginal} ({s.findingsCount})
@@ -1812,7 +1930,7 @@ export default function PdfScrubber() {
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={handleDownloadScrubbedPdf}
+                                            onClick={() => void handleDownloadScrubbedPdf()}
                                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
                                         >
                                             <Download className="w-4 h-4" />
@@ -1981,7 +2099,7 @@ export default function PdfScrubber() {
 
                                 <div>
                                     <label className="block text-xs font-semibold mb-1">
-                                        Vault Passphrase (min 4 characters)
+                                        Vault Passphrase (min 8 characters)
                                     </label>
                                     <input
                                         type="password"

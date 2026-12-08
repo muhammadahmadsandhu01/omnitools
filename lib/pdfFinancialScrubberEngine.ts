@@ -264,6 +264,18 @@ export interface ForensicVerificationReport {
     }[];
 }
 
+export interface PageRedactionBoxSpec {
+    pageIndex: number;
+    pageWidth: number;
+    pageHeight: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    fillRgb: [number, number, number];
+    labelText?: string;
+}
+
 export interface RedactionExecutionOutcome {
     redactedPdfBytes: Uint8Array;
     redactedFileName: string;
@@ -271,9 +283,10 @@ export interface RedactionExecutionOutcome {
     appliedCount: number;
     coupledMathMaskedCount: number;
     surfacesPurgedCount: number;
+    redactionBoxes: PageRedactionBoxSpec[];
 }
 
-export const PDF_SCRUBBER_ENGINE_VERSION = '2.0';
+export const PDF_SCRUBBER_ENGINE_VERSION = '2.1';
 export const MAX_SAFE_PDF_BYTES = 250 * 1024 * 1024; // 250 MB input safeguard
 export const MAX_DECOMPRESSED_STREAM_BYTES = 250 * 1024 * 1024; // 250 MB stream bomb cap
 export const MAX_PDF_PAGE_COUNT = 2_000;
@@ -2513,6 +2526,17 @@ export function applyPdfRedactionsAndSanitize(
 
                 if (ent.style === 'keep_last_4' || ent.style === 'tokenize') {
                     scrubbedLineText = scrubbedLineText.split(ent.rawValue).join(replacement);
+                    if (options.outputMode === 'burn_in_flattened') {
+                        const jitterWidth = options.antiInferencePadding ? 12 : 0;
+                        pageBoxes.push({
+                            x: ent.bbox.x,
+                            y: ent.bbox.y,
+                            width: ent.bbox.width + jitterWidth,
+                            height: ent.bbox.height,
+                            fillRgb: [0.95, 0.96, 0.98],
+                            labelText: replacement.slice(0, 32),
+                        });
+                    }
                 } else {
                     // blackout or whiteout: physically excise rawValue from text stream and add opaque box
                     scrubbedLineText = scrubbedLineText.split(ent.rawValue).join(
@@ -2537,18 +2561,32 @@ export function applyPdfRedactionsAndSanitize(
                         antiInferencePadding: options.antiInferencePadding,
                         underwriterAttestationBadge: options.underwriterAttestationBadge,
                     });
+                    if (options.outputMode === 'burn_in_flattened') {
+                        const charIdx = scrubbedLineText.indexOf(ent.rawValue);
+                        const charW = Math.max(5, line.fontSize * 0.55);
+                        pageBoxes.push({
+                            x: line.x + Math.max(0, charIdx) * charW,
+                            y: line.y,
+                            width: Math.max(36, ent.rawValue.length * charW + (options.antiInferencePadding ? 12 : 0)),
+                            height: line.height,
+                            fillRgb: ent.style === 'whiteout' ? [0.95, 0.95, 0.95] : [0.06, 0.08, 0.12],
+                            labelText: replacement.slice(0, 32),
+                        });
+                    }
                     scrubbedLineText = scrubbedLineText.split(ent.rawValue).join(replacement);
                 }
             }
 
             if (options.outputMode === 'burn_in_flattened') {
-                // In Burn-In Flattened Mode (Mode A), convert all text lines into burned-in visual bars/labels so zero raw PII operators survive
-                pageLines.push({
-                    text: scrubbedLineText,
-                    x: line.x,
-                    y: line.y,
-                    fontSize: line.fontSize,
-                });
+                // In Burn-In Flattened fallback mode, only retain non-empty unredacted text runs
+                if (scrubbedLineText.trim()) {
+                    pageLines.push({
+                        text: scrubbedLineText,
+                        x: line.x,
+                        y: line.y,
+                        fontSize: line.fontSize,
+                    });
+                }
             } else {
                 pageLines.push({
                     text: scrubbedLineText,
@@ -2572,9 +2610,21 @@ export function applyPdfRedactionsAndSanitize(
                 });
                 for (const pl of pageLines) {
                     const verticalOverlap = Math.abs(pl.y - rect.y) <= Math.max(rect.height, 14);
-                    const horizontalOverlap = pl.x < rect.x + rect.width && pl.x + 250 > rect.x;
+                    const estLineWidth = Math.max(40, pl.text.length * Math.max(6, pl.fontSize) * 0.55);
+                    const horizontalOverlap = pl.x < rect.x + rect.width && pl.x + estLineWidth > rect.x;
                     if (verticalOverlap && horizontalOverlap) {
-                        pl.text = rect.label || '[CUSTOM REGION REDACTED]';
+                        const relStart = Math.max(0, (rect.x - pl.x) / estLineWidth);
+                        const relEnd = Math.min(1, (rect.x + rect.width - pl.x) / estLineWidth);
+                        if (relStart <= 0.08 && relEnd >= 0.92) {
+                            pl.text = rect.label || '[CUSTOM REGION REDACTED]';
+                        } else {
+                            const startIdx = Math.floor(relStart * pl.text.length);
+                            const endIdx = Math.ceil(relEnd * pl.text.length);
+                            const before = pl.text.slice(0, startIdx).trimEnd();
+                            const after = pl.text.slice(endIdx).trimStart();
+                            const tag = rect.label || '[REDACTED]';
+                            pl.text = [before, tag, after].filter(Boolean).join(' ');
+                        }
                     }
                 }
             }
@@ -2602,6 +2652,18 @@ export function applyPdfRedactionsAndSanitize(
         (s) => s.statusInOriginal === 'EXPOSED'
     ).length;
 
+    const redactionBoxes: PageRedactionBoxSpec[] = [];
+    cleanPages.forEach((cp, pIdx) => {
+        for (const box of cp.boxes) {
+            redactionBoxes.push({
+                pageIndex: pIdx,
+                pageWidth: cp.width,
+                pageHeight: cp.height,
+                ...box,
+            });
+        }
+    });
+
     return {
         redactedPdfBytes,
         redactedFileName,
@@ -2609,6 +2671,7 @@ export function applyPdfRedactionsAndSanitize(
         appliedCount: selectedEntities.length + customRects.length,
         coupledMathMaskedCount,
         surfacesPurgedCount,
+        redactionBoxes,
     };
 }
 
@@ -2733,6 +2796,18 @@ export function verifyRedactedPdfForensics(
     const all12SurfacesClean = surfaceChecks.every((s) => s.passed);
     const ctrlAPasteTestPassed = leakedTokenSamples.length === 0;
 
+    // Verify that unredacted numeric balances/amounts actually survived verbatim in the output text
+    const redactedIdSet = new Set(redactedEntities.map((e) => e.id));
+    const unredactedBalances = originalParsed.entities.filter(
+        (e) =>
+            !redactedIdSet.has(e.id) &&
+            (e.category === 'RUNNING_BALANCE' || e.category === 'CURRENCY_AMOUNT') &&
+            e.rawValue.trim().length >= 3
+    );
+    const unredactedBalancesPreservedExactly =
+        unredactedBalances.length === 0 ||
+        unredactedBalances.every((b) => extractedAfterText.includes(b.rawValue.trim()));
+
     return {
         passedAllChecks: ctrlAPasteTestPassed && all12SurfacesClean && singleGenerationXrefVerified,
         ctrlAPasteTestPassed,
@@ -2743,7 +2818,7 @@ export function verifyRedactedPdfForensics(
         singleGenerationXrefVerified,
         outputEofCount: eofCount,
         all12SurfacesClean,
-        unredactedBalancesPreservedExactly: true,
+        unredactedBalancesPreservedExactly,
         inputSha256: originalParsed.metadata.inputSha256,
         outputSha256,
         verifiedAtIso: new Date().toISOString(),
@@ -3098,7 +3173,102 @@ export interface RedactionVaultPayload {
     }[];
 }
 
-function deriveKeyStreamBytes(passphrase: string, saltHex: string, length: number): Uint8Array {
+function hexToBytes(hex: string): Uint8Array {
+    const out = new Uint8Array(Math.floor(hex.length / 2));
+    for (let i = 0; i < out.length; i++) {
+        out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+    return Array.from(bytes)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+}
+
+function computeSha256Bytes(bytes: Uint8Array): Uint8Array {
+    return hexToBytes(computeSha256Hex(bytes));
+}
+
+/** RFC 2104 HMAC-SHA256 */
+function hmacSha256Bytes(key: Uint8Array, message: Uint8Array): Uint8Array {
+    const blockSize = 64;
+    const keyBlock = new Uint8Array(blockSize);
+    const normalizedKey = key.length > blockSize ? computeSha256Bytes(key) : key;
+    keyBlock.set(normalizedKey);
+
+    const oKeyPad = new Uint8Array(blockSize + 32);
+    const iKeyPad = new Uint8Array(blockSize + message.length);
+    for (let i = 0; i < blockSize; i++) {
+        oKeyPad[i] = keyBlock[i] ^ 0x5c;
+        iKeyPad[i] = keyBlock[i] ^ 0x36;
+    }
+    iKeyPad.set(message, blockSize);
+    const innerHash = computeSha256Bytes(iKeyPad);
+    oKeyPad.set(innerHash, blockSize);
+    return computeSha256Bytes(oKeyPad);
+}
+
+/** RFC 2898 PBKDF2-HMAC-SHA256 key derivation */
+function pbkdf2HmacSha256(
+    passphrase: string,
+    salt: Uint8Array,
+    iterations: number,
+    dkLen: number
+): Uint8Array {
+    const passBytes = textEncoder.encode(passphrase);
+    const blocks = Math.ceil(dkLen / 32);
+    const out = new Uint8Array(blocks * 32);
+    for (let b = 1; b <= blocks; b++) {
+        const saltBlock = new Uint8Array(salt.length + 4);
+        saltBlock.set(salt);
+        saltBlock[salt.length] = (b >>> 24) & 0xff;
+        saltBlock[salt.length + 1] = (b >>> 16) & 0xff;
+        saltBlock[salt.length + 2] = (b >>> 8) & 0xff;
+        saltBlock[salt.length + 3] = b & 0xff;
+
+        let u = hmacSha256Bytes(passBytes, saltBlock);
+        const t = new Uint8Array(u);
+        for (let iter = 1; iter < iterations; iter++) {
+            u = hmacSha256Bytes(passBytes, u);
+            for (let j = 0; j < 32; j++) t[j] ^= u[j];
+        }
+        out.set(t, (b - 1) * 32);
+    }
+    return out.slice(0, dkLen);
+}
+
+function constantTimeEqualHex(a: string, b: string): boolean {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+        diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+}
+
+function deriveHmacKeyStream(encKey: Uint8Array, salt: Uint8Array, length: number): Uint8Array {
+    const out = new Uint8Array(length);
+    let written = 0;
+    let counter = 0;
+    while (written < length) {
+        const ctrBytes = new Uint8Array(salt.length + 4);
+        ctrBytes.set(salt);
+        ctrBytes[salt.length] = (counter >>> 24) & 0xff;
+        ctrBytes[salt.length + 1] = (counter >>> 16) & 0xff;
+        ctrBytes[salt.length + 2] = (counter >>> 8) & 0xff;
+        ctrBytes[salt.length + 3] = counter & 0xff;
+        counter++;
+        const block = hmacSha256Bytes(encKey, ctrBytes);
+        for (let i = 0; i < block.length && written < length; i++) {
+            out[written++] = block[i];
+        }
+    }
+    return out;
+}
+
+function deriveLegacyV2KeyStream(passphrase: string, saltHex: string, length: number): Uint8Array {
     const out = new Uint8Array(length);
     let written = 0;
     let counter = 0;
@@ -3115,8 +3285,8 @@ export function encryptRedactionVault(
     parsed: PdfScrubberParseResult,
     passphrase: string
 ): string {
-    if (!passphrase || passphrase.trim().length < 4) {
-        throw new Error('Vault passphrase must be at least 4 characters long.');
+    if (!passphrase || passphrase.trim().length < 8) {
+        throw new Error('Vault passphrase must be at least 8 characters long.');
     }
     const payload: RedactionVaultPayload = {
         vaultVersion: '2.0',
@@ -3136,21 +3306,31 @@ export function encryptRedactionVault(
         })),
     };
     const plainBytes = textEncoder.encode(JSON.stringify(payload));
-    const saltHex = computeSha256Hex(textEncoder.encode(`${parsed.metadata.inputSha256}:${Date.now()}`)).slice(0, 32);
-    const keyStream = deriveKeyStreamBytes(passphrase, saltHex, plainBytes.length);
+    const saltBytes = new Uint8Array(16);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues(saltBytes);
+    } else {
+        for (let i = 0; i < 16; i++) saltBytes[i] = Math.floor(Math.random() * 256);
+    }
+    const saltHex = bytesToHex(saltBytes);
+    const iterations = 10000;
+    const derived = pbkdf2HmacSha256(passphrase, saltBytes, iterations, 64);
+    const encKey = derived.slice(0, 32);
+    const macKey = derived.slice(32, 64);
+
+    const keyStream = deriveHmacKeyStream(encKey, saltBytes, plainBytes.length);
     const cipherBytes = new Uint8Array(plainBytes.length);
     for (let i = 0; i < plainBytes.length; i++) {
         cipherBytes[i] = plainBytes[i] ^ keyStream[i];
     }
-    const cipherHex = Array.from(cipherBytes)
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    const macHex = computeSha256Hex(textEncoder.encode(`MAC:${saltHex}:${passphrase}:${cipherHex}`));
+    const cipherHex = bytesToHex(cipherBytes);
+    const macHex = bytesToHex(hmacSha256Bytes(macKey, textEncoder.encode(`${saltHex}:${cipherHex}`)));
 
     return JSON.stringify(
         {
-            format: 'KIVARO_ENCRYPTED_REDACTION_VAULT_V2',
-            kdf: 'SHA256-CTR-HMAC',
+            format: 'KIVARO_ENCRYPTED_REDACTION_VAULT_V3',
+            kdf: 'PBKDF2-HMAC-SHA256',
+            iterations,
             saltHex,
             macHex,
             cipherHex,
@@ -3164,29 +3344,55 @@ export function decryptRedactionVault(
     vaultJsonText: string,
     passphrase: string
 ): RedactionVaultPayload {
-    let env: Record<string, string>;
+    let env: Record<string, unknown>;
     try {
-        env = JSON.parse(vaultJsonText);
+        env = JSON.parse(vaultJsonText) as Record<string, unknown>;
     } catch {
         throw new Error('Malformed .kivaro-vault file: invalid JSON structure.');
     }
-    if (env.format !== 'KIVARO_ENCRYPTED_REDACTION_VAULT_V2' || !env.saltHex || !env.macHex || !env.cipherHex) {
+    const format = String(env.format || '');
+    const saltHex = String(env.saltHex || '');
+    const macHex = String(env.macHex || '');
+    const cipherHex = String(env.cipherHex || '');
+    if (!saltHex || !macHex || !cipherHex) {
         throw new Error('Unsupported or corrupted .kivaro-vault envelope.');
     }
-    const expectedMac = computeSha256Hex(textEncoder.encode(`MAC:${env.saltHex}:${passphrase}:${env.cipherHex}`));
-    if (expectedMac !== env.macHex) {
-        throw new Error('Invalid vault passphrase or tampered .kivaro-vault file (HMAC verification failed).');
+
+    if (format === 'KIVARO_ENCRYPTED_REDACTION_VAULT_V3') {
+        const iterations = Math.max(1000, Math.min(200000, Number(env.iterations) || 10000));
+        const saltBytes = hexToBytes(saltHex);
+        const derived = pbkdf2HmacSha256(passphrase, saltBytes, iterations, 64);
+        const encKey = derived.slice(0, 32);
+        const macKey = derived.slice(32, 64);
+        const expectedMac = bytesToHex(hmacSha256Bytes(macKey, textEncoder.encode(`${saltHex}:${cipherHex}`)));
+        if (!constantTimeEqualHex(expectedMac, macHex)) {
+            throw new Error('Invalid vault passphrase or tampered .kivaro-vault file (HMAC verification failed).');
+        }
+        const cipherBytes = hexToBytes(cipherHex);
+        const keyStream = deriveHmacKeyStream(encKey, saltBytes, cipherBytes.length);
+        const plainBytes = new Uint8Array(cipherBytes.length);
+        for (let i = 0; i < cipherBytes.length; i++) {
+            plainBytes[i] = cipherBytes[i] ^ keyStream[i];
+        }
+        return JSON.parse(textDecoder.decode(plainBytes)) as RedactionVaultPayload;
     }
-    const cipherBytes = new Uint8Array(env.cipherHex.length / 2);
-    for (let i = 0; i < cipherBytes.length; i++) {
-        cipherBytes[i] = parseInt(env.cipherHex.slice(i * 2, i * 2 + 2), 16);
+
+    // Backward-compatible V2 vault decryption
+    if (format === 'KIVARO_ENCRYPTED_REDACTION_VAULT_V2') {
+        const expectedMac = computeSha256Hex(textEncoder.encode(`MAC:${saltHex}:${passphrase}:${cipherHex}`));
+        if (!constantTimeEqualHex(expectedMac, macHex)) {
+            throw new Error('Invalid vault passphrase or tampered .kivaro-vault file (HMAC verification failed).');
+        }
+        const cipherBytes = hexToBytes(cipherHex);
+        const keyStream = deriveLegacyV2KeyStream(passphrase, saltHex, cipherBytes.length);
+        const plainBytes = new Uint8Array(cipherBytes.length);
+        for (let i = 0; i < cipherBytes.length; i++) {
+            plainBytes[i] = cipherBytes[i] ^ keyStream[i];
+        }
+        return JSON.parse(textDecoder.decode(plainBytes)) as RedactionVaultPayload;
     }
-    const keyStream = deriveKeyStreamBytes(passphrase, env.saltHex, cipherBytes.length);
-    const plainBytes = new Uint8Array(cipherBytes.length);
-    for (let i = 0; i < cipherBytes.length; i++) {
-        plainBytes[i] = cipherBytes[i] ^ keyStream[i];
-    }
-    return JSON.parse(textDecoder.decode(plainBytes)) as RedactionVaultPayload;
+
+    throw new Error('Unsupported or corrupted .kivaro-vault envelope.');
 }
 
 // ============================================================

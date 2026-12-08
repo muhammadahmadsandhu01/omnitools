@@ -20,7 +20,7 @@
  * 4. Pixel-Accurate PNG Page Preview Renderer + Native `.pdf`, Batch `.zip`, eDiscovery `.xlsx` & `.csv` Exporters.
  */
 
-export const PDF_SIGNER_BATES_ENGINE_VERSION = '5.3.0-enterprise';
+export const PDF_SIGNER_BATES_ENGINE_VERSION = '5.4.0-enterprise';
 
 export type PdfPresetScenarioId =
     | 'executive_nda_signature_audit'
@@ -116,6 +116,7 @@ export interface PdfStudioConfig {
     signingSecretPassphrase: string;
     drawnSignaturePoints: { x: number; y: number }[][]; // Optional user-drawn strokes
     uploadedSignatureDataUri: string | null;
+    signingTimestampOverrideIso?: string;
     previewPageIndex?: number; // 0-based page index or -1 for Audit Certificate Page preview
 }
 
@@ -305,6 +306,49 @@ export function computeSha256Hex(data: Uint8Array): string {
     return hex;
 }
 
+/** RFC 2104 HMAC-SHA256 hex digest using pure-TS SHA-256 */
+export function computeHmacSha256Hex(key: Uint8Array, message: Uint8Array): string {
+    const blockSize = 64;
+    const keyBlock = new Uint8Array(blockSize);
+    const normalizedKey = key.length > blockSize ? computeSha256Bytes(key) : key;
+    keyBlock.set(normalizedKey);
+
+    const oKeyPad = new Uint8Array(blockSize + 32);
+    const iKeyPad = new Uint8Array(blockSize + message.length);
+    for (let i = 0; i < blockSize; i++) {
+        oKeyPad[i] = keyBlock[i] ^ 0x5c;
+        iKeyPad[i] = keyBlock[i] ^ 0x36;
+    }
+    iKeyPad.set(message, blockSize);
+    const innerHash = computeSha256Bytes(iKeyPad);
+    oKeyPad.set(innerHash, blockSize);
+    return computeSha256Hex(oKeyPad);
+}
+
+/** Resolves live UTC signing timestamps (or deterministic override for automated tests). */
+export function resolveSigningTimestamps(overrideIso?: string): {
+    isoDate: string;
+    isoTimestamp: string;
+    pdfDate: string;
+} {
+    const d = overrideIso ? new Date(overrideIso) : new Date();
+    const safeDate = Number.isNaN(d.getTime()) ? new Date() : d;
+    const isoFull = safeDate.toISOString();
+    const isoDate = isoFull.slice(0, 10);
+    const isoTimestamp = isoFull.replace(/\.\d{3}Z$/, 'Z');
+    const y = safeDate.getUTCFullYear();
+    const mo = String(safeDate.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(safeDate.getUTCDate()).padStart(2, '0');
+    const hh = String(safeDate.getUTCHours()).padStart(2, '0');
+    const mm = String(safeDate.getUTCMinutes()).padStart(2, '0');
+    const ss = String(safeDate.getUTCSeconds()).padStart(2, '0');
+    return {
+        isoDate,
+        isoTimestamp,
+        pdfDate: `D:${y}${mo}${day}${hh}${mm}${ss}+00'00'`,
+    };
+}
+
 export function utf8ToBytes(str: string): Uint8Array {
     return new TextEncoder().encode(str);
 }
@@ -428,14 +472,17 @@ export function expandForensicMacros(
         signerName: string;
         recipientName: string;
         sha256Short: string;
+        dateStr?: string;
+        timeStr?: string;
     }
 ): string {
+    const live = resolveSigningTimestamps();
     return (template || '')
         .replace(/\{\{\s*PAGE\s*\}\}/gi, String(ctx.pageNumber))
         .replace(/\{\{\s*TOTAL_PAGES\s*\}\}/gi, String(ctx.totalPages))
         .replace(/\{\{\s*BATES\s*\}\}/gi, ctx.batesId)
-        .replace(/\{\{\s*DATE\s*\}\}/gi, DEFAULT_SIGNING_ISO_DATE)
-        .replace(/\{\{\s*TIME\s*\}\}/gi, '12:00:00 UTC')
+        .replace(/\{\{\s*DATE\s*\}\}/gi, ctx.dateStr || live.isoDate)
+        .replace(/\{\{\s*TIME\s*\}\}/gi, ctx.timeStr || `${live.isoTimestamp.slice(11, 19)} UTC`)
         .replace(/\{\{\s*FILE_NAME\s*\}\}/gi, ctx.fileName)
         .replace(/\{\{\s*SIGNER\s*\}\}/gi, ctx.signerName)
         .replace(/\{\{\s*RECIPIENT\s*\}\}/gi, ctx.recipientName)
@@ -784,6 +831,7 @@ export function compileStampedPdfBatch(
 } {
     const stampedFiles: StampedPdfOutputItem[] = [];
     const pageBatesIndex: StampedPageBatesRecord[] = [];
+    const signingTimes = resolveSigningTimestamps(config.signingTimestampOverrideIso);
 
     let currentBatesCounter = Math.max(0, config.batesStartNumber || 1);
     let globalPageCounter = 0;
@@ -997,7 +1045,7 @@ export function compileStampedPdfBatch(
                     '0 -15 Td',
                     `(${escapePdfStringLiteral(config.exhibitCaseNumber || 'Official Court Exhibit')}) Tj`,
                     '0 -13 Td',
-                    `(${escapePdfStringLiteral('Date: ' + DEFAULT_SIGNING_ISO_DATE)}) Tj`,
+                    `(${escapePdfStringLiteral('Date: ' + signingTimes.isoDate)}) Tj`,
                     'ET',
                     'Q'
                 );
@@ -1085,7 +1133,7 @@ export function compileStampedPdfBatch(
                     '0 -11 Td',
                     `(${escapePdfStringLiteral('Location: ' + (config.signingLocation || 'Verified Local Browser'))}) Tj`,
                     '0 -11 Td',
-                    `(${escapePdfStringLiteral('SHA-256 Seal: ' + sha256Short + ' • ' + DEFAULT_SIGNING_ISO_DATE)}) Tj`,
+                    `(${escapePdfStringLiteral('SHA-256 Seal: ' + sha256Short + ' • ' + signingTimes.isoDate)}) Tj`,
                     'ET',
                     'Q'
                 );
@@ -1122,8 +1170,8 @@ export function compileStampedPdfBatch(
                 '0 -18 Td (Signing Reason: ' + escapePdfStringLiteral(config.signingReason) + ') Tj',
                 '0 -18 Td (Signing Jurisdiction / Location: ' + escapePdfStringLiteral(config.signingLocation) + ') Tj',
                 '0 -18 Td (Bates Production Range: ' + escapePdfStringLiteral(`${fileFirstBates} to ${fileLastBates}`) + ') Tj',
-                '0 -18 Td (Execution Timestamp (UTC): ' + DEFAULT_SIGNING_ISO_DATE + 'T12:00:00Z) Tj',
-                '0 -18 Td (Signature SubFilter: /adbe.pkcs7.detached (ISO 32000-1 /ByteRange Sealed)) Tj',
+                '0 -18 Td (Execution Timestamp (UTC): ' + signingTimes.isoTimestamp + ') Tj',
+                '0 -18 Td (Integrity Seal: /Kivaro.SHA256.IntegritySeal (Local ByteRange SHA-256 + RFC 2104 HMAC)) Tj',
                 'ET',
                 'Q',
             ].join('\n');
@@ -1149,13 +1197,13 @@ export function compileStampedPdfBatch(
         let catalogExtra = '';
         if (config.enableDigitalSignature) {
             const sigObj = addObj(
-                `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /Name (${escapePdfStringLiteral(
+                `<< /Type /Sig /Filter /Kivaro.ClientSide /SubFilter /Kivaro.SHA256.IntegritySeal /Name (${escapePdfStringLiteral(
                     config.signerFullName
                 )}) /Reason (${escapePdfStringLiteral(
                     config.signingReason
                 )}) /Location (${escapePdfStringLiteral(
                     config.signingLocation
-                )}) /M (${DEFAULT_SIGNING_PDF_DATE}) /ByteRange ${BR_PLACEHOLDER} /Contents <${CONTENTS_PLACEHOLDER}> >>`
+                )}) /M (${signingTimes.pdfDate}) /ByteRange ${BR_PLACEHOLDER} /Contents <${CONTENTS_PLACEHOLDER}> >>`
             );
             const sigFieldObj = addObj(
                 `<< /FT /Sig /T (KivaroDigitalSignature1) /V ${sigObj} 0 R /Type /Annot /Subtype /Widget /Rect [340 48 576 134] /P ${pageObjNums[pageObjNums.length - 1]} 0 R /F 132 >>`
@@ -1210,8 +1258,9 @@ export function compileStampedPdfBatch(
             combinedSignedBytes.set(postBytes, preBytes.length);
 
             const byteRangeDigestHex = computeSha256Hex(combinedSignedBytes).toUpperCase();
-            const sealMacHex = computeSha256Hex(
-                utf8ToBytes(`${byteRangeDigestHex}:${config.signingSecretPassphrase || 'KIVARO-PKCS7-SEAL'}`)
+            const sealMacHex = computeHmacSha256Hex(
+                utf8ToBytes(config.signingSecretPassphrase || 'KIVARO-INTEGRITY-SEAL'),
+                utf8ToBytes(byteRangeDigestHex)
             ).toUpperCase();
             pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`; // 128 hex chars (first 64 = exact ByteRange SHA-256, next 64 = seal MAC)
             pdfOut = pdfOut.replace(`<${CONTENTS_PLACEHOLDER}>`, `<${pkcs7DetachedSignatureHex}>`);
@@ -1235,7 +1284,7 @@ export function compileStampedPdfBatch(
             stampedSha256Hex,
             byteRangeArray,
             pkcs7DetachedSignatureHex,
-            signingTimestampIso: `${DEFAULT_SIGNING_ISO_DATE}T12:00:00Z`,
+            signingTimestampIso: signingTimes.isoTimestamp,
             stampedPdfBytes,
         });
     }

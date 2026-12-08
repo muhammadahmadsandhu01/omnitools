@@ -12,9 +12,6 @@ import {
     Upload,
     Download,
     CheckCircle2,
-    Copy,
-    Check,
-    Share2,
     FileSpreadsheet,
     FileCode,
     FileText,
@@ -37,7 +34,9 @@ import {
     verifySignedPdfIntegrity,
     exportBatesProductionCsv,
     exportBatesProductionXlsx,
+    expandForensicMacros,
     exportBatchSignedZipArchive,
+    getRgbTuple0to1,
     removeWhiteBackgroundFromRgba,
     getDefaultPdfStudioConfig,
     getPresetPdfStudioScenario,
@@ -49,6 +48,8 @@ import {
     type SignaturePagePlacement,
     type StampColorPreset,
     type PdfInputFileItem,
+    type StampedPageBatesRecord,
+    type StampedPdfOutputItem,
     type PdfStudioConfig,
 } from '@/lib/pdfSignerBatesEngine';
 
@@ -126,6 +127,332 @@ const STAMP_COLORS: { id: StampColorPreset; label: string }[] = [
     { id: 'EMERALD_GREEN', label: 'Verified Emerald' },
     { id: 'JET_BLACK', label: 'Archival Jet Black' },
 ];
+
+/**
+ * V2 Layout-Preserving PDF Overlay Engine (pdf-lib):
+ * Loads the user's actual PDF bytes (preserving 100% of original logos, tables, scans & fonts),
+ * overlays Bates stamps, confidentiality footers, Exhibit stickers, diagonal watermarks,
+ * uploaded PNG/JPEG or drawn signatures, per-page initials, and an Audit Certificate page.
+ */
+/** Replaces characters outside PDF WinAnsi (Latin-1 + bullet/em-dash) so StandardFonts.Helvetica never throws. */
+function toWinAnsiSafe(text: string): string {
+    return String(text || '')
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/[\u201C\u201D]/g, '"')
+        .replace(/[\u2013\u2014]/g, '-')
+        .replace(/\u2022/g, '*')
+        .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ');
+}
+
+async function stampOriginalPdfPreservingLayout(
+    inputFile: PdfInputFileItem,
+    stampedMeta: StampedPdfOutputItem,
+    pageRecords: StampedPageBatesRecord[],
+    config: PdfStudioConfig
+): Promise<Uint8Array | null> {
+    try {
+        const pdfLib = await import('pdf-lib');
+        const { PDFDocument, StandardFonts, rgb, degrees } = pdfLib;
+        const pdfDoc = await PDFDocument.load(new Uint8Array(inputFile.rawBytes), {
+            ignoreEncryption: true,
+            updateMetadata: false,
+        });
+
+        if (config.flattenFormFieldsAndAnnotations) {
+            try {
+                pdfDoc.getForm().flatten();
+            } catch {
+                // Document may have no AcroForm
+            }
+        }
+
+        const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+        const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+        const fontItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
+
+        // Optional uploaded signature PNG/JPEG image
+        let uploadedSigImg: Awaited<ReturnType<typeof pdfDoc.embedPng>> | null = null;
+        if (config.enableDigitalSignature && config.uploadedSignatureDataUri) {
+            try {
+                const uri = config.uploadedSignatureDataUri;
+                const b64 = uri.split(',')[1] || '';
+                const bin = atob(b64);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                uploadedSigImg = uri.startsWith('data:image/jpeg') || uri.startsWith('data:image/jpg')
+                    ? await pdfDoc.embedJpg(bytes)
+                    : await pdfDoc.embedPng(bytes);
+            } catch {
+                uploadedSigImg = null;
+            }
+        }
+
+        const [bR, bG, bB] = getRgbTuple0to1(config.batesColor);
+        const [wR, wG, wB] = getRgbTuple0to1(config.watermarkColor);
+        const [sR, sG, sB] = getRgbTuple0to1(config.signatureColor);
+        const pages = pdfDoc.getPages();
+        const filePageRecs = pageRecords.filter((r) => r.fileName === inputFile.fileName);
+
+        for (let idx = 0; idx < pages.length; idx++) {
+            const page = pages[idx];
+            const { width, height } = page.getSize();
+            const rec = filePageRecs[idx];
+            const batesLabel = rec?.assignedBatesId || '';
+            const isFirst = idx === 0;
+            const isLast = idx === pages.length - 1;
+
+            // 1. Watermark overlay
+            if (config.enableWatermark && config.watermarkText.trim()) {
+                const wmText = toWinAnsiSafe(
+                    expandForensicMacros(config.watermarkText, {
+                        pageNumber: idx + 1,
+                        totalPages: pages.length,
+                        batesId: batesLabel || 'UNSTAMPED',
+                        fileName: inputFile.fileName,
+                        signerName: config.signerFullName,
+                        recipientName: config.watermarkRecipientName,
+                        sha256Short: inputFile.originalSha256Hex.slice(0, 8).toUpperCase(),
+                        dateStr: stampedMeta.signingTimestampIso.slice(0, 10),
+                        timeStr: `${stampedMeta.signingTimestampIso.slice(11, 19)} UTC`,
+                    })
+                );
+                const opacity = Math.max(0.05, Math.min(0.85, config.watermarkOpacityPercent / 100));
+                const wmSize = Math.max(10, Math.min(48, config.watermarkFontSizePt));
+
+                if (config.watermarkLayout === 'SINGLE_TOP_BANNER') {
+                    page.drawText(wmText.slice(0, 96), {
+                        x: 28,
+                        y: height - 22,
+                        size: Math.min(12, wmSize),
+                        font: fontBold,
+                        color: rgb(wR, wG, wB),
+                        opacity,
+                    });
+                } else if (config.watermarkLayout === 'SINGLE_CENTER') {
+                    page.drawText(wmText.slice(0, 72), {
+                        x: Math.max(32, width * 0.14),
+                        y: height * 0.48,
+                        size: wmSize,
+                        font: fontBold,
+                        color: rgb(wR, wG, wB),
+                        opacity,
+                        rotate: degrees(config.watermarkRotationDeg),
+                    });
+                } else {
+                    // TILED_DIAGONAL_GRID
+                    for (let gy = 140; gy < height - 60; gy += 220) {
+                        for (let gx = 40; gx < width - 80; gx += 280) {
+                            page.drawText(wmText.slice(0, 48), {
+                                x: gx,
+                                y: gy,
+                                size: Math.min(18, wmSize),
+                                font: fontBold,
+                                color: rgb(wR, wG, wB),
+                                opacity,
+                                rotate: degrees(config.watermarkRotationDeg),
+                            });
+                        }
+                    }
+                }
+            }
+
+            // 2. Sequential Bates Stamp + Confidentiality Footer
+            if (config.enableBatesStamping && batesLabel && !(config.skipFirstCoverPageForBates && isFirst)) {
+                const sz = Math.max(7, Math.min(16, config.batesFontSizePt));
+                const txtW = fontBold.widthOfTextAtSize(batesLabel, sz);
+                let bx = width - txtW - 24;
+                let by = 18;
+                if (config.batesPosition.startsWith('TOP_')) by = height - 24;
+                if (config.batesPosition.endsWith('_LEFT')) bx = 24;
+                else if (config.batesPosition.endsWith('_CENTER')) bx = (width - txtW) / 2;
+
+                page.drawRectangle({
+                    x: bx - 4,
+                    y: by - 3,
+                    width: txtW + 8,
+                    height: sz + 6,
+                    color: rgb(1, 1, 1),
+                    opacity: 0.88,
+                });
+                page.drawText(batesLabel, {
+                    x: bx,
+                    y: by,
+                    size: sz,
+                    font: fontBold,
+                    color: rgb(bR, bG, bB),
+                });
+            }
+
+            if (config.confidentialityFooterText.trim()) {
+                page.drawText(toWinAnsiSafe(config.confidentialityFooterText).slice(0, 90), {
+                    x: 24,
+                    y: 10,
+                    size: 7,
+                    font: fontReg,
+                    color: rgb(0.35, 0.38, 0.45),
+                });
+            }
+
+            // 3. Page-1 Exhibit Sticker
+            if (config.enableExhibitStickerPage1 && isFirst) {
+                const boxW = 148;
+                const boxH = 40;
+                const ex = width - boxW - 22;
+                const ey = height - boxH - 28;
+                page.drawRectangle({
+                    x: ex,
+                    y: ey,
+                    width: boxW,
+                    height: boxH,
+                    color: rgb(1, 0.98, 0.86),
+                    borderColor: rgb(0.75, 0.15, 0.15),
+                    borderWidth: 1.5,
+                });
+                page.drawText(toWinAnsiSafe(config.exhibitStickerLabel || 'EXHIBIT A').slice(0, 22), {
+                    x: ex + 8,
+                    y: ey + 23,
+                    size: 10,
+                    font: fontBold,
+                    color: rgb(0.75, 0.12, 0.12),
+                });
+                page.drawText(toWinAnsiSafe(config.exhibitCaseNumber || '').slice(0, 28), {
+                    x: ex + 8,
+                    y: ey + 9,
+                    size: 7.5,
+                    font: fontReg,
+                    color: rgb(0.2, 0.22, 0.26),
+                });
+            }
+
+            // 4. Signature Block (Uploaded PNG/JPEG OR Drawn/Cursive) & Per-Page Initials
+            const placeSig =
+                config.enableDigitalSignature &&
+                (config.signaturePlacement === 'ALL_PAGES' ||
+                    (config.signaturePlacement === 'FIRST_PAGE_ONLY' && isFirst) ||
+                    (config.signaturePlacement === 'LAST_PAGE_ONLY' && isLast));
+
+            if (placeSig) {
+                const sigX = Math.max(24, width - 252);
+                const sigY = 38;
+                const sigW = 228;
+                const sigH = 78;
+                page.drawRectangle({
+                    x: sigX,
+                    y: sigY,
+                    width: sigW,
+                    height: sigH,
+                    color: rgb(0.98, 0.99, 1),
+                    borderColor: rgb(sR, sG, sB),
+                    borderWidth: 1,
+                    opacity: 0.95,
+                });
+
+                if (uploadedSigImg) {
+                    const scaled = uploadedSigImg.scaleToFit(sigW - 20, 32);
+                    page.drawImage(uploadedSigImg, {
+                        x: sigX + 10,
+                        y: sigY + 38,
+                        width: scaled.width,
+                        height: scaled.height,
+                    });
+                } else if (config.drawnSignaturePoints && config.drawnSignaturePoints.length > 0) {
+                    for (const stroke of config.drawnSignaturePoints) {
+                        for (let k = 1; k < stroke.length; k++) {
+                            const p0 = stroke[k - 1];
+                            const p1 = stroke[k];
+                            page.drawLine({
+                                start: { x: sigX + 10 + (p0.x / 340) * 140, y: sigY + 70 - (p0.y / 110) * 32 },
+                                end: { x: sigX + 10 + (p1.x / 340) * 140, y: sigY + 70 - (p1.y / 110) * 32 },
+                                thickness: 1.5,
+                                color: rgb(sR, sG, sB),
+                            });
+                        }
+                    }
+                } else {
+                    page.drawText(toWinAnsiSafe(config.signerFullName).slice(0, 34), {
+                        x: sigX + 10,
+                        y: sigY + 46,
+                        size: 14,
+                        font: fontItalic,
+                        color: rgb(sR, sG, sB),
+                    });
+                }
+
+                page.drawText(toWinAnsiSafe(`Signed by: ${config.signerFullName}`).slice(0, 46), {
+                    x: sigX + 10,
+                    y: sigY + 26,
+                    size: 7.5,
+                    font: fontBold,
+                    color: rgb(0.15, 0.18, 0.24),
+                });
+                page.drawText(toWinAnsiSafe(`UTC: ${stampedMeta.signingTimestampIso} | ${config.signingLocation}`).slice(0, 52), {
+                    x: sigX + 10,
+                    y: sigY + 15,
+                    size: 6.5,
+                    font: fontReg,
+                    color: rgb(0.35, 0.4, 0.48),
+                });
+                page.drawText(`SHA-256: ${inputFile.originalSha256Hex.slice(0, 24)}...`, {
+                    x: sigX + 10,
+                    y: sigY + 6,
+                    size: 6.5,
+                    font: fontReg,
+                    color: rgb(0.35, 0.4, 0.48),
+                });
+            } else if (config.enableDigitalSignature && config.initialAllPages && config.signerInitials.trim()) {
+                page.drawText(`Initials: ${config.signerInitials.trim().slice(0, 6)}`, {
+                    x: 24,
+                    y: 28,
+                    size: 8.5,
+                    font: fontBold,
+                    color: rgb(sR, sG, sB),
+                });
+            }
+        }
+
+        // 5. Append Execution & Integrity Certificate Page
+        if (config.appendAuditCertificatePage) {
+            const certPage = pdfDoc.addPage([612, 792]);
+            const rows = [
+                'KIVAROTOOLS EXECUTION & INTEGRITY AUDIT CERTIFICATE',
+                `Source Document: ${inputFile.fileName}`,
+                `Original Pages: ${inputFile.pageCount} | Bates Range: ${stampedMeta.firstBatesNumber} to ${stampedMeta.lastBatesNumber}`,
+                `Original Input SHA-256: ${inputFile.originalSha256Hex}`,
+                `Signer Identity: ${config.signerFullName} <${config.signerEmail}>`,
+                `Signer Role: ${config.signerTitleRole}`,
+                `Signing Reason: ${config.signingReason}`,
+                `Signing Location: ${config.signingLocation}`,
+                `Execution Timestamp (UTC): ${stampedMeta.signingTimestampIso}`,
+                'Processing Mode: 100% Browser-Local (Layout-Preserving PDF Overlay)',
+                'Note: Local client-side visual signature & SHA-256 integrity seal (not a CA-issued PKCS#7 certificate).',
+            ];
+            let cy = 730;
+            rows.forEach((line, i) => {
+                certPage.drawText(toWinAnsiSafe(line), {
+                    x: 42,
+                    y: cy,
+                    size: i === 0 ? 13 : 9.5,
+                    font: i === 0 ? fontBold : fontReg,
+                    color: i === 0 ? rgb(0.08, 0.22, 0.48) : rgb(0.15, 0.18, 0.24),
+                });
+                cy -= i === 0 ? 28 : 20;
+            });
+        }
+
+        if (config.scrubDocumentInfoMetadata) {
+            pdfDoc.setTitle('');
+            pdfDoc.setAuthor('');
+            pdfDoc.setSubject('');
+            pdfDoc.setCreator('');
+            pdfDoc.setKeywords([]);
+            pdfDoc.setProducer('KivaroTools Client-Side PDF Signer & Bates Studio');
+        }
+
+        return await pdfDoc.save();
+    } catch {
+        return null;
+    }
+}
 
 export default function PdfSignerBatesStudio() {
     // Clean 0 initial state on page load / refresh
@@ -280,15 +607,43 @@ export default function PdfSignerBatesStudio() {
         setTimeout(() => URL.revokeObjectURL(url), 4000);
     };
 
-    const handleDownloadPrimaryPdf = () => {
+    const handleDownloadPrimaryPdf = async () => {
         if (report.stampedFiles.length === 0) return;
         const sf = report.stampedFiles[0];
+        const origFile = files.find((f) => f.id === sf.id);
+        if (origFile) {
+            const preservedBytes = await stampOriginalPdfPreservingLayout(
+                origFile,
+                sf,
+                report.pageBatesIndex,
+                config
+            );
+            if (preservedBytes && preservedBytes.length > 0) {
+                triggerBinaryDownload(preservedBytes, sf.outputFileName, 'application/pdf');
+                return;
+            }
+        }
         triggerBinaryDownload(sf.stampedPdfBytes, sf.outputFileName, 'application/pdf');
     };
 
-    const handleDownloadBatchZip = () => {
+    const handleDownloadBatchZip = async () => {
         if (report.stampedFiles.length === 0) return;
-        const zipBytes = exportBatchSignedZipArchive(report);
+        const upgradedFiles = await Promise.all(
+            report.stampedFiles.map(async (sf) => {
+                const origFile = files.find((f) => f.id === sf.id);
+                if (!origFile) return sf;
+                const preservedBytes = await stampOriginalPdfPreservingLayout(
+                    origFile,
+                    sf,
+                    report.pageBatesIndex,
+                    config
+                );
+                return preservedBytes && preservedBytes.length > 0
+                    ? { ...sf, stampedPdfBytes: preservedBytes, stampedByteLength: preservedBytes.length }
+                    : sf;
+            })
+        );
+        const zipBytes = exportBatchSignedZipArchive({ ...report, stampedFiles: upgradedFiles });
         triggerBinaryDownload(zipBytes, 'kivarotools-signed-bates-production-batch.zip', 'application/zip');
     };
 
@@ -462,7 +817,7 @@ export default function PdfSignerBatesStudio() {
                         {isLoaded && (
                             <button
                                 type="button"
-                                onClick={handleDownloadPrimaryPdf}
+                                onClick={() => void handleDownloadPrimaryPdf()}
                                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition cursor-pointer"
                             >
                                 <Download className="w-4 h-4 shrink-0" />
@@ -757,7 +1112,7 @@ export default function PdfSignerBatesStudio() {
                     {isLoaded && report.stampedFiles.length > 1 && (
                         <button
                             type="button"
-                            onClick={handleDownloadBatchZip}
+                            onClick={() => void handleDownloadBatchZip()}
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition shrink-0 cursor-pointer"
                         >
                             <Archive className="w-3.5 h-3.5" />
@@ -1796,7 +2151,7 @@ export default function PdfSignerBatesStudio() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                             <button
                                 type="button"
-                                onClick={handleDownloadPrimaryPdf}
+                                onClick={() => void handleDownloadPrimaryPdf()}
                                 disabled={!isLoaded}
                                 className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 p-4 text-left hover:border-indigo-500 disabled:opacity-40 transition cursor-pointer space-y-1"
                             >
@@ -1811,7 +2166,7 @@ export default function PdfSignerBatesStudio() {
 
                             <button
                                 type="button"
-                                onClick={handleDownloadBatchZip}
+                                onClick={() => void handleDownloadBatchZip()}
                                 disabled={!isLoaded}
                                 className="rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/70 dark:bg-purple-950/40 p-4 text-left hover:border-purple-500 disabled:opacity-40 transition cursor-pointer space-y-1"
                             >
