@@ -3727,28 +3727,49 @@ export function createPdfScrubberWorkerDispatcher(): PdfScrubberWorkerDispatcher
 
         const runFallback = (): Promise<PdfScrubberAsyncOutcome> => {
             return new Promise((resolve, reject) => {
-                if (disposed || requestId !== latestRequestId) {
-                    reject(createScrubberCancelledError(requestId));
-                    return;
-                }
-                try {
-                    const result = parseFinancialPdfFile(bytes, fileName, preset);
+                let settled = false;
+                const timer = setTimeout(() => {
+                    if (settled) return;
+                    if (activeCancelFn === cancelFallback) {
+                        activeCancelFn = null;
+                    }
                     if (disposed || requestId !== latestRequestId) {
+                        settled = true;
                         reject(createScrubberCancelledError(requestId));
                         return;
                     }
-                    resolve({ result, executionMode: 'main-thread-fallback', requestId });
-                } catch (err: unknown) {
-                    reject(err instanceof Error ? err : new Error(String(err)));
-                }
+                    try {
+                        const result = parseFinancialPdfFile(bytes, fileName, preset);
+                        if (disposed || requestId !== latestRequestId) {
+                            settled = true;
+                            reject(createScrubberCancelledError(requestId));
+                            return;
+                        }
+                        settled = true;
+                        resolve({ result, executionMode: 'main-thread-fallback', requestId });
+                    } catch (err: unknown) {
+                        settled = true;
+                        reject(err instanceof Error ? err : new Error(String(err)));
+                    }
+                }, 0);
+
+                const cancelFallback = (reason?: string) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    if (activeCancelFn === cancelFallback) {
+                        activeCancelFn = null;
+                    }
+                    reject(createScrubberCancelledError(requestId, reason));
+                };
+                activeCancelFn = cancelFallback;
             });
         };
 
-        const canUseWorker =
-            typeof Worker !== 'undefined' &&
-            typeof Blob !== 'undefined' &&
-            typeof URL !== 'undefined' &&
-            typeof URL.createObjectURL === 'function';
+        // Always use the compiled bundle directly (yielding via setTimeout) instead of
+        // serializing functions via fn.toString() into a Blob Worker, because production
+        // Next.js/SWC minification mangles module-scope constants/helpers (e.g. `j is not defined`).
+        const canUseWorker = false;
 
         if (!canUseWorker) {
             return runFallback();
@@ -3806,7 +3827,7 @@ export function createPdfScrubberWorkerDispatcher(): PdfScrubberWorkerDispatcher
                             requestId,
                         });
                     } else {
-                        reject(new Error(typeof data.error === 'string' ? data.error : 'Unable to parse PDF file.'));
+                        runFallback().then(resolve, reject);
                     }
                 };
 
