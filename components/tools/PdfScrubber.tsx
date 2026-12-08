@@ -28,7 +28,11 @@ import {
     FileCheck,
     KeyRound,
     Table,
-    Terminal
+    Terminal,
+    ArrowRight,
+    Loader2,
+    RotateCcw,
+    X
 } from 'lucide-react';
 
 import {
@@ -82,12 +86,14 @@ interface CustomRectItem {
 const WORKFLOW_PRESETS: {
     id: FinancialPresetId;
     name: string;
+    shortLabel: string;
     shortBadge: string;
     description: string;
 }[] = [
         {
             id: 'mortgage_underwriter',
             name: 'Mortgage & Loan Underwriter',
+            shortLabel: 'Mortgage & Loan',
             shortBadge: 'Keep Last-4 • Keep Balances',
             description:
                 'Keeps Account Holder Name, Billing Address, Running Balances, and Deposit rows visible for underwriting while masking Account, IBAN, Card PAN, and Tax IDs to Last-4 and blacking out Routing/MICR/QR codes.'
@@ -95,6 +101,7 @@ const WORKFLOW_PRESETS: {
         {
             id: 'landlord_income_proof',
             name: 'Landlord / Rental Proof-of-Income',
+            shortLabel: 'Landlord Income',
             shortBadge: 'Keep Salary • Hide Spend',
             description:
                 'Keeps Applicant Name, Address, and Payroll/Income Inflows visible while redacting Personal Spend rows and flagging coupled Running Balances via the Financial Math Leak Guard.'
@@ -102,6 +109,7 @@ const WORKFLOW_PRESETS: {
         {
             id: 'freelancer_portfolio_invoice',
             name: 'Freelancer / Agency Sample Invoice',
+            shortLabel: 'Freelancer Invoice',
             shortBadge: 'Hide Client & Pricing',
             description:
                 'Redacts Client Name, Contact Info, Invoice/PO Numbers, Unit Prices, Subtotals, VAT/Tax, Grand Totals, Bank Wire Details, and ZATCA/Factur-X payloads so you can showcase invoice layout safely.'
@@ -109,6 +117,7 @@ const WORKFLOW_PRESETS: {
         {
             id: 'external_tax_audit',
             name: 'External Bookkeeper / Tax Audit',
+            shortLabel: 'Tax & Bookkeeper',
             shortBadge: 'Hide Raw Bank & SSN/CNIC',
             description:
                 'Redacts raw Bank Account numbers, IBANs, ABA Routing/Sort Codes, Check MICR lines, and personal SSN/CNIC/Aadhaar numbers while preserving Business Tax IDs, Invoice Numbers, and Totals.'
@@ -116,6 +125,7 @@ const WORKFLOW_PRESETS: {
         {
             id: 'ai_llm_pseudonymizer',
             name: 'AI / LLM Safe-Upload Pseudonymizer',
+            shortLabel: 'AI Pseudonymizer',
             shortBadge: 'Consistent [TOKEN_01] Map',
             description:
                 'Replaces all PII and financial identifiers with deterministic tokens ([IBAN_01], [PARTY_01], [ACCT_01]) while keeping numeric amounts and running balances intact for AI financial analysis.'
@@ -123,6 +133,7 @@ const WORKFLOW_PRESETS: {
         {
             id: 'strict_zero_pii_foia',
             name: 'Strict Zero-PII Legal / FOIA Discovery',
+            shortLabel: 'Strict Zero-PII',
             shortBadge: 'Full Blackout • FOIA (b)(6)',
             description:
                 'Maximum security preset: blackouts every detected identifier, counterparty name, address, tax ID, card PAN, account number, and currency figure with FOIA/Privacy exemption reason codes.'
@@ -132,24 +143,28 @@ const WORKFLOW_PRESETS: {
 const SAMPLE_FILES: {
     id: 'enterprise_bank_statement' | 'hybrid_b2b_tax_invoice' | 'payroll_w2_remittance';
     title: string;
+    shortTitle: string;
     subtitle: string;
     badge: string;
 }[] = [
         {
             id: 'enterprise_bank_statement',
             title: 'Commercial Bank Statement',
+            shortTitle: 'Bank Statement',
             subtitle: 'PK/GB IBANs, US ABA, Luhn Visa PAN, Check MICR, 5 Tx Rows & Coupled Balances',
             badge: '12-Surface CDR • Luhn/IBAN'
         },
         {
             id: 'hybrid_b2b_tax_invoice',
             title: 'Hybrid B2B Tax Invoice',
+            shortTitle: 'B2B Tax Invoice',
             subtitle: 'ZATCA TLV Base64 QR, Embedded Factur-X XML (/AF), GSTIN, NTN, DE IBAN & Totals',
             badge: 'ZATCA TLV • Factur-X XML'
         },
         {
             id: 'payroll_w2_remittance',
             title: 'Payroll & W-2 Tax Packet',
+            shortTitle: 'Payroll & W-2',
             subtitle: 'US SSN, Pakistan CNIC, Australian ABN, Fillable /AcroForm /V & /ActualText Leaks',
             badge: 'AcroForm /V • SSN/CNIC'
         }
@@ -285,6 +300,10 @@ export default function PdfScrubber() {
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [statusBanner, setStatusBanner] = useState<string | null>(null);
+    const [activeSampleId, setActiveSampleId] = useState<
+        'enterprise_bank_statement' | 'hybrid_b2b_tax_invoice' | 'payroll_w2_remittance' | null
+    >(null);
+    const [isDragging, setIsDragging] = useState<boolean>(false);
 
     // Redaction execution options
     const [outputMode, setOutputMode] = useState<RedactionOutputMode>('surgical_cdr');
@@ -369,7 +388,7 @@ export default function PdfScrubber() {
     ]);
 
     const handleLoadBytes = useCallback(
-        async (bytes: Uint8Array, fileName: string, presetToApply: FinancialPresetId) => {
+        async (bytes: Uint8Array, fileName: string, presetToApply: FinancialPresetId): Promise<boolean> => {
             originalPdfBytesRef.current = bytes;
             setIsLoading(true);
             setErrorMessage(null);
@@ -390,9 +409,11 @@ export default function PdfScrubber() {
                     setExecutionMode('main-thread-fallback');
                     setActivePreset(presetToApply);
                 }
+                return true;
             } catch (err: unknown) {
-                if (isPdfScrubberCancelledError(err)) return;
+                if (isPdfScrubberCancelledError(err)) return false;
                 setErrorMessage(err instanceof Error ? err.message : 'Unable to parse PDF file.');
+                return false;
             } finally {
                 setIsLoading(false);
             }
@@ -400,35 +421,66 @@ export default function PdfScrubber() {
         []
     );
 
-    // Load default sample on initial mount so user immediately sees the full enterprise workbench
-    useEffect(() => {
-        const sample = generateSampleFinancialPdf('enterprise_bank_statement');
-        void handleLoadBytes(sample.bytes, sample.fileName, sample.recommendedPreset);
-    }, [handleLoadBytes]);
+    const handleResetWorkspace = useCallback(() => {
+        dispatcherRef.current?.cancelCurrent('Workspace reset by user.');
+        originalPdfBytesRef.current = null;
+        setParsed(null);
+        setRedactionOutcome(null);
+        setActiveSampleId(null);
+        setCustomRects([]);
+        setSelectedPageIdx(0);
+        setActiveTab('redaction_studio');
+        setErrorMessage(null);
+        setStatusBanner(null);
+        setEntitySearch('');
+        setCategoryFilter('ALL');
+        setCustomPatternInput('');
+        setGeneratedVaultText('');
+        setVaultRestoreInput('');
+        setVaultStatusMsg(null);
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
+    }, []);
 
     const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
         const buf = await file.arrayBuffer();
+        setActiveSampleId(null);
+        setCustomRects([]);
         await handleLoadBytes(new Uint8Array(buf), file.name, activePreset);
         e.target.value = '';
     };
 
     const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
         e.preventDefault();
+        setIsDragging(false);
         const file = e.dataTransfer.files?.[0];
         if (!file) return;
         const buf = await file.arrayBuffer();
+        setActiveSampleId(null);
+        setCustomRects([]);
         await handleLoadBytes(new Uint8Array(buf), file.name, activePreset);
     };
 
     const handleSelectSample = async (
         sampleId: 'enterprise_bank_statement' | 'hybrid_b2b_tax_invoice' | 'payroll_w2_remittance'
     ) => {
-        const sample = generateSampleFinancialPdf(sampleId);
-        setCustomRects([]);
-        await handleLoadBytes(sample.bytes, sample.fileName, sample.recommendedPreset);
-        setStatusBanner(`Loaded sample "${sample.fileName}" with preset "${sample.recommendedPreset}".`);
+        try {
+            const sample = generateSampleFinancialPdf(sampleId);
+            setCustomRects([]);
+            const ok = await handleLoadBytes(sample.bytes, sample.fileName, sample.recommendedPreset);
+            if (ok) {
+                setActiveSampleId(sampleId);
+                const presetLabel =
+                    WORKFLOW_PRESETS.find((p) => p.id === sample.recommendedPreset)?.name ??
+                    sample.recommendedPreset;
+                setStatusBanner(`Loaded sample "${sample.fileName}" with ${presetLabel} preset.`);
+            }
+        } catch (err: unknown) {
+            setErrorMessage(err instanceof Error ? err.message : 'Unable to generate sample PDF.');
+        }
     };
 
     const handlePresetChange = (presetId: FinancialPresetId) => {
@@ -813,336 +865,496 @@ export default function PdfScrubber() {
         return parsed.pages[Math.min(selectedPageIdx, parsed.pages.length - 1)];
     }, [parsed, selectedPageIdx]);
 
-    return (
-        <div className="space-y-6 w-full min-w-0 max-w-full overflow-x-hidden text-slate-900 dark:text-slate-100">
-            {/* TOP UPLOAD & 1-CLICK SAMPLE FINANCIAL PDF BAR */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
-                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
-                    <div>
-                        <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 mb-2">
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Client-Side PDF Deep CDR & Financial PII Scrubber v{PDF_SCRUBBER_ENGINE_VERSION}</span>
-                        </div>
-                        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            PDF Bank Statement & Invoice Data Scrubber (PII Redactor)
-                        </h2>
-                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-                            Physically excise IBANs, Luhn Card PANs, Routing/MICR lines, SSN/CNIC/GSTIN/VAT IDs, ZATCA QR payloads, coupled running balances, and all 12 internal PDF metadata/stream surfaces locally in your browser.
-                        </p>
-                    </div>
+    const activePresetMeta =
+        WORKFLOW_PRESETS.find((p) => p.id === activePreset) ?? WORKFLOW_PRESETS[0];
 
-                    <div className="flex flex-wrap items-center gap-2.5">
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept=".pdf,application/pdf"
-                            onChange={handleFileUpload}
-                            className="hidden"
-                        />
+    return (
+        <div className="space-y-5 w-full min-w-0 max-w-full overflow-x-hidden text-slate-900 dark:text-slate-100">
+            {/* Shared Hidden File Input */}
+            <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                onChange={handleFileUpload}
+                className="hidden"
+            />
+
+            {/* =====================================================================
+                STATE 1: CLEAN ENTERPRISE DROPZONE & ON-DEMAND SAMPLE LAUNCHER
+               ===================================================================== */}
+            {!parsed ? (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
+                    {/* Minimal Header */}
+                    <div className="px-4 py-5 sm:px-6 sm:pt-6 sm:pb-5 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+                        <div className="space-y-1.5">
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                <span>100% Local Browser Processing • Zero Upload • v{PDF_SCRUBBER_ENGINE_VERSION}</span>
+                            </div>
+                            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                                PDF Bank Statement &amp; Invoice Data Scrubber
+                            </h2>
+                            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-2xl">
+                                Permanently excise IBANs, Card PANs, Routing/MICR, SSN/CNIC/GSTIN, ZATCA QR payloads, coupled running balances, and all 12 hidden PDF metadata surfaces.
+                            </p>
+                        </div>
                         <button
                             type="button"
+                            disabled={isLoading}
                             onClick={() => fileInputRef.current?.click()}
-                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-sm transition"
+                            className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-xs transition disabled:opacity-60 cursor-pointer"
                         >
-                            <Upload className="w-4 h-4" />
-                            <span>Select Financial PDF</span>
+                            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                            <span>{isLoading ? 'Analyzing PDF...' : 'Select Financial PDF'}</span>
                         </button>
-                        {redactionOutcome && (
-                            <button
-                                type="button"
-                                onClick={() => void handleDownloadScrubbedPdf()}
-                                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition"
-                            >
-                                <Download className="w-4 h-4" />
-                                <span>{isBurningFlattenedPdf ? 'Burning Flattened Pixels...' : `Download Verified Scrubbed PDF (${formatBytes(redactionOutcome.redactedPdfBytes.length)})`}</span>
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                {/* Drag & Drop + 3 Instant Sample Loaders */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-4">
-                    <div
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={handleDrop}
-                        onClick={() => fileInputRef.current?.click()}
-                        className="lg:col-span-5 cursor-pointer rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 bg-slate-50/70 dark:bg-slate-800/40 p-4 flex flex-col justify-center items-center text-center transition"
-                    >
-                        <Upload className="w-6 h-6 text-emerald-600 dark:text-emerald-400 mb-1.5" />
-                        <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                            Drop any Bank Statement, Tax Invoice, or W-2 PDF here
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            Up to {MAX_SAFE_PDF_BYTES / (1024 * 1024)} MB • 100% Local Browser Memory • Zero Server Upload
-                        </p>
                     </div>
 
-                    <div className="lg:col-span-7 flex flex-col justify-between">
-                        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2 flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                            <span>Instant 1-Click Sample Financial Documents (Test All 12 Hidden Leak Surfaces):</span>
+                    {/* Focused Drag & Drop Canvas */}
+                    <div className="p-4 sm:p-6 space-y-5 sm:space-y-6">
+                        <div
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                setIsDragging(true);
+                            }}
+                            onDragLeave={() => setIsDragging(false)}
+                            onDrop={handleDrop}
+                            onClick={() => fileInputRef.current?.click()}
+                            className={`cursor-pointer rounded-2xl border-2 border-dashed px-4 py-8 sm:px-6 sm:py-10 flex flex-col items-center justify-center text-center transition-all ${isDragging
+                                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 scale-[1.005]'
+                                    : 'border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 bg-slate-50/60 dark:bg-slate-800/30'
+                                }`}
+                        >
+                            <div className="w-12 h-12 rounded-2xl bg-emerald-100/80 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3.5 shadow-2xs">
+                                {isLoading ? <Loader2 className="w-6 h-6 animate-spin" /> : <Upload className="w-6 h-6" />}
+                            </div>
+                            <p className="text-base font-semibold text-slate-900 dark:text-white">
+                                Drop your Bank Statement, Tax Invoice, or Payroll PDF here
+                            </p>
+                            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                                or <span className="font-semibold text-emerald-600 dark:text-emerald-400 underline underline-offset-2">browse from your device</span> • Up to {MAX_SAFE_PDF_BYTES / (1024 * 1024)} MB • Processed strictly in local browser RAM
+                            </p>
+                            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                    True Stream Excision
+                                </span>
+                                <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                    12-Surface Deep CDR
+                                </span>
+                                <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                    Math Leak Guard
+                                </span>
+                                <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                    SHA-256 Audit Proof
+                                </span>
+                            </div>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                            {SAMPLE_FILES.map((s) => (
-                                <button
-                                    key={s.id}
-                                    type="button"
-                                    onClick={() => handleSelectSample(s.id)}
-                                    className="text-left p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-emerald-500 dark:hover:border-emerald-500 bg-slate-50/60 dark:bg-slate-800/50 transition group"
-                                >
-                                    <div className="flex items-center justify-between gap-1 mb-1">
-                                        <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                                            {s.title}
+
+                        {/* On-Demand 1-Click Sample Financial Documents */}
+                        <div className="space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                                    <span>Or try a 1-click sample document</span>
+                                </div>
+                                <span className="text-[11px] text-slate-400 hidden sm:inline">
+                                    Loads only when clicked
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                {SAMPLE_FILES.map((s) => (
+                                    <button
+                                        key={s.id}
+                                        type="button"
+                                        disabled={isLoading}
+                                        onClick={() => handleSelectSample(s.id)}
+                                        className="text-left p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-500 dark:hover:border-emerald-500 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/20 bg-white dark:bg-slate-900/80 transition-all group cursor-pointer disabled:opacity-60"
+                                    >
+                                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                                            <span className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                                                {s.title}
+                                            </span>
+                                            <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all shrink-0" />
+                                        </div>
+                                        <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 mb-2">
+                                            {s.badge}
                                         </span>
-                                    </div>
-                                    <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 mb-1">
-                                        {s.badge}
-                                    </span>
-                                    <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400 line-clamp-2">
-                                        {s.subtitle}
-                                    </p>
-                                </button>
-                            ))}
+                                        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400 line-clamp-2">
+                                            {s.subtitle}
+                                        </p>
+                                    </button>
+                                ))}
+                            </div>
                         </div>
+
+                        {/* Collapsible Technical & Privacy Disclosure */}
+                        <details className="rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+                            <summary className="cursor-pointer font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between select-none">
+                                <span className="flex items-center gap-2">
+                                    <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    <span>Technical Scope, 12-Surface Deep CDR &amp; Local Privacy Disclosure</span>
+                                </span>
+                                <span className="text-[11px] text-slate-400">Details</span>
+                            </summary>
+                            <div className="mt-2.5 space-y-1.5 leading-relaxed border-t border-slate-200/80 dark:border-slate-700/80 pt-2.5 text-[11px]">
+                                <p>
+                                    <strong>Privacy &amp; Local Execution:</strong> Your selected file contents are processed locally in your browser and are not uploaded to KivaroTools servers. The website may still load general analytics or other third-party website resources.
+                                </p>
+                                <p>
+                                    <strong>True Content-Stream Excision vs. Cosmetic Overlays:</strong> Drawing black rectangles in standard PDF editors leaves underlying <code>Tj</code>/<code>TJ</code> string tokens intact in the content stream and retains prior revisions in incremental <code>%%EOF</code> save trailers. This engine parses PDF 1.7 streams (including RFC 1950/1951 <code>/FlateDecode</code> streams), excises selected substrings before compiling a fresh single-generation <code>xref</code> PDF (<code>%%EOF count = 1</code>), and strips all 12 internal metadata/annotation/attachment surfaces.
+                                </p>
+                                <p>
+                                    <strong>Document Boundaries:</strong> Password-encrypted PDFs (<code>/Encrypt</code> dictionary) are rejected until unlocked so all internal streams can be inspected. Image-only scanned PDFs without an extractable text or OCR layer do not expose text operators to regex/checksum scanners; use custom rectangular zone redaction or Burn-In Flattened Mode for visual regions.
+                                </p>
+                            </div>
+                        </details>
                     </div>
                 </div>
+            ) : null}
 
-                {/* Disclosure & Privacy Bar */}
-                <details className="mt-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
-                    <summary className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between">
-                        <span className="flex items-center gap-2">
-                            <Info className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                            <span>Technical Capabilities, 12-Surface Deep CDR Scope & Browser Processing Disclosure</span>
-                        </span>
-                        <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                            Click to expand
-                        </span>
-                    </summary>
-                    <div className="mt-2.5 space-y-1.5 leading-relaxed border-t border-slate-200 dark:border-slate-700 pt-2.5">
-                        <p>
-                            <strong>Privacy & Local Execution:</strong> Your selected file contents are processed locally in your browser and are not uploaded to KivaroTools servers. The website may still load general analytics or other third-party website resources.
-                        </p>
-                        <p>
-                            <strong>True Content-Stream Excision vs. Cosmetic Overlays:</strong> Drawing black rectangles in standard PDF editors leaves underlying <code>Tj</code>/<code>TJ</code> string tokens intact in the content stream and retains prior revisions in incremental <code>%%EOF</code> save trailers. This engine parses PDF 1.7 streams (including RFC 1950/1951 <code>/FlateDecode</code> streams), excises selected substrings before compiling a fresh single-generation <code>xref</code> PDF (<code>%%EOF count = 1</code>), and strips all 12 internal metadata/annotation/attachment surfaces.
-                        </p>
-                        <p>
-                            <strong>Document Boundaries:</strong> Password-encrypted PDFs (<code>/Encrypt</code> dictionary) are rejected until unlocked so all internal streams can be inspected. Image-only scanned PDFs without an extractable text or OCR layer do not expose text operators to regex/checksum scanners; use custom rectangular zone redaction or Burn-In Flattened Mode for visual regions.
-                        </p>
-                    </div>
-                </details>
-            </div>
-
+            {/* Error Alert */}
             {errorMessage && (
-                <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 p-4 flex items-start gap-3 text-rose-800 dark:text-rose-200 text-sm">
-                    <AlertTriangle className="w-5 h-5 shrink-0 text-rose-600 mt-0.5" />
-                    <div>
-                        <p className="font-semibold">PDF Processing Alert</p>
-                        <p className="text-xs mt-0.5">{errorMessage}</p>
+                <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 flex items-start justify-between gap-3 text-rose-800 dark:text-rose-200 text-sm"
+                >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
+                        <div className="min-w-0">
+                            <p className="font-semibold text-xs sm:text-sm">PDF Processing Alert</p>
+                            <p className="text-xs mt-0.5 break-words">{errorMessage}</p>
+                        </div>
                     </div>
+                    <button
+                        type="button"
+                        onClick={() => setErrorMessage(null)}
+                        aria-label="Dismiss error"
+                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
             )}
 
+            {/* Status Toast Banner */}
             {statusBanner && (
-                <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 flex items-center justify-between text-xs text-emerald-900 dark:text-emerald-200">
-                    <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>{statusBanner}</span>
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/80 bg-emerald-50/90 dark:bg-emerald-950/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="truncate">{statusBanner}</span>
                     </div>
                     <button
                         type="button"
                         onClick={() => setStatusBanner(null)}
-                        className="text-emerald-700 dark:text-emerald-300 hover:underline font-medium"
+                        className="text-emerald-700 dark:text-emerald-300 hover:underline font-semibold shrink-0"
                     >
                         Dismiss
                     </button>
                 </div>
             )}
 
+            {/* =====================================================================
+                STATE 2: FOCUSED ENTERPRISE REDACTION WORKBENCH
+               ===================================================================== */}
             {parsed && (
-                <>
-                    {/* 6 PURPOSE-BUILT FINANCIAL WORKFLOW PRESETS */}
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
-                            <div className="flex items-center gap-2">
-                                <Sliders className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                                    1-Click Financial Redaction Workflow Presets
-                                </h3>
-                            </div>
-                            <span className="text-xs text-slate-500 dark:text-slate-400">
-                                Selecting a preset automatically configures entity rules, replacement styles, and statutory reason codes
-                            </span>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                            {WORKFLOW_PRESETS.map((preset) => {
-                                const isActive = activePreset === preset.id;
-                                return (
-                                    <button
-                                        key={preset.id}
-                                        type="button"
-                                        onClick={() => handlePresetChange(preset.id)}
-                                        className={`text-left p-3 rounded-xl border transition ${isActive
-                                            ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500/40'
-                                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-800/30'
-                                            }`}
-                                    >
-                                        <div className="flex items-center justify-between gap-2 mb-1">
-                                            <span className="text-xs font-bold text-slate-900 dark:text-white">
-                                                {preset.name}
+                <div className="space-y-4">
+                    {/* Compact Unified Document Command Bar */}
+                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
+                        <div className="px-4 py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800">
+                            {/* Active Document Identity */}
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/70 dark:border-emerald-800/70 flex items-center justify-center shrink-0">
+                                    <FileText className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h2
+                                            className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate max-w-full sm:max-w-md"
+                                            title={parsed.metadata.fileName}
+                                        >
+                                            {parsed.metadata.fileName}
+                                        </h2>
+                                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                            {parsed.metadata.detectedDocType.replace(/_/g, ' ')}
+                                        </span>
+                                        {redactionOutcome?.forensicReport.passedAllChecks && (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
+                                                <ShieldCheck className="w-3 h-3" />
+                                                0 Leaks Verified
                                             </span>
-                                            <span
-                                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${isActive
-                                                    ? 'bg-emerald-600 text-white'
-                                                    : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                        )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                        PDF {parsed.metadata.pdfVersion} • {parsed.metadata.pageCount} page(s) • {formatBytes(parsed.metadata.fileSizeBytes)} • Parsed in {parsed.metadata.parseTimeMs.toFixed(1)} ms ({executionMode === 'worker' ? 'Worker' : 'Local Engine'})
+                                    </p>
+                                </div>
+                            </div>
+
+                            {/* Quick Sample Switcher + Primary Actions */}
+                            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full xl:w-auto xl:shrink-0">
+                                <div className="grid grid-cols-3 sm:inline-flex items-center gap-0.5 rounded-xl bg-slate-100 dark:bg-slate-800/90 p-1 w-full sm:w-auto">
+                                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 px-2 hidden sm:inline">
+                                        Samples:
+                                    </span>
+                                    {SAMPLE_FILES.map((s) => {
+                                        const isCurrent = activeSampleId === s.id;
+                                        return (
+                                            <button
+                                                key={s.id}
+                                                type="button"
+                                                disabled={isLoading}
+                                                onClick={() => handleSelectSample(s.id)}
+                                                title={s.subtitle}
+                                                className={`px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold text-center truncate transition cursor-pointer ${isCurrent
+                                                        ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-2xs'
+                                                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                                                     }`}
                                             >
-                                                {preset.shortBadge}
-                                            </span>
-                                        </div>
-                                        <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-400">
-                                            {preset.description}
-                                        </p>
+                                                {s.shortTitle}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="flex items-center gap-2 w-full sm:w-auto">
+                                    <button
+                                        type="button"
+                                        onClick={() => fileInputRef.current?.click()}
+                                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-400 dark:hover:border-slate-500 text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                                    >
+                                        <Upload className="w-3.5 h-3.5" />
+                                        <span>Open PDF</span>
                                     </button>
-                                );
-                            })}
-                        </div>
-                    </div>
 
-                    {/* 6-CARD ACTIVE TELEMETRY BAR */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                        <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-3.5">
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Document & Type</div>
-                            <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 truncate" title={parsed.metadata.fileName}>
-                                {parsed.metadata.detectedDocType.replace(/_/g, ' ').toUpperCase()}
-                            </div>
-                            <div className="text-[11px] text-slate-500 mt-1">
-                                PDF {parsed.metadata.pdfVersion} • {parsed.metadata.pageCount} Page(s) • {formatBytes(parsed.metadata.fileSizeBytes)}
-                            </div>
-                        </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleResetWorkspace}
+                                        title="Close current PDF and return to upload screen"
+                                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                                    >
+                                        <RotateCcw className="w-3.5 h-3.5" />
+                                        <span>Close</span>
+                                    </button>
+                                </div>
 
-                        <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-3.5">
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">PII & PCI Entities</div>
-                            <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                                {selectedEntitiesCount} / {parsed.entities.length} Selected
-                            </div>
-                            <div className="text-[11px] text-slate-500 mt-1">
-                                {parsed.entities.filter((e) => e.confidence === 'CRITICAL_CHECKSUM').length} Checksum-Verified
-                            </div>
-                        </div>
-
-                        <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-3.5">
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Math Leak Guard</div>
-                            <div
-                                className={`text-sm font-bold mt-0.5 ${liveMathWarnings.length > 0
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-emerald-600 dark:text-emerald-400'
-                                    }`}
-                            >
-                                {liveMathWarnings.length > 0
-                                    ? `${liveMathWarnings.length} Coupled Leak(s)`
-                                    : '0 Math Leaks'}
-                            </div>
-                            <div className="text-[11px] text-slate-500 mt-1">
-                                {autoMaskCoupledMath ? 'Auto-Lock Enabled on Export' : 'Manual Balance Review'}
+                                {redactionOutcome && (
+                                    <button
+                                        type="button"
+                                        disabled={isBurningFlattenedPdf}
+                                        onClick={() => void handleDownloadScrubbedPdf()}
+                                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition disabled:opacity-60 cursor-pointer"
+                                    >
+                                        {isBurningFlattenedPdf ? (
+                                            <Loader2 className="w-4 h-4 animate-spin" />
+                                        ) : (
+                                            <Download className="w-4 h-4" />
+                                        )}
+                                        <span>
+                                            {isBurningFlattenedPdf
+                                                ? 'Burning Pixels...'
+                                                : `Download Scrubbed PDF (${formatBytes(redactionOutcome.redactedPdfBytes.length)})`}
+                                        </span>
+                                    </button>
+                                )}
                             </div>
                         </div>
 
-                        <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-3.5">
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">12-Surface Deep CDR</div>
-                            <div className="text-sm font-bold text-rose-600 dark:text-rose-400 mt-0.5">
-                                {exposedSurfacesCount} / 12 Exposed in Source
-                            </div>
-                            <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-1">
-                                → 12 / 12 Purged on Export
-                            </div>
-                        </div>
-
-                        <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-3.5">
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">QR & Hybrid XML</div>
-                            <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
-                                {parsed.metadata.decodedPayloads.length} Embedded Payload(s)
-                            </div>
-                            <div className="text-[11px] text-slate-500 mt-1">
-                                ZATCA TLV & Factur-X Scanner
-                            </div>
-                        </div>
-
-                        <div className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-3.5">
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Forensic Self-Test</div>
-                            <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1">
-                                <CheckCircle2 className="w-4 h-4" />
-                                <span>
-                                    {redactionOutcome?.forensicReport.passedAllChecks
-                                        ? 'PASSED (0 Leaks)'
-                                        : 'Pending'}
+                        {/* Compact 6-Preset Financial Workflow Strip */}
+                        <div className="px-3.5 sm:px-4 py-3 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
+                            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-1.5">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 sm:mr-1">
+                                    <Sliders className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    Workflow Preset:
                                 </span>
+                                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+                                    {WORKFLOW_PRESETS.map((preset) => {
+                                        const isActive = activePreset === preset.id;
+                                        return (
+                                            <button
+                                                key={preset.id}
+                                                type="button"
+                                                onClick={() => handlePresetChange(preset.id)}
+                                                title={preset.description}
+                                                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-center truncate transition cursor-pointer ${isActive
+                                                        ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-400 dark:hover:border-emerald-600'
+                                                    }`}
+                                            >
+                                                {preset.shortLabel}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             </div>
-                            <div className="text-[11px] text-slate-500 mt-1">
-                                {executionMode === 'worker' ? 'Web Worker' : 'Main Thread'} • {parsed.metadata.parseTimeMs.toFixed(1)} ms
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+                                <span className="px-2 py-0.5 rounded-md font-semibold bg-emerald-100/80 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 shrink-0">
+                                    {activePresetMeta.shortBadge}
+                                </span>
+                                <span className="leading-snug">{activePresetMeta.description}</span>
+                            </div>
+                        </div>
+
+                        {/* Unified 6-Column KPI Telemetry Strip */}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-slate-100 dark:bg-slate-800 text-xs">
+                            <div className="bg-white dark:bg-slate-900 p-3 sm:p-3.5 min-w-0">
+                                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">PII &amp; PCI Queue</div>
+                                <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
+                                    {selectedEntitiesCount} / {parsed.entities.length} Selected
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                    {parsed.entities.filter((e) => e.confidence === 'CRITICAL_CHECKSUM').length} checksum-verified
+                                </div>
+                            </div>
+
+                            <div className="bg-white dark:bg-slate-900 p-3 sm:p-3.5 min-w-0">
+                                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Math Leak Guard</div>
+                                <div
+                                    className={`text-sm font-bold mt-0.5 tabular-nums ${liveMathWarnings.length > 0
+                                            ? 'text-amber-600 dark:text-amber-400'
+                                            : 'text-emerald-600 dark:text-emerald-400'
+                                        }`}
+                                >
+                                    {liveMathWarnings.length > 0
+                                        ? `${liveMathWarnings.length} Coupled Leak(s)`
+                                        : '0 Math Leaks'}
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                    {autoMaskCoupledMath ? 'Auto-lock on export' : 'Manual review'}
+                                </div>
+                            </div>
+
+                            <div className="bg-white dark:bg-slate-900 p-3 sm:p-3.5 min-w-0">
+                                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">12-Surface CDR</div>
+                                <div className="text-sm font-bold text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">
+                                    {exposedSurfacesCount} / 12 Exposed
+                                </div>
+                                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
+                                    12 / 12 purged on export
+                                </div>
+                            </div>
+
+                            <div className="bg-white dark:bg-slate-900 p-3 sm:p-3.5 min-w-0">
+                                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">QR &amp; Hybrid XML</div>
+                                <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                                    {parsed.metadata.decodedPayloads.length} Payload(s)
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                    ZATCA TLV &amp; Factur-X
+                                </div>
+                            </div>
+
+                            <div className="bg-white dark:bg-slate-900 p-3 sm:p-3.5 min-w-0">
+                                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Transactions</div>
+                                <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                                    {parsed.transactions.length} Row(s)
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                    {parsed.transactions.filter((t) => t.redactRow || t.redactAmount || t.redactBalance).length} marked to scrub
+                                </div>
+                            </div>
+
+                            <div className="bg-white dark:bg-slate-900 p-3 sm:p-3.5 min-w-0">
+                                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Forensic Self-Test</div>
+                                <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1">
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>
+                                        {redactionOutcome?.forensicReport.passedAllChecks ? 'PASSED' : 'Pending'}
+                                    </span>
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                    %%EOF = 1 single-gen
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    {/* 5-TAB WORKBENCH NAVIGATION */}
-                    <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                    {/* Clean Segmented 5-Tab Workbench Navigation */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-2 border-b border-slate-200 dark:border-slate-800">
                         <button
                             type="button"
                             onClick={() => setActiveTab('redaction_studio')}
-                            className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'redaction_studio'
-                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'redaction_studio'
+                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <EyeOff className="w-3.5 h-3.5" />
-                            <span>1. Visual Canvas & Entity Queue ({selectedEntitiesCount}/{parsed.entities.length})</span>
+                            <span>Redaction Studio</span>
+                            <span
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'redaction_studio'
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    }`}
+                            >
+                                {selectedEntitiesCount}/{parsed.entities.length}
+                            </span>
                         </button>
 
                         <button
                             type="button"
                             onClick={() => setActiveTab('math_guard')}
-                            className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'math_guard'
-                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'math_guard'
+                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <Calculator className="w-3.5 h-3.5" />
-                            <span>2. Transaction Scrubber & Math Guard ({liveMathWarnings.length} Alerts)</span>
+                            <span>Transactions &amp; Math Guard</span>
+                            <span
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'math_guard'
+                                        ? 'bg-white/20 text-white'
+                                        : liveMathWarnings.length > 0
+                                            ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    }`}
+                            >
+                                {liveMathWarnings.length}
+                            </span>
                         </button>
 
                         <button
                             type="button"
                             onClick={() => setActiveTab('deep_cdr_xray')}
-                            className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'deep_cdr_xray'
-                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'deep_cdr_xray'
+                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <Layers className="w-3.5 h-3.5" />
-                            <span>3. 12-Surface Deep CDR X-Ray & QR/XML ({exposedSurfacesCount} Exposed)</span>
+                            <span>12-Surface Deep CDR</span>
+                            <span
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'deep_cdr_xray'
+                                        ? 'bg-white/20 text-white'
+                                        : exposedSurfacesCount > 0
+                                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    }`}
+                            >
+                                {exposedSurfacesCount}/12
+                            </span>
                         </button>
 
                         <button
                             type="button"
                             onClick={() => setActiveTab('forensic_proof')}
-                            className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'forensic_proof'
-                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'forensic_proof'
+                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>4. Forensic Unredact Self-Test & SHA-256 Certificate</span>
+                            <span>Forensic Proof &amp; SHA-256</span>
                         </button>
 
                         <button
                             type="button"
                             onClick={() => setActiveTab('vault_and_logs')}
-                            className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${activeTab === 'vault_and_logs'
-                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'vault_and_logs'
+                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <KeyRound className="w-3.5 h-3.5" />
-                            <span>5. Encrypted .kivaro-vault & Privilege Logs (.xlsx / .csv)</span>
+                            <span>Vault &amp; Privilege Logs</span>
                         </button>
                     </div>
 
@@ -1313,7 +1525,7 @@ export default function PdfScrubber() {
                                         <button
                                             type="button"
                                             onClick={handleAddCustomRect}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-emerald-600 text-white"
+                                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-emerald-600 text-white"
                                         >
                                             <Plus className="w-3.5 h-3.5" />
                                             <span>Add Zone Redaction</span>
@@ -1324,7 +1536,7 @@ export default function PdfScrubber() {
                                             {customRects.map((r) => (
                                                 <div
                                                     key={r.id}
-                                                    className="flex items-center justify-between text-xs bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 rounded-lg"
+                                                    className="flex items-center justify-between gap-2 text-xs bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 rounded-lg"
                                                 >
                                                     <span>
                                                         <strong>{r.label}</strong> — ({r.x}, {r.y}, {r.width}×{r.height} pt) •{' '}
@@ -2055,8 +2267,8 @@ export default function PdfScrubber() {
                                     </div>
                                 </div>
 
-                                <div className="max-h-80 overflow-y-auto">
-                                    <table className="w-full text-left border-collapse text-xs">
+                                <div className="w-full max-h-80 overflow-x-auto overflow-y-auto overscroll-x-contain">
+                                    <table className="w-full min-w-[540px] text-left border-collapse text-xs">
                                         <thead>
                                             <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-500 uppercase">
                                                 <th className="py-1.5 px-2">ID</th>
@@ -2162,7 +2374,28 @@ export default function PdfScrubber() {
                             </div>
                         </div>
                     )}
-                </>
+                    {/* Compact Technical & Privacy Footer Bar */}
+                    <details className="rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+                        <summary className="cursor-pointer font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between select-none">
+                            <span className="flex items-center gap-2">
+                                <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <span>Technical Scope, 12-Surface Deep CDR &amp; Local Privacy Disclosure</span>
+                            </span>
+                            <span className="text-[11px] text-slate-400">Details</span>
+                        </summary>
+                        <div className="mt-2.5 space-y-1.5 leading-relaxed border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-[11px]">
+                            <p>
+                                <strong>Privacy &amp; Local Execution:</strong> Your selected file contents are processed locally in your browser and are not uploaded to KivaroTools servers. The website may still load general analytics or other third-party website resources.
+                            </p>
+                            <p>
+                                <strong>True Content-Stream Excision vs. Cosmetic Overlays:</strong> Drawing black rectangles in standard PDF editors leaves underlying <code>Tj</code>/<code>TJ</code> string tokens intact in the content stream and retains prior revisions in incremental <code>%%EOF</code> save trailers. This engine parses PDF 1.7 streams (including RFC 1950/1951 <code>/FlateDecode</code> streams), excises selected substrings before compiling a fresh single-generation <code>xref</code> PDF (<code>%%EOF count = 1</code>), and strips all 12 internal metadata/annotation/attachment surfaces.
+                            </p>
+                            <p>
+                                <strong>Document Boundaries:</strong> Password-encrypted PDFs (<code>/Encrypt</code> dictionary) are rejected until unlocked so all internal streams can be inspected. Image-only scanned PDFs without an extractable text or OCR layer do not expose text operators to regex/checksum scanners; use custom rectangular zone redaction or Burn-In Flattened Mode for visual regions.
+                            </p>
+                        </div>
+                    </details>
+                </div>
             )}
         </div>
     );
