@@ -9,6 +9,7 @@ import React, {
   useDeferredValue,
   type ChangeEvent,
   type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
   Search,
@@ -197,6 +198,17 @@ export default function LocalBusinessContactFinder() {
   // 5. Copy, Undo & MX Verification Feedback State
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revokeTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const engineTabRefs = useRef<Record<InputEngineTab, HTMLButtonElement | null>>({
+    live_city_search: null,
+    smart_paste_enricher: null,
+  });
+  const outputTabRefs = useRef<Record<OutputViewMode, HTMLButtonElement | null>>({
+    complete_profiles: null,
+    emails_only: null,
+    phones_only: null,
+    overpass_ql: null,
+  });
   const [undoClearSnapshot, setUndoClearSnapshot] =
     useState<UndoClearSnapshot | null>(null);
   const [mxCheckMap, setMxCheckMap] = useState<
@@ -207,8 +219,11 @@ export default function LocalBusinessContactFinder() {
   const [excludedRecordIds, setExcludedRecordIds] = useState<string[]>([]);
 
   useEffect(() => {
+    const timers = revokeTimersRef.current;
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
       overpassAbortRef.current?.abort();
       locateAbortRef.current?.abort();
     };
@@ -728,12 +743,14 @@ export default function LocalBusinessContactFinder() {
   const handlePasteTextChange = useCallback(
     (e: ChangeEvent<HTMLTextAreaElement>) => {
       const nextVal = e.target.value;
-      const byteLen = new Blob([nextVal]).size;
-      if (byteLen > MAX_SAFE_PASTE_BYTES) {
-        setLiveErrorMessage(
-          `Pasted text (${(byteLen / (1024 * 1024)).toFixed(1)} MB) exceeds the 15 MB local browser safety limit. Split the file into smaller batches.`
-        );
-        return;
+      if (nextVal.length * 4 > MAX_SAFE_PASTE_BYTES) {
+        const byteLen = new Blob([nextVal]).size;
+        if (byteLen > MAX_SAFE_PASTE_BYTES) {
+          setLiveErrorMessage(
+            `Pasted text (${(byteLen / (1024 * 1024)).toFixed(1)} MB) exceeds the 15 MB local browser safety limit. Split the file into smaller batches.`
+          );
+          return;
+        }
       }
       setLiveErrorMessage('');
       setUndoClearSnapshot(null);
@@ -891,9 +908,63 @@ export default function LocalBusinessContactFinder() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const timer = setTimeout(() => {
+        URL.revokeObjectURL(url);
+        revokeTimersRef.current.delete(timer);
+      }, 1500);
+      revokeTimersRef.current.add(timer);
     },
     []
+  );
+
+  // WAI-ARIA roving tab keyboard navigation helpers
+  const handleEngineTabKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+      const order: InputEngineTab[] = ['live_city_search', 'smart_paste_enricher'];
+      const idx = order.indexOf(activeEngineTab);
+      let next: InputEngineTab | null = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        next = order[(idx + 1) % order.length];
+      } else if (e.key === 'Home') {
+        next = order[0];
+      } else if (e.key === 'End') {
+        next = order[order.length - 1];
+      }
+      if (next) {
+        e.preventDefault();
+        setActiveEngineTab(next);
+        engineTabRefs.current[next]?.focus();
+      }
+    },
+    [activeEngineTab]
+  );
+
+  const handleOutputTabKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+      const order: OutputViewMode[] = [
+        'complete_profiles',
+        'emails_only',
+        'phones_only',
+        'overpass_ql',
+      ];
+      const idx = order.indexOf(outputViewMode);
+      let next: OutputViewMode | null = null;
+      if (e.key === 'ArrowRight') {
+        next = order[(idx + 1) % order.length];
+      } else if (e.key === 'ArrowLeft') {
+        next = order[(idx - 1 + order.length) % order.length];
+      } else if (e.key === 'Home') {
+        next = order[0];
+      } else if (e.key === 'End') {
+        next = order[order.length - 1];
+      }
+      if (next) {
+        e.preventDefault();
+        setOutputViewMode(next);
+        outputTabRefs.current[next]?.focus();
+      }
+    },
+    [outputViewMode]
   );
 
   const citySlug = (customCityName || 'global')
@@ -971,37 +1042,47 @@ export default function LocalBusinessContactFinder() {
           className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-2xl bg-slate-100 p-1.5 dark:bg-slate-800/80"
         >
           <button
+            ref={(el) => { engineTabRefs.current.live_city_search = el; }}
+            id="kt-tab-engine-live"
             type="button"
             role="tab"
             aria-selected={activeEngineTab === 'live_city_search'}
+            aria-controls="kt-panel-engine-live"
+            tabIndex={activeEngineTab === 'live_city_search' ? 0 : -1}
+            onKeyDown={handleEngineTabKeyDown}
             onClick={() => setActiveEngineTab('live_city_search')}
-            className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold transition ${activeEngineTab === 'live_city_search'
+            className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 ${activeEngineTab === 'live_city_search'
                 ? 'bg-white text-blue-600 shadow-xs dark:bg-slate-900 dark:text-blue-400'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
           >
-            <MapPin className="h-4 w-4 shrink-0" />
+            <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span>Engine 1: Live City &amp; Profession Finder (OpenStreetMap)</span>
           </button>
 
           <button
+            ref={(el) => { engineTabRefs.current.smart_paste_enricher = el; }}
+            id="kt-tab-engine-paste"
             type="button"
             role="tab"
             aria-selected={activeEngineTab === 'smart_paste_enricher'}
+            aria-controls="kt-panel-engine-paste"
+            tabIndex={activeEngineTab === 'smart_paste_enricher' ? 0 : -1}
+            onKeyDown={handleEngineTabKeyDown}
             onClick={() => setActiveEngineTab('smart_paste_enricher')}
-            className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold transition ${activeEngineTab === 'smart_paste_enricher'
+            className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 ${activeEngineTab === 'smart_paste_enricher'
                 ? 'bg-white text-blue-600 shadow-xs dark:bg-slate-900 dark:text-blue-400'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
           >
-            <FileText className="h-4 w-4 shrink-0" />
+            <FileText aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span>Engine 2: Google Search / Maps &amp; Directory Paste Enricher</span>
           </button>
         </div>
 
         {/* ENGINE 1 PANEL: LIVE CITY & PROFESSION SEARCH */}
         {activeEngineTab === 'live_city_search' && (
-          <div role="tabpanel" className="space-y-4">
+          <div id="kt-panel-engine-live" role="tabpanel" aria-labelledby="kt-tab-engine-live" className="space-y-4">
             {/* Clean 3-Control Primary Row */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               {/* 1. City Preset Dropdown (60 Global Cities Across 6 Continents) */}
@@ -1017,7 +1098,7 @@ export default function LocalBusinessContactFinder() {
                   aria-label="Select City Preset"
                   value={selectedCityPresetId}
                   onChange={(e) => handleSelectCityPreset(e.target.value)}
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
                   <optgroup label="Americas (US, Canada, Mexico, Brazil)">
                     {CITY_PRESETS.filter((c) =>
@@ -1105,7 +1186,7 @@ export default function LocalBusinessContactFinder() {
                   aria-label="Select Target Profession"
                   value={liveProfessionId}
                   onChange={(e) => setLiveProfessionId(e.target.value)}
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
                   <option value="all">
                     All Top Professions (Clinics, Dentists, Plumbers, IT, Legal)
@@ -1144,7 +1225,7 @@ export default function LocalBusinessContactFinder() {
                     value={customCityName}
                     onChange={(e) => setCustomCityName(e.target.value)}
                     placeholder="Type any city on Earth..."
-                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                   <button
                     type="button"
@@ -1237,7 +1318,7 @@ export default function LocalBusinessContactFinder() {
                 >
                   {isFetchingLive ? (
                     <>
-                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                       <span>Querying Live OpenStreetMap Database...</span>
                     </>
                   ) : (
@@ -1268,7 +1349,7 @@ export default function LocalBusinessContactFinder() {
                         onChange={(e) => setCustomLat(e.target.value)}
                         placeholder="Latitude"
                         aria-label="Center Latitude"
-                        className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-base sm:text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                       />
                       <input
                         type="text"
@@ -1276,7 +1357,7 @@ export default function LocalBusinessContactFinder() {
                         onChange={(e) => setCustomLon(e.target.value)}
                         placeholder="Longitude"
                         aria-label="Center Longitude"
-                        className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-base sm:text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                       />
                     </div>
                   </div>
@@ -1294,7 +1375,7 @@ export default function LocalBusinessContactFinder() {
                       onChange={(e) =>
                         setMaxOverpassResults(Number(e.target.value))
                       }
-                      className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     >
                       <option value={100}>100 POIs (Fastest)</option>
                       <option value={250}>250 POIs (Default)</option>
@@ -1320,7 +1401,7 @@ export default function LocalBusinessContactFinder() {
                         }));
                         setCurrentPage(1);
                       }}
-                      className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     >
                       <option value={0}>All Leads (0%+)</option>
                       <option value={50}>Medium+ Quality (50%+)</option>
@@ -1363,7 +1444,9 @@ export default function LocalBusinessContactFinder() {
         {/* ENGINE 2 PANEL: GOOGLE SEARCH/MAPS & DIRECTORY SMART PASTE ENRICHER */}
         {activeEngineTab === 'smart_paste_enricher' && (
           <div
+            id="kt-panel-engine-paste"
             role="tabpanel"
+            aria-labelledby="kt-tab-engine-paste"
             onDragOver={(e) => {
               e.preventDefault();
               setIsDraggingFile(true);
@@ -1417,7 +1500,7 @@ export default function LocalBusinessContactFinder() {
               onChange={handlePasteTextChange}
               rows={7}
               placeholder="Paste copied Google Maps search results, directory listings (Marham, Oladoc, YellowPages), website HTML source, CSV rows, or vCard (.vcf) contacts here..."
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 font-mono text-xs leading-relaxed text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 font-mono text-base sm:text-xs leading-relaxed text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200"
             />
           </div>
         )}
@@ -1446,7 +1529,7 @@ export default function LocalBusinessContactFinder() {
                 <button
                   type="button"
                   onClick={handleUndoClear}
-                  className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-300"
                 >
                   <Undo2 className="h-3.5 w-3.5" />
                   Undo Clear
@@ -1456,7 +1539,7 @@ export default function LocalBusinessContactFinder() {
                 <button
                   type="button"
                   onClick={() => setActiveEngineTab('smart_paste_enricher')}
-                  className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200"
                 >
                   Switch to Smart Paste
                 </button>
@@ -1472,7 +1555,7 @@ export default function LocalBusinessContactFinder() {
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
               Matching Businesses
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
@@ -1538,7 +1621,7 @@ export default function LocalBusinessContactFinder() {
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
               Parse Speed
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
@@ -1556,7 +1639,7 @@ export default function LocalBusinessContactFinder() {
             type="button"
             aria-expanded={showQualityDrawer}
             onClick={() => setShowQualityDrawer((v) => !v)}
-            className="inline-flex items-center gap-1.5 self-start text-xs font-semibold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 self-start text-xs font-semibold text-slate-600 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
           >
             <BarChart3 className="h-3.5 w-3.5" />
             <span>Data Quality &amp; Source Breakdown</span>
@@ -1628,48 +1711,63 @@ export default function LocalBusinessContactFinder() {
             className="flex flex-wrap items-center gap-2"
           >
             <button
+              ref={(el) => { outputTabRefs.current.complete_profiles = el; }}
+              id="kt-tab-out-complete"
               type="button"
               role="tab"
               aria-selected={outputViewMode === 'complete_profiles'}
+              aria-controls="kt-panel-out-complete"
+              tabIndex={outputViewMode === 'complete_profiles' ? 0 : -1}
+              onKeyDown={handleOutputTabKeyDown}
               onClick={() => setOutputViewMode('complete_profiles')}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition ${outputViewMode === 'complete_profiles'
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 ${outputViewMode === 'complete_profiles'
                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                 }`}
             >
-              <Building2 className="h-4 w-4" />
+              <Building2 aria-hidden="true" className="h-4 w-4" />
               <span>
                 Complete Business Details ({extractionResult.metrics.filteredRecords})
               </span>
             </button>
 
             <button
+              ref={(el) => { outputTabRefs.current.emails_only = el; }}
+              id="kt-tab-out-emails"
               type="button"
               role="tab"
               aria-selected={outputViewMode === 'emails_only'}
+              aria-controls="kt-panel-out-emails"
+              tabIndex={outputViewMode === 'emails_only' ? 0 : -1}
+              onKeyDown={handleOutputTabKeyDown}
               onClick={() => setOutputViewMode('emails_only')}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition ${outputViewMode === 'emails_only'
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 ${outputViewMode === 'emails_only'
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300'
                 }`}
             >
-              <Mail className="h-4 w-4" />
+              <Mail aria-hidden="true" className="h-4 w-4" />
               <span>
                 Emails Only ({extractionResult.metrics.filteredUniqueEmails})
               </span>
             </button>
 
             <button
+              ref={(el) => { outputTabRefs.current.phones_only = el; }}
+              id="kt-tab-out-phones"
               type="button"
               role="tab"
               aria-selected={outputViewMode === 'phones_only'}
+              aria-controls="kt-panel-out-phones"
+              tabIndex={outputViewMode === 'phones_only' ? 0 : -1}
+              onKeyDown={handleOutputTabKeyDown}
               onClick={() => setOutputViewMode('phones_only')}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition ${outputViewMode === 'phones_only'
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 ${outputViewMode === 'phones_only'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300'
                 }`}
             >
-              <Phone className="h-4 w-4" />
+              <Phone aria-hidden="true" className="h-4 w-4" />
               <span>
                 Phone Numbers &amp; WhatsApp Only (
                 {extractionResult.metrics.filteredUniquePhones})
@@ -1677,16 +1775,21 @@ export default function LocalBusinessContactFinder() {
             </button>
 
             <button
+              ref={(el) => { outputTabRefs.current.overpass_ql = el; }}
+              id="kt-tab-out-overpass"
               type="button"
               role="tab"
               aria-selected={outputViewMode === 'overpass_ql'}
+              aria-controls="kt-panel-out-overpass"
+              tabIndex={outputViewMode === 'overpass_ql' ? 0 : -1}
+              onKeyDown={handleOutputTabKeyDown}
               onClick={() => setOutputViewMode('overpass_ql')}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${outputViewMode === 'overpass_ql'
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 ${outputViewMode === 'overpass_ql'
                   ? 'bg-purple-600 text-white shadow-xs'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                 }`}
             >
-              <Code2 className="h-4 w-4" />
+              <Code2 aria-hidden="true" className="h-4 w-4" />
               <span>Overpass QL Query</span>
             </button>
           </div>
@@ -1830,8 +1933,8 @@ export default function LocalBusinessContactFinder() {
         {/* Multi-Dimensional Filter Controls */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {/* Keyword Search */}
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute left-3 top-3 sm:top-2.5 h-4 w-4 text-slate-400" />
+          <div className="flex items-center gap-2 min-w-0 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 bg-white px-3 py-2 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/40 dark:border-slate-700 dark:bg-slate-800">
+            <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
             <input
               type="text"
               aria-label="Search businesses by name, email, phone, or street"
@@ -1844,7 +1947,7 @@ export default function LocalBusinessContactFinder() {
                 setCurrentPage(1);
               }}
               placeholder="Search name, email, phone, street..."
-              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full min-w-0 bg-transparent text-base sm:text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none dark:text-white dark:placeholder:text-slate-400"
             />
           </div>
 
@@ -1861,7 +1964,7 @@ export default function LocalBusinessContactFinder() {
                 }));
                 setCurrentPage(1);
               }}
-              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
               <option value="all">All 6 Industry Sectors</option>
               {(
@@ -1887,7 +1990,7 @@ export default function LocalBusinessContactFinder() {
                 }));
                 setCurrentPage(1);
               }}
-              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
               <option value="all">
                 All Professions in Dataset ({extractionResult.records.length})
@@ -1912,7 +2015,7 @@ export default function LocalBusinessContactFinder() {
                 }));
                 setCurrentPage(1);
               }}
-              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
               <option value="all">All Cities ({availableCities.length})</option>
               {availableCities.map(([city, count]) => (
@@ -1934,7 +2037,7 @@ export default function LocalBusinessContactFinder() {
                   defaultCountryCode: e.target.value as SupportedCountryCode,
                 }))
               }
-              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="min-h-[44px] sm:min-h-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
               {(
                 Object.entries(COUNTRY_DIAL_META) as Array<
@@ -2006,7 +2109,7 @@ export default function LocalBusinessContactFinder() {
 
           {outputViewMode === 'complete_profiles' && (
             <div className="flex items-center gap-2 shrink-0">
-              <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
+              <ArrowUpDown aria-hidden="true" className="h-3.5 w-3.5 text-slate-600 dark:text-slate-400" />
               <select
                 aria-label="Sort Business Results"
                 value={sortMode}
@@ -2014,7 +2117,7 @@ export default function LocalBusinessContactFinder() {
                   setSortMode(e.target.value as RecordSortMode);
                   setCurrentPage(1);
                 }}
-                className="min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
                 <option value="completeness_desc">Sort: Completeness %</option>
                 <option value="contacts_desc">Sort: Most Contacts</option>
@@ -2029,7 +2132,7 @@ export default function LocalBusinessContactFinder() {
             VIEW MODE 1: COMPLETE BUSINESS PROFILES (PAGINATED MOBILE CARDS + DESKTOP TABLE)
            ============================================================================ */}
         {outputViewMode === 'complete_profiles' && (
-          <div role="tabpanel" className="space-y-4">
+          <div id="kt-panel-out-complete" role="tabpanel" aria-labelledby="kt-tab-out-complete" className="space-y-4">
             {sortedFilteredRecords.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-8 text-center dark:border-slate-800 dark:bg-slate-800/30 space-y-3">
                 <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
@@ -2085,7 +2188,7 @@ export default function LocalBusinessContactFinder() {
                               aria-label={`Exclude ${rec.businessName}`}
                               title="Exclude lead from exports"
                               onClick={() => handleExcludeRecord(rec.id)}
-                              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                             >
                               <X className="h-4 w-4" />
                             </button>
@@ -2154,7 +2257,7 @@ export default function LocalBusinessContactFinder() {
                                       onClick={() =>
                                         void handleVerifyDomainMx(em.domain)
                                       }
-                                      className="min-h-[36px] rounded bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                      className="min-h-[44px] sm:min-h-0 rounded bg-emerald-50 px-2.5 py-2 sm:py-1 text-xs sm:text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                                     >
                                       {mxState?.checking
                                         ? 'Checking MX...'
@@ -2275,7 +2378,7 @@ export default function LocalBusinessContactFinder() {
                                   aria-label={`Exclude ${rec.businessName}`}
                                   title="Exclude lead from exports"
                                   onClick={() => handleExcludeRecord(rec.id)}
-                                  className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                                  className="shrink-0 rounded-md p-1 text-slate-600 dark:text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                                 >
                                   <X className="h-3.5 w-3.5" />
                                 </button>
@@ -2310,7 +2413,7 @@ export default function LocalBusinessContactFinder() {
                             {/* Column 2: Emails + Live DNS MX Check */}
                             <td className="py-3.5 px-3.5 align-top">
                               {rec.emails.length === 0 ? (
-                                <span className="text-slate-400 italic">
+                                <span className="text-slate-600 dark:text-slate-400 italic">
                                   No email listed
                                 </span>
                               ) : (
@@ -2390,7 +2493,7 @@ export default function LocalBusinessContactFinder() {
                             {/* Column 3: Phone Numbers + 1-Click WhatsApp */}
                             <td className="py-3.5 px-3.5 align-top">
                               {rec.phones.length === 0 ? (
-                                <span className="text-slate-400 italic">
+                                <span className="text-slate-600 dark:text-slate-400 italic">
                                   No phone listed
                                 </span>
                               ) : (
@@ -2555,7 +2658,7 @@ export default function LocalBusinessContactFinder() {
                           setPageSize(Number(e.target.value));
                           setCurrentPage(1);
                         }}
-                        className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base sm:text-xs font-semibold text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
                         <option value={25}>25 / page</option>
                         <option value={50}>50 / page</option>
@@ -2572,7 +2675,7 @@ export default function LocalBusinessContactFinder() {
                             onClick={() =>
                               setCurrentPage((p) => Math.max(1, p - 1))
                             }
-                            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-100 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                           >
                             <ChevronLeft className="h-4 w-4" />
                           </button>
@@ -2586,7 +2689,7 @@ export default function LocalBusinessContactFinder() {
                             onClick={() =>
                               setCurrentPage((p) => Math.min(totalPages, p + 1))
                             }
-                            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-100 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                           >
                             <ChevronRight className="h-4 w-4" />
                           </button>
@@ -2604,7 +2707,7 @@ export default function LocalBusinessContactFinder() {
             VIEW MODE 2: EMAILS ONLY ISOLATION VIEW
            ============================================================================ */}
         {outputViewMode === 'emails_only' && (
-          <div role="tabpanel" className="space-y-4">
+          <div id="kt-panel-out-emails" role="tabpanel" aria-labelledby="kt-tab-out-emails" className="space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -2692,7 +2795,7 @@ export default function LocalBusinessContactFinder() {
             VIEW MODE 3: PHONE NUMBERS & WHATSAPP ONLY ISOLATION VIEW
            ============================================================================ */}
         {outputViewMode === 'phones_only' && (
-          <div role="tabpanel" className="space-y-4">
+          <div id="kt-panel-out-phones" role="tabpanel" aria-labelledby="kt-tab-out-phones" className="space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -2806,7 +2909,7 @@ export default function LocalBusinessContactFinder() {
             VIEW MODE 4: OVERPASS QL QUERY INSPECTOR
            ============================================================================ */}
         {outputViewMode === 'overpass_ql' && (
-          <div role="tabpanel" className="space-y-3">
+          <div id="kt-panel-out-overpass" role="tabpanel" aria-labelledby="kt-tab-out-overpass" className="space-y-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 Generated Overpass QL query for{' '}

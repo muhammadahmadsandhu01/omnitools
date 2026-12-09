@@ -2011,7 +2011,8 @@ export function normalizePhoneNumber(
 
   const hasPlus = cleaned.startsWith('+') || cleaned.startsWith('00');
   const digitsOnly = cleaned.replace(/\D/g, '');
-  if (digitsOnly.length < 8 || digitsOnly.length > 15) return null;
+  const minTotalDigits = defaultCountry === 'IT' && !hasPlus && digitsOnly.startsWith('0') ? 6 : 8;
+  if (digitsOnly.length < minTotalDigits || digitsOnly.length > 15) return null;
 
   const normalizedDigits = cleaned.startsWith('00')
     ? digitsOnly.slice(2)
@@ -2199,7 +2200,7 @@ export function normalizePhoneNumber(
     if (hasPlus && normalizedDigits.startsWith(meta.dial)) {
       const rawNat = normalizedDigits.slice(meta.dial.length);
       const national = keepLeadingZero ? rawNat : rawNat.replace(/^0+/, '');
-      const minLen = keepLeadingZero && national.startsWith('0') ? 8 : meta.minNational;
+      const minLen = keepLeadingZero && national.startsWith('0') ? 6 : meta.minNational;
       const maxLen = keepLeadingZero && national.startsWith('0') ? 11 : meta.maxNational;
       if (national.length >= minLen && national.length <= maxLen) {
         const isMob = meta.mobilePrefixes.test(national);
@@ -2217,7 +2218,7 @@ export function normalizePhoneNumber(
         !keepLeadingZero && normalizedDigits.startsWith('0')
           ? normalizedDigits.slice(1)
           : normalizedDigits;
-      const minLen = keepLeadingZero && national.startsWith('0') ? 8 : meta.minNational;
+      const minLen = keepLeadingZero && national.startsWith('0') ? 6 : meta.minNational;
       const maxLen = keepLeadingZero && national.startsWith('0') ? 11 : meta.maxNational;
       if (national.length >= minLen && national.length <= maxLen) {
         const isMob = meta.mobilePrefixes.test(national);
@@ -2239,7 +2240,7 @@ export function normalizePhoneNumber(
   }
 
   // Case 7: Explicit '+' international number for any country worldwide
-  if (hasPlus && normalizedDigits.length >= 10 && normalizedDigits.length <= 15) {
+  if (hasPlus && normalizedDigits.length >= 8 && normalizedDigits.length <= 15) {
     // Detect known dial prefixes even when defaultCountry differs
     for (const [code, info] of Object.entries(COUNTRY_DIAL_META) as Array<
       [SupportedCountryCode, (typeof COUNTRY_DIAL_META)['PK']]
@@ -2248,7 +2249,7 @@ export function normalizePhoneNumber(
         const rawNat = normalizedDigits.slice(info.dial.length);
         const keepZero = code === 'IT';
         const nat = keepZero ? rawNat : rawNat.replace(/^0+/, '');
-        const minLen = keepZero && nat.startsWith('0') ? 8 : info.minNational;
+        const minLen = keepZero && nat.startsWith('0') ? 6 : info.minNational;
         const maxLen = keepZero && nat.startsWith('0') ? 11 : info.maxNational;
         if (nat.length >= minLen && nat.length <= maxLen) {
           return {
@@ -2262,14 +2263,16 @@ export function normalizePhoneNumber(
         }
       }
     }
-    return {
-      raw: rawCandidate.trim(),
-      e164: `+${normalizedDigits}`,
-      localDisplay: `+${normalizedDigits}`,
-      countryCode: 'INTL',
-      lineType: 'mobile',
-      whatsappUrl: `https://wa.me/${normalizedDigits}`,
-    };
+    if (normalizedDigits.length >= 10) {
+      return {
+        raw: rawCandidate.trim(),
+        e164: `+${normalizedDigits}`,
+        localDisplay: `+${normalizedDigits}`,
+        countryCode: 'INTL',
+        lineType: 'mobile',
+        whatsappUrl: `https://wa.me/${normalizedDigits}`,
+      };
+    }
   }
 
   return null;
@@ -2439,8 +2442,10 @@ export function buildOverpassBusinessQuery(params: {
   onlyWithContact?: boolean;
 }): string {
   const radiusMeters = Math.max(500, Math.min(50000, Math.round(params.radiusKm * 1000)));
-  const lat = Number((Number(params.latitude) || 30.1575).toFixed(5));
-  const lon = Number((Number(params.longitude) || 71.5249).toFixed(5));
+  const rawLat = Number(params.latitude);
+  const rawLon = Number(params.longitude);
+  const lat = Number.isFinite(rawLat) ? Number(rawLat.toFixed(5)) : 30.1575;
+  const lon = Number.isFinite(rawLon) ? Number(rawLon.toFixed(5)) : 71.5249;
   const limit = Math.max(1, Math.min(1000, params.maxResults || 250));
 
   const matchedProfiles =
@@ -2915,9 +2920,12 @@ function parseVCardBlocks(
       latitude: Number.isFinite(lat) ? lat : null,
       longitude: Number.isFinite(lon) ? lon : null,
       distanceKm: null,
-      googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-        `${businessName} ${streetAddress}`
-      )}`,
+      googleMapsUrl:
+        lat !== null && lon !== null && Number.isFinite(lat) && Number.isFinite(lon)
+          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lon}`)}`
+          : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+            `${businessName} ${streetAddress}`
+          )}`,
       osmUrl: '',
       sourceType: 'vcard_import',
       completenessScore: computeRecordCompleteness({
@@ -3041,12 +3049,18 @@ export function extractContactsFromUnstructuredInput(
     }
   }
 
-  // Strip HTML tags while preserving block boundaries and mailto/tel links
-  const strippedText = workingText
-    .replace(/<(?:br|p|div|li|tr|h[1-6]|section|article)\b[^>]*>/gi, '\n')
-    .replace(/<a\b[^>]*href=["']mailto:([^"'?]+)[^"']*["'][^>]*>/gi, ' $1 ')
-    .replace(/<a\b[^>]*href=["']tel:([^"']+)["'][^>]*>/gi, ' $1 ')
-    .replace(/<[^>]+>/g, ' ');
+  // Only strip HTML tags when input actually contains HTML markup (preserves <...> inside plain CSV)
+  const hasHtmlMarkup =
+    /<(?:!doctype|html|head|body|div|span|p|br|table|thead|tbody|tr|td|th|ul|ol|li|a|h[1-6]|section|article|script|style)\b[^>]*>/i.test(
+      workingText
+    );
+  const strippedText = hasHtmlMarkup
+    ? workingText
+      .replace(/<(?:br|p|div|li|tr|h[1-6]|section|article)\b[^>]*>/gi, '\n')
+      .replace(/<a\b[^>]*href=["']mailto:([^"'?]+)[^"']*["'][^>]*>/gi, ' $1 ')
+      .replace(/<a\b[^>]*href=["']tel:([^"']+)["'][^>]*>/gi, ' $1 ')
+      .replace(/<[^>]+>/g, ' ')
+    : workingText;
 
   const rawLines = strippedText
     .split(/\r?\n/)
