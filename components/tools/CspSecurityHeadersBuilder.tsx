@@ -63,6 +63,7 @@ type WorkbenchTabId = 'csp' | 'headers' | 'audit' | 'crypto' | 'violations';
 type PresetCategoryFilter = 'All' | ServicePreset['category'];
 
 const MAX_UNDO_HISTORY = 25;
+const MAX_IMPORT_JSON_BYTES = 32768; // 32 KB cap matching engine validator
 
 const WORKBENCH_TABS: ReadonlyArray<{ id: WorkbenchTabId; baseLabel: string }> = [
     { id: 'csp', baseLabel: 'CSP Directives' },
@@ -462,6 +463,10 @@ export default function CspSecurityHeadersBuilder() {
         const file = e.target.files?.[0];
         e.target.value = '';
         if (!file) return;
+        if (file.size > MAX_IMPORT_JSON_BYTES) {
+            announce('Policy JSON file is too large (max 32 KB).', 'warning');
+            return;
+        }
         const reader = new FileReader();
         reader.onload = () => {
             const text = typeof reader.result === 'string' ? reader.result : '';
@@ -705,7 +710,6 @@ export default function CspSecurityHeadersBuilder() {
             {/* Visible Non-Blocking Toast Banner */}
             {toastVisible && statusMessage && (
                 <div
-                    role="status"
                     className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-xs font-semibold shadow-sm ${toastTone === 'warning'
                             ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
                             : toastTone === 'info'
@@ -718,7 +722,7 @@ export default function CspSecurityHeadersBuilder() {
                         type="button"
                         onClick={() => setToastVisible(false)}
                         aria-label="Dismiss notification"
-                        className={`inline-flex items-center justify-center min-h-[32px] min-w-[32px] rounded-lg text-current opacity-75 hover:opacity-100 ${FOCUS_RING}`}
+                        className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg text-current opacity-75 hover:opacity-100 ${FOCUS_RING}`}
                     >
                         <X className="w-3.5 h-3.5" />
                     </button>
@@ -743,6 +747,7 @@ export default function CspSecurityHeadersBuilder() {
                     </div>
                     <textarea
                         rows={5}
+                        aria-label="Paste raw CSP string or full HTTP response headers"
                         value={rawImportText}
                         onChange={(e) => {
                             setRawImportText(e.target.value);
@@ -865,7 +870,7 @@ export default function CspSecurityHeadersBuilder() {
                                 type="button"
                                 aria-pressed={presetCategory === cat}
                                 onClick={() => setPresetCategory(cat)}
-                                className={`min-h-[32px] sm:min-h-0 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition motion-reduce:transition-none ${FOCUS_RING} ${presetCategory === cat
+                                className={`min-h-[44px] sm:min-h-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition motion-reduce:transition-none ${FOCUS_RING} ${presetCategory === cat
                                         ? 'bg-blue-600 text-white'
                                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                     }`}
@@ -881,7 +886,7 @@ export default function CspSecurityHeadersBuilder() {
                                 type="button"
                                 title={preset.description}
                                 onClick={() => handleApplyPreset(preset.id)}
-                                className={`min-h-[36px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 transition motion-reduce:transition-none ${FOCUS_RING}`}
+                                className={`min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 transition motion-reduce:transition-none ${FOCUS_RING}`}
                             >
                                 + {preset.name}
                             </button>
@@ -992,7 +997,7 @@ export default function CspSecurityHeadersBuilder() {
                                 type="checkbox"
                                 checked={config.cspEnabled}
                                 onChange={(e) => commitConfig((p) => ({ ...p, cspEnabled: e.target.checked }))}
-                                className="h-4 w-4 rounded text-blue-600"
+                                className={`h-4 w-4 rounded text-blue-600 ${FOCUS_RING}`}
                             />
                             <span className="font-semibold text-slate-700 dark:text-slate-200">Enable CSP</span>
                         </label>
@@ -1001,7 +1006,7 @@ export default function CspSecurityHeadersBuilder() {
                                 type="checkbox"
                                 checked={config.cspReportOnly}
                                 onChange={(e) => commitConfig((p) => ({ ...p, cspReportOnly: e.target.checked }))}
-                                className="h-4 w-4 rounded text-amber-600"
+                                className={`h-4 w-4 rounded text-amber-600 ${FOCUS_RING}`}
                             />
                             <span className="font-semibold text-slate-700 dark:text-slate-200">Report-Only</span>
                         </label>
@@ -1025,7 +1030,7 @@ export default function CspSecurityHeadersBuilder() {
                                     type="button"
                                     disabled={!cspPreview}
                                     onClick={() => void handleCopyCspPreview()}
-                                    className={`inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 disabled:opacity-40 transition motion-reduce:transition-none ${FOCUS_RING}`}
+                                    className={`inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 disabled:opacity-40 transition motion-reduce:transition-none ${FOCUS_RING}`}
                                 >
                                     {copiedCsp ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
                                     {copiedCsp ? 'Copied CSP' : 'Copy CSP'}
@@ -1046,7 +1051,7 @@ export default function CspSecurityHeadersBuilder() {
                                     value={directiveQuery}
                                     onChange={(e) => setDirectiveQuery(e.target.value)}
                                     placeholder="Filter directives (e.g. script, frame, connect)..."
-                                    className={`w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white ${FOCUS_RING}`}
+                                    className={`w-full min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white ${FOCUS_RING}`}
                                 />
                             </div>
                             <button
@@ -1090,7 +1095,7 @@ export default function CspSecurityHeadersBuilder() {
                                                         type="button"
                                                         aria-pressed={isActive}
                                                         onClick={() => handleToggleValueless(dir.name)}
-                                                        className={`min-h-[36px] sm:min-h-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition motion-reduce:transition-none ${FOCUS_RING} ${isActive
+                                                        className={`min-h-[44px] sm:min-h-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition motion-reduce:transition-none ${FOCUS_RING} ${isActive
                                                                 ? 'bg-emerald-600 text-white'
                                                                 : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                                                             }`}
@@ -1116,7 +1121,7 @@ export default function CspSecurityHeadersBuilder() {
                                                                     type="button"
                                                                     onClick={() => handleRemoveToken(dir.name, tok)}
                                                                     aria-label={`Remove ${tok} from ${dir.name}`}
-                                                                    className={`inline-flex items-center justify-center min-h-[28px] min-w-[28px] sm:min-h-0 sm:min-w-0 rounded hover:text-rose-600 ${FOCUS_RING}`}
+                                                                    className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded hover:text-rose-600 ${FOCUS_RING}`}
                                                                 >
                                                                     <X className="w-3 h-3" />
                                                                 </button>
@@ -1139,7 +1144,7 @@ export default function CspSecurityHeadersBuilder() {
                                                                 }
                                                             }}
                                                             placeholder="Add origin or keyword (e.g. 'self', https://api.site.com)"
-                                                            className={`min-w-0 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-base sm:text-xs text-slate-900 dark:text-white ${FOCUS_RING}`}
+                                                            className={`min-w-0 flex-1 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-base sm:text-xs text-slate-900 dark:text-white ${FOCUS_RING}`}
                                                         />
                                                         <button
                                                             type="button"
@@ -1157,7 +1162,7 @@ export default function CspSecurityHeadersBuilder() {
                                                                 key={quick}
                                                                 type="button"
                                                                 onClick={() => handleAddToken(dir.name, quick)}
-                                                                className={`min-h-[32px] sm:min-h-0 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 font-mono text-slate-700 dark:text-slate-300 hover:border-blue-500 transition motion-reduce:transition-none ${FOCUS_RING}`}
+                                                                className={`min-h-[44px] sm:min-h-0 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 font-mono text-slate-700 dark:text-slate-300 hover:border-blue-500 transition motion-reduce:transition-none ${FOCUS_RING}`}
                                                             >
                                                                 +{quick}
                                                             </button>
@@ -1188,7 +1193,7 @@ export default function CspSecurityHeadersBuilder() {
 
                             {/* HSTS */}
                             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                                <div className="flex items-center justify-between">
+                                <label className="flex items-center justify-between min-h-[44px] sm:min-h-0 cursor-pointer">
                                     <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
                                         Strict-Transport-Security (HSTS)
                                     </span>
@@ -1199,9 +1204,9 @@ export default function CspSecurityHeadersBuilder() {
                                         onChange={(e) =>
                                             commitConfig((p) => ({ ...p, hsts: { ...p.hsts, enabled: e.target.checked } }))
                                         }
-                                        className="h-4 w-4 rounded text-blue-600"
+                                        className={`h-4 w-4 rounded text-blue-600 ${FOCUS_RING}`}
                                     />
-                                </div>
+                                </label>
                                 {config.hsts.enabled && (
                                     <div className="flex flex-wrap items-center gap-3 text-xs">
                                         <label className="flex items-center gap-1.5">
@@ -1216,7 +1221,7 @@ export default function CspSecurityHeadersBuilder() {
                                                         hsts: { ...p.hsts, maxAge: Math.max(0, Number(e.target.value) || 0) },
                                                     }))
                                                 }
-                                                className={`w-32 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-base sm:text-xs ${FOCUS_RING}`}
+                                                className={`w-32 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-base sm:text-xs ${FOCUS_RING}`}
                                             />
                                         </label>
                                         <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0">
@@ -1229,7 +1234,7 @@ export default function CspSecurityHeadersBuilder() {
                                                         hsts: { ...p.hsts, includeSubDomains: e.target.checked },
                                                     }))
                                                 }
-                                                className="h-4 w-4 rounded"
+                                                className={`h-4 w-4 rounded ${FOCUS_RING}`}
                                             />
                                             includeSubDomains
                                         </label>
@@ -1243,7 +1248,7 @@ export default function CspSecurityHeadersBuilder() {
                                                         hsts: { ...p.hsts, preload: e.target.checked },
                                                     }))
                                                 }
-                                                className="h-4 w-4 rounded"
+                                                className={`h-4 w-4 rounded ${FOCUS_RING}`}
                                             />
                                             preload
                                         </label>
@@ -1372,7 +1377,7 @@ export default function CspSecurityHeadersBuilder() {
                                         onChange={(e) =>
                                             commitConfig((p) => ({ ...p, xContentTypeOptions: e.target.checked }))
                                         }
-                                        className="h-4 w-4 rounded text-blue-600"
+                                        className={`h-4 w-4 rounded text-blue-600 ${FOCUS_RING}`}
                                     />
                                 </label>
 
@@ -1573,14 +1578,14 @@ export default function CspSecurityHeadersBuilder() {
                                                 <button
                                                     type="button"
                                                     onClick={() => handleAddToken('script-src', hashVal)}
-                                                    className={`min-h-[36px] sm:min-h-0 rounded-lg bg-blue-600/10 hover:bg-blue-600 hover:text-white px-2.5 py-1 text-[11px] font-bold text-blue-700 dark:text-blue-300 transition motion-reduce:transition-none ${FOCUS_RING}`}
+                                                    className={`min-h-[44px] sm:min-h-0 rounded-lg bg-blue-600/10 hover:bg-blue-600 hover:text-white px-2.5 py-1 text-[11px] font-bold text-blue-700 dark:text-blue-300 transition motion-reduce:transition-none ${FOCUS_RING}`}
                                                 >
                                                     + script-src
                                                 </button>
                                                 <button
                                                     type="button"
                                                     onClick={() => handleAddToken('style-src', hashVal)}
-                                                    className={`min-h-[36px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-blue-500 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition motion-reduce:transition-none ${FOCUS_RING}`}
+                                                    className={`min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-blue-500 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition motion-reduce:transition-none ${FOCUS_RING}`}
                                                 >
                                                     + style-src
                                                 </button>
