@@ -171,6 +171,8 @@ export const MAX_EINVOICE_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_EINVOICE_BATCH = 50;
 export const MAX_XML_CHARS = 15_000_000; // 15M chars guardrail
 export const MAX_XML_NODES = 100_000; // XML node bomb guardrail
+export const MAX_DECOMPRESSED_XML_BYTES = 15 * 1024 * 1024; // 15 MB zip-bomb cap
+export const MAX_ZATCA_QR_BASE64_LENGTH = 16_384; // 16 KB standalone ZATCA QR cap
 
 const UNIT_CODE_LABELS: Record<string, string> = {
     C62: 'Unit / Piece',
@@ -526,8 +528,10 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function decodeZatcaQrBase64(rawBase64: string): ZatcaQrDecodedData | null {
+    const trimmed = String(rawBase64 ?? '').trim();
+    if (!trimmed || trimmed.length > MAX_ZATCA_QR_BASE64_LENGTH) return null;
     try {
-        const bytes = base64ToBytes(rawBase64);
+        const bytes = base64ToBytes(trimmed);
         if (bytes.length < 10) return null;
 
         const decoder = new TextDecoder('utf-8');
@@ -593,6 +597,57 @@ export function encodeZatcaQrBase64(fields: Array<{ tag: number; value: string }
 //    Supports /AF Associated Files, /Names flat & /Kids trees, + Raw Fallback
 // ============================================================================
 
+async function inflateStreamWithCap(
+    rawBytes: Uint8Array,
+    maxBytes: number
+): Promise<Uint8Array | 'EXCEEDED_CAP' | null> {
+    try {
+        const ds = new DecompressionStream('deflate');
+        const writer = ds.writable.getWriter();
+        const reader = ds.readable.getReader();
+
+        const copy = new Uint8Array(rawBytes.byteLength);
+        copy.set(rawBytes);
+
+        // Start writing and reading concurrently to prevent WHATWG TransformStream backpressure deadlock
+        const writePromise = writer
+            .write(copy)
+            .then(() => writer.close())
+            .catch(() => {
+                // Ignore write errors if reader aborted due to size cap
+            });
+
+        const chunks: Uint8Array[] = [];
+        let totalLength = 0;
+
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            totalLength += value.byteLength;
+            if (totalLength > maxBytes) {
+                await reader.cancel().catch(() => { });
+                await writer.abort().catch(() => { });
+                await writePromise;
+                return 'EXCEEDED_CAP';
+            }
+            chunks.push(value);
+        }
+
+        await writePromise;
+
+        const out = new Uint8Array(totalLength);
+        let offset = 0;
+        for (const chunk of chunks) {
+            out.set(chunk, offset);
+            offset += chunk.byteLength;
+        }
+        return out;
+    } catch {
+        return null;
+    }
+}
+
 async function tryDecodeFileSpec(
     pdfLib: PdfLibModule,
     specObj: PDFDict | undefined,
@@ -619,17 +674,12 @@ async function tryDecodeFileSpec(
     const filterStr = filterObj ? filterObj.toString() : '';
 
     if (filterStr.includes('FlateDecode') && typeof DecompressionStream !== 'undefined') {
-        try {
-            const ds = new DecompressionStream('deflate');
-            const writer = ds.writable.getWriter();
-            const copy = new Uint8Array(rawBytes.byteLength);
-            copy.set(rawBytes);
-            await writer.write(copy);
-            await writer.close();
-            const decompressed = await new Response(ds.readable).arrayBuffer();
-            rawBytes = new Uint8Array(decompressed);
-        } catch {
-            // Keep rawBytes if already uncompressed or non-standard deflate header
+        const inflated = await inflateStreamWithCap(rawBytes, MAX_DECOMPRESSED_XML_BYTES);
+        if (inflated === 'EXCEEDED_CAP') {
+            return null;
+        }
+        if (inflated) {
+            rawBytes = inflated;
         }
     }
 
@@ -1080,7 +1130,14 @@ export function parseEInvoiceXml(
         chargeTotalAmount = numAt(sum, ['ChargeTotalAmount']);
         const rawTaxBasis = textAt(sum, ['TaxBasisTotalAmount']);
         taxExclusiveAmount = rawTaxBasis !== '' ? numAt(sum, ['TaxBasisTotalAmount']) : numAt(sum, ['LineTotalAmount']);
-        taxTotalAmount = numAt(sum, ['TaxTotalAmount']);
+        const ciiTaxNodes = findChildren(sum, 'TaxTotalAmount');
+        const matchingCiiTax =
+            ciiTaxNodes.find((n) => (n.attrs.currencyID || '').toUpperCase() === currencyCode.toUpperCase()) ||
+            ciiTaxNodes[0] ||
+            null;
+        taxTotalAmount = matchingCiiTax
+            ? Number((matchingCiiTax.text || '0').trim().replace(/,/g, '')) || 0
+            : 0;
         taxInclusiveAmount = numAt(sum, ['GrandTotalAmount']);
         prepaidAmount = numAt(sum, ['TotalPrepaidAmount']);
         payableAmount = numAt(sum, ['DuePayableAmount']);

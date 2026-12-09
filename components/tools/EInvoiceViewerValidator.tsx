@@ -63,6 +63,10 @@ function formatMoney(amount: number, currency: string): string {
     })}`;
 }
 
+function isDeltaWithinTolerance(delta: number): boolean {
+    return Math.abs(Math.round(delta * 100)) <= 1;
+}
+
 async function copyTextWithFallback(text: string): Promise<boolean> {
     try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -283,14 +287,16 @@ export default function EInvoiceViewerValidator() {
             setError('Pasted XML exceeds the maximum 15 MB local character limit.');
             return;
         }
+        if (invoices.length >= MAX_EINVOICE_BATCH) {
+            setError(`Batch already contains the maximum ${MAX_EINVOICE_BATCH} invoices. Reset the workspace before adding more.`);
+            return;
+        }
         try {
             const label = rawXmlName.trim() || 'pasted_e_invoice.xml';
             const parsed = parseEInvoiceXml(trimmed, label, false);
-            setInvoices((prev) => {
-                const next = prev.length >= MAX_EINVOICE_BATCH ? [...prev.slice(0, MAX_EINVOICE_BATCH - 1), parsed] : [...prev, parsed];
-                setSelectedIndex(next.length - 1);
-                return next;
-            });
+            const nextIndex = invoices.length;
+            setInvoices((prev) => [...prev, parsed]);
+            setSelectedIndex(nextIndex);
             setBatchFilter('all');
             setAuditFilter('all');
             setActiveTab('invoice');
@@ -793,7 +799,21 @@ export default function EInvoiceViewerValidator() {
                                             key={filterKey}
                                             type="button"
                                             aria-pressed={batchFilter === filterKey}
-                                            onClick={() => setBatchFilter(filterKey)}
+                                            onClick={() => {
+                                                setBatchFilter(filterKey);
+                                                const matching = invoices
+                                                    .map((inv, i) => ({ inv, i }))
+                                                    .filter(({ inv }) => {
+                                                        if (filterKey === 'failed') return !inv.isValid;
+                                                        if (filterKey === 'passed') return inv.isValid;
+                                                        if (filterKey === 'warnings') return inv.findings.some((f) => f.severity === 'warning');
+                                                        return true;
+                                                    });
+                                                if (matching.length > 0 && !matching.some((m) => m.i === selectedIndex)) {
+                                                    setSelectedIndex(matching[0].i);
+                                                    setAuditFilter('all');
+                                                }
+                                            }}
                                             className={`rounded-xl px-3 py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border transition motion-reduce:transition-none ${FOCUS_RING} ${batchFilter === filterKey
                                                 ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
                                                 : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-500'
@@ -1137,7 +1157,7 @@ export default function EInvoiceViewerValidator() {
                                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5">
                                         <div className="text-slate-600 dark:text-slate-400">Line Sum Δ</div>
                                         <div
-                                            className={`mt-1 font-mono text-base font-bold ${activeInvoice.mathAudit.lineSumDelta === 0
+                                            className={`mt-1 font-mono text-base font-bold ${isDeltaWithinTolerance(activeInvoice.mathAudit.lineSumDelta)
                                                 ? 'text-emerald-700 dark:text-emerald-400'
                                                 : 'text-rose-700 dark:text-rose-400'
                                                 }`}
@@ -1148,7 +1168,7 @@ export default function EInvoiceViewerValidator() {
                                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5">
                                         <div className="text-slate-600 dark:text-slate-400">VAT Sum Δ</div>
                                         <div
-                                            className={`mt-1 font-mono text-base font-bold ${activeInvoice.mathAudit.vatSumDelta === 0
+                                            className={`mt-1 font-mono text-base font-bold ${isDeltaWithinTolerance(activeInvoice.mathAudit.vatSumDelta)
                                                 ? 'text-emerald-700 dark:text-emerald-400'
                                                 : 'text-rose-700 dark:text-rose-400'
                                                 }`}
@@ -1159,7 +1179,7 @@ export default function EInvoiceViewerValidator() {
                                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5">
                                         <div className="text-slate-600 dark:text-slate-400">Gross Total Δ</div>
                                         <div
-                                            className={`mt-1 font-mono text-base font-bold ${activeInvoice.mathAudit.inclusiveDelta === 0
+                                            className={`mt-1 font-mono text-base font-bold ${isDeltaWithinTolerance(activeInvoice.mathAudit.inclusiveDelta)
                                                 ? 'text-emerald-700 dark:text-emerald-400'
                                                 : 'text-rose-700 dark:text-rose-400'
                                                 }`}
@@ -1170,7 +1190,7 @@ export default function EInvoiceViewerValidator() {
                                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5">
                                         <div className="text-slate-600 dark:text-slate-400">Payable Δ</div>
                                         <div
-                                            className={`mt-1 font-mono text-base font-bold ${activeInvoice.mathAudit.payableDelta === 0
+                                            className={`mt-1 font-mono text-base font-bold ${isDeltaWithinTolerance(activeInvoice.mathAudit.payableDelta)
                                                 ? 'text-emerald-700 dark:text-emerald-400'
                                                 : 'text-rose-700 dark:text-rose-400'
                                                 }`}
@@ -1476,7 +1496,11 @@ export default function EInvoiceViewerValidator() {
                                     </div>
                                 </div>
 
-                                <pre className="max-h-[480px] overflow-auto rounded-2xl bg-slate-950 p-4 text-[11px] leading-relaxed text-emerald-300 font-mono whitespace-pre-wrap break-all">
+                                <pre
+                                    tabIndex={0}
+                                    aria-label="Formatted e-invoice XML"
+                                    className={`max-h-[480px] overflow-auto rounded-2xl bg-slate-950 p-4 text-[11px] leading-relaxed text-emerald-300 font-mono whitespace-pre-wrap break-all ${FOCUS_RING}`}
+                                >
                                     {filteredXmlLines.length > 0
                                         ? filteredXmlLines.join('\n')
                                         : 'No XML lines match your filter.'}
