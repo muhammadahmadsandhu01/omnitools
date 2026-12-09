@@ -145,13 +145,46 @@ function getK8sDocLabel(doc: unknown, idx: number): string {
   return `Document #${idx + 1}`;
 }
 
+type TreeExpandMode = 'initial' | 'all' | 'none';
+
+function nodeMatchesQuery(
+  name: string,
+  value: unknown,
+  path: string,
+  query: string,
+  depth = 0
+): boolean {
+  if (!query) return true;
+  if (name.toLowerCase().includes(query) || path.toLowerCase().includes(query)) {
+    return true;
+  }
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return String(value ?? 'null').toLowerCase().includes(query);
+  }
+  if (depth > 20) return false;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (nodeMatchesQuery(`[${i}]`, value[i], `${path}[${i}]`, query, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (nodeMatchesQuery(k, v, `${path}.${k}`, query, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 interface TreeNodeProps {
   name: string;
   value: unknown;
   path: string;
   depth: number;
   searchQuery: string;
-  defaultExpanded: boolean;
+  expandMode: TreeExpandMode;
   expandGeneration: number;
   onCopyPath: (path: string) => void;
   onCopyValue: (val: unknown, path: string) => void;
@@ -164,35 +197,28 @@ const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
     path,
     depth,
     searchQuery,
-    defaultExpanded,
+    expandMode,
     expandGeneration,
     onCopyPath,
     onCopyValue,
   }) => {
     const isExpandable = value !== null && typeof value === 'object';
-    const [expanded, setExpanded] = useState<boolean>(
-      defaultExpanded ? depth < 2 : false
+    const [expanded, setExpanded] = useState<boolean>(() =>
+      expandMode === 'all' ? true : expandMode === 'none' ? false : depth < 2
     );
 
     useEffect(() => {
-      setExpanded(defaultExpanded ? depth < 4 : false);
-    }, [defaultExpanded, expandGeneration, depth]);
+      if (expandMode === 'all') setExpanded(true);
+      else if (expandMode === 'none') setExpanded(false);
+      else setExpanded(depth < 2);
+    }, [expandMode, expandGeneration, depth]);
 
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
-    const matchesSelfOrChild = useMemo(() => {
-      if (!normalizedQuery) return true;
-      if (name.toLowerCase().includes(normalizedQuery)) return true;
-      if (path.toLowerCase().includes(normalizedQuery)) return true;
-      if (!isExpandable) {
-        return String(value ?? 'null').toLowerCase().includes(normalizedQuery);
-      }
-      try {
-        return JSON.stringify(value).toLowerCase().includes(normalizedQuery);
-      } catch {
-        return true;
-      }
-    }, [normalizedQuery, name, path, isExpandable, value]);
+    const matchesSelfOrChild = useMemo(
+      () => nodeMatchesQuery(name, value, path, normalizedQuery),
+      [normalizedQuery, name, path, value]
+    );
 
     if (!matchesSelfOrChild) return null;
 
@@ -203,16 +229,16 @@ const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
 
       if (value === null || value === undefined) {
         displayVal = 'null';
-        valClass = 'text-slate-400 italic';
+        valClass = 'text-slate-500 dark:text-slate-400 italic';
         typeTag = 'null';
       } else if (typeof value === 'boolean') {
-        valClass = 'text-amber-600 dark:text-amber-400 font-semibold';
+        valClass = 'text-amber-700 dark:text-amber-400 font-semibold';
       } else if (typeof value === 'number') {
-        valClass = 'text-blue-600 dark:text-blue-400 font-semibold';
+        valClass = 'text-blue-700 dark:text-blue-400 font-semibold';
       } else if (typeof value === 'string') {
         if (value.startsWith(BIGINT_SENTINEL_PREFIX)) {
           displayVal = value.slice(BIGINT_SENTINEL_PREFIX.length);
-          valClass = 'text-purple-600 dark:text-purple-400 font-semibold';
+          valClass = 'text-purple-700 dark:text-purple-400 font-semibold';
           typeTag = 'bigint';
         } else {
           displayVal = `"${value.length > 96 ? `${value.slice(0, 96)}…` : value}"`;
@@ -227,16 +253,18 @@ const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
         >
           <div className="min-w-0 truncate">
             <span className="text-slate-800 dark:text-slate-200 font-semibold">{name}</span>
-            <span className="text-slate-400 mx-1">:</span>
+            <span className="text-slate-500 dark:text-slate-400 mx-1">:</span>
             <span className={valClass}>{displayVal}</span>
-            <span className="ml-2 text-[10px] text-slate-400 hidden sm:inline">({typeTag})</span>
+            <span className="ml-2 text-[10px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+              ({typeTag})
+            </span>
           </div>
           <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity shrink-0">
             <button
               type="button"
               onClick={() => onCopyPath(path)}
               title={`Copy JSONPath: ${path}`}
-              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-sans font-medium text-slate-700 dark:text-slate-200 hover:bg-blue-600 hover:text-white cursor-pointer"
+              className="min-h-[44px] sm:min-h-[24px] px-2 sm:px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-xs sm:text-[10px] font-sans font-medium text-slate-800 dark:text-slate-100 hover:bg-blue-700 hover:text-white cursor-pointer"
             >
               Path
             </button>
@@ -244,7 +272,7 @@ const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
               type="button"
               onClick={() => onCopyValue(value, path)}
               title="Copy value"
-              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-sans font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white cursor-pointer"
+              className="min-h-[44px] sm:min-h-[24px] px-2 sm:px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-xs sm:text-[10px] font-sans font-medium text-slate-800 dark:text-slate-100 hover:bg-emerald-700 hover:text-white cursor-pointer"
             >
               Val
             </button>
@@ -274,17 +302,17 @@ const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={openState}
-            className="flex items-center gap-1 min-w-0 text-left cursor-pointer"
+            className="min-h-[44px] sm:min-h-[24px] flex items-center gap-1 min-w-0 text-left cursor-pointer"
           >
             {openState ? (
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
             )}
             <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
               {name}
             </span>
-            <span className="text-[11px] text-slate-400 ml-1 shrink-0">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-1 shrink-0">
               {isArr ? `[${entries.length}]` : `{${entries.length}}`}
             </span>
           </button>
@@ -293,7 +321,7 @@ const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
               type="button"
               onClick={() => onCopyPath(path)}
               title={`Copy JSONPath: ${path}`}
-              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-sans font-medium text-slate-700 dark:text-slate-200 hover:bg-blue-600 hover:text-white cursor-pointer"
+              className="min-h-[44px] sm:min-h-[24px] px-2 sm:px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-xs sm:text-[10px] font-sans font-medium text-slate-800 dark:text-slate-100 hover:bg-blue-700 hover:text-white cursor-pointer"
             >
               Path
             </button>
@@ -301,7 +329,7 @@ const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
               type="button"
               onClick={() => onCopyValue(value, path)}
               title="Copy JSON subtree"
-              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-sans font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white cursor-pointer"
+              className="min-h-[44px] sm:min-h-[24px] px-2 sm:px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-xs sm:text-[10px] font-sans font-medium text-slate-800 dark:text-slate-100 hover:bg-emerald-700 hover:text-white cursor-pointer"
             >
               JSON
             </button>
@@ -317,7 +345,7 @@ const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
                 path={childPath}
                 depth={depth + 1}
                 searchQuery={searchQuery}
-                defaultExpanded={defaultExpanded}
+                expandMode={expandMode}
                 expandGeneration={expandGeneration}
                 onCopyPath={onCopyPath}
                 onCopyValue={onCopyValue}
@@ -351,8 +379,17 @@ export default function YamlJsonConverter() {
   const [highlightedLine, setHighlightedLine] = useState<number | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [treeSearch, setTreeSearch] = useState<string>('');
-  const [treeDefaultExpanded, setTreeDefaultExpanded] = useState<boolean>(true);
+  const [treeExpandMode, setTreeExpandMode] = useState<TreeExpandMode>('initial');
   const [treeExpandGen, setTreeExpandGen] = useState<number>(0);
+  const [multiDocFilter, setMultiDocFilter] = useState<string>('');
+  const [inputScrollTop, setInputScrollTop] = useState<number>(0);
+  const [outputScrollTop, setOutputScrollTop] = useState<number>(0);
+
+  const undoStackRef = useRef<UndoEntry[]>(undoStack);
+  useEffect(() => {
+    undoStackRef.current = undoStack;
+  }, [undoStack]);
+  const deferredTreeSearch = useDeferredValue(treeSearch);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const inputTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -446,15 +483,14 @@ export default function YamlJsonConverter() {
   );
 
   const handleUndo = useCallback(() => {
-    setUndoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setRawInput(last.rawInput);
-      setOptions((opts) => ({ ...opts, direction: last.direction }));
-      setHighlightedLine(null);
-      showToast(`Undid: ${last.label}`);
-      return prev.slice(0, -1);
-    });
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const last = stack[stack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRawInput(last.rawInput);
+    setOptions((opts) => ({ ...opts, direction: last.direction }));
+    setHighlightedLine(null);
+    showToast(`Undid: ${last.label}`);
   }, [showToast]);
 
   const updateOption = useCallback(
@@ -647,18 +683,30 @@ export default function YamlJsonConverter() {
       const ta = inputTextareaRef.current;
       if (!ta) return;
 
-      const lines = rawInput.split(/\r?\n/);
       let startIdx = 0;
-      for (let i = 0; i < safeLine - 1 && i < lines.length; i++) {
-        startIdx += lines[i].length + 1;
+      let currentLine = 1;
+      while (currentLine < safeLine && startIdx < rawInput.length) {
+        const nl = rawInput.indexOf('\n', startIdx);
+        if (nl === -1) {
+          startIdx = rawInput.length;
+          break;
+        }
+        startIdx = nl + 1;
+        currentLine++;
       }
-      const lineLen = (lines[safeLine - 1] || '').length;
+      let endIdx = rawInput.indexOf('\n', startIdx);
+      if (endIdx === -1) endIdx = rawInput.length;
+      if (endIdx > startIdx && rawInput[endIdx - 1] === '\r') {
+        endIdx--;
+      }
+
       ta.focus();
-      ta.setSelectionRange(startIdx, startIdx + lineLen);
+      ta.setSelectionRange(startIdx, endIdx);
 
       const lineHeight = 20;
       const targetScrollTop = Math.max(0, (safeLine - 4) * lineHeight);
       ta.scrollTop = targetScrollTop;
+      setInputScrollTop(targetScrollTop);
       if (inputGutterRef.current) {
         inputGutterRef.current.scrollTop = targetScrollTop;
       }
@@ -695,10 +743,25 @@ export default function YamlJsonConverter() {
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
+      const targetEl = e.target as HTMLElement | null;
+      const isEditableTarget = Boolean(
+        targetEl &&
+        (targetEl.tagName === 'TEXTAREA' ||
+          targetEl.tagName === 'INPUT' ||
+          targetEl.isContentEditable)
+      );
+
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !isEditableTarget) {
+        if (undoStackRef.current.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+        return;
+      }
       if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSwapDirection();
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
+      } else if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') {
         if (result.outputText) {
           e.preventDefault();
           void handleCopyOutput();
@@ -707,7 +770,7 @@ export default function YamlJsonConverter() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [snippetOpen, shortcutsOpen, handleSwapDirection, handleCopyOutput, result.outputText]);
+  }, [snippetOpen, shortcutsOpen, handleSwapDirection, handleCopyOutput, handleUndo, result.outputText]);
 
   const schemaLabelMap: Record<DevOpsSchemaType, string> = {
     auto: 'Auto-Detect',
@@ -810,7 +873,7 @@ export default function YamlJsonConverter() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => updateOption('direction', item.id)}
-                    className={`min-h-[38px] sm:min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${active
+                    className={`min-h-[44px] sm:min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${active
                         ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
@@ -864,7 +927,7 @@ export default function YamlJsonConverter() {
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Options</span>
               {nonDefaultOptionsCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+                <span className="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">
                   {nonDefaultOptionsCount}
                 </span>
               )}
@@ -880,6 +943,7 @@ export default function YamlJsonConverter() {
                 setShortcutsOpen(false);
               }}
               aria-expanded={snippetOpen}
+              aria-label="CLI and code snippets"
               title="Copy equivalent CLI / Node / Python code"
               className={`min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${snippetOpen
                   ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
@@ -911,6 +975,8 @@ export default function YamlJsonConverter() {
               type="button"
               onClick={handleClear}
               disabled={!rawInput}
+              aria-label="Clear input"
+              title="Clear input"
               className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 disabled:opacity-40 transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -931,7 +997,7 @@ export default function YamlJsonConverter() {
                 type="button"
                 onClick={() => handleLoadSample(preset.id)}
                 title={preset.description}
-                className="min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/60 dark:hover:text-blue-300 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/60 dark:hover:text-blue-300 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer"
               >
                 {preset.badge}
               </button>
@@ -939,7 +1005,7 @@ export default function YamlJsonConverter() {
           </div>
 
           {/* Active Spec Summary Pills (Quick glance when Options drawer is collapsed) */}
-          <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-500 dark:text-slate-400">
             <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono">
               YAML {options.yamlSpec}
             </span>
@@ -962,7 +1028,7 @@ export default function YamlJsonConverter() {
               <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
                 <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                 <span>Advanced Spec, BigInt &amp; DevOps Linter Settings</span>
-                <span className="text-[10px] font-mono font-normal text-slate-400">
+                <span className="text-[10px] font-mono font-normal text-slate-500 dark:text-slate-400">
                   v{YAML_JSON_ENGINE_VERSION}
                 </span>
               </div>
@@ -990,7 +1056,7 @@ export default function YamlJsonConverter() {
                   id="kt-yj-yaml-spec"
                   value={options.yamlSpec}
                   onChange={(e) => updateOption('yamlSpec', e.target.value as YamlSpecVersion)}
-                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-base sm:text-xs font-medium text-slate-900 dark:text-white"
                 >
                   <option value="1.2">YAML 1.2 Core (Safe — NO stays &quot;NO&quot;)</option>
                   <option value="1.1">YAML 1.1 Legacy (NO → false, 0755 → 493)</option>
@@ -1010,7 +1076,7 @@ export default function YamlJsonConverter() {
                   onChange={(e) =>
                     updateOption('multiDocMode', e.target.value as MultiDocOutputMode)
                   }
-                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-base sm:text-xs font-medium text-slate-900 dark:text-white"
                 >
                   <option value="json_array">JSON Array ([doc1, doc2])</option>
                   <option value="ndjson">NDJSON / JSON Lines (1 doc/line)</option>
@@ -1031,7 +1097,7 @@ export default function YamlJsonConverter() {
                   onChange={(e) =>
                     updateOption('bigintMode', e.target.value as BigIntHandlingMode)
                   }
-                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-base sm:text-xs font-medium text-slate-900 dark:text-white"
                 >
                   <option value="exact_number">Exact Unquoted Number (No Rounding)</option>
                   <option value="string_preserve">Convert BigInt to String (&quot;9007...&quot;)</option>
@@ -1052,7 +1118,7 @@ export default function YamlJsonConverter() {
                   onChange={(e) =>
                     updateOption('devOpsSchema', e.target.value as DevOpsSchemaType)
                   }
-                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-base sm:text-xs font-medium text-slate-900 dark:text-white"
                 >
                   <option value="auto">Auto-Detect (K8s / Docker / GHA / OpenAPI)</option>
                   <option value="kubernetes">Force Kubernetes Manifest Linter</option>
@@ -1076,7 +1142,7 @@ export default function YamlJsonConverter() {
                   onChange={(e) =>
                     updateOption('indentSpaces', Number(e.target.value) as 0 | 2 | 4)
                   }
-                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-base sm:text-xs font-medium text-slate-900 dark:text-white"
                 >
                   <option value={2}>2 Spaces</option>
                   <option value={4}>4 Spaces</option>
@@ -1097,7 +1163,7 @@ export default function YamlJsonConverter() {
                   onChange={(e) =>
                     updateOption('yamlQuoteStyle', e.target.value as YamlQuoteStyle)
                   }
-                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-base sm:text-xs font-medium text-slate-900 dark:text-white"
                 >
                   <option value="minimal">Minimal Quotes (Idiomatic)</option>
                   <option value="double">Double Quotes (&quot;...&quot;)</option>
@@ -1142,7 +1208,7 @@ export default function YamlJsonConverter() {
                     type="button"
                     aria-pressed={isOn}
                     onClick={() => updateOption(toggle.key, !isOn)}
-                    className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${isOn
+                    className={`min-h-[44px] sm:min-h-[32px] px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${isOn
                         ? toggle.activeCls
                         : 'bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
                       }`}
@@ -1173,7 +1239,7 @@ export default function YamlJsonConverter() {
                     type="button"
                     aria-pressed={snippetLang === lang}
                     onClick={() => setSnippetLang(lang)}
-                    className={`min-h-[34px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-semibold border cursor-pointer ${snippetLang === lang
+                    className={`min-h-[44px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-semibold border cursor-pointer ${snippetLang === lang
                         ? 'bg-indigo-600 border-indigo-600 text-white'
                         : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                       }`}
@@ -1186,7 +1252,7 @@ export default function YamlJsonConverter() {
                   onClick={() =>
                     void handleCopyCustom(cliSnippetCode, 'cli_snippet', `${snippetLang} snippet`)
                   }
-                  className="min-h-[34px] sm:min-h-[28px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[28px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
                 >
                   {copiedId === 'cli_snippet' ? (
                     <Check className="w-3.5 h-3.5" />
@@ -1215,9 +1281,15 @@ export default function YamlJsonConverter() {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[11px]">
-                  Ctrl/⌘ + Shift + C
+                  Ctrl/⌘ + Alt + C
                 </kbd>
                 Copy Output
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[11px]">
+                  Ctrl/⌘ + Z
+                </kbd>
+                Undo Action (outside editor)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[11px]">
@@ -1299,7 +1371,7 @@ export default function YamlJsonConverter() {
                   ? 'YAML Input'
                   : 'JSON / JSONC Input'}
               </span>
-              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-500 dark:text-slate-400">
                 {inputLineCount}L · {formatBytes(result.metrics.inputBytes)}
               </span>
               {isComputing && (
@@ -1324,7 +1396,7 @@ export default function YamlJsonConverter() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[30px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Upload File</span>
@@ -1332,33 +1404,49 @@ export default function YamlJsonConverter() {
             </div>
           </div>
 
-          {/* Synchronized Line-Number Gutter + Input Textarea */}
+          {/* Virtualized Synchronized Line-Number Gutter + Input Textarea */}
           <div className="flex flex-1 min-h-[380px] sm:min-h-[430px] max-h-[540px] bg-white dark:bg-slate-950/60 overflow-hidden">
-            <div
-              ref={inputGutterRef}
-              aria-hidden="true"
-              className="kt-yj-gutter w-11 shrink-0 py-3 pr-2 pl-1 text-right font-mono text-[11px] text-slate-400 dark:text-slate-600 bg-slate-50/70 dark:bg-slate-900/70 border-r border-slate-200/80 dark:border-slate-800 overflow-hidden"
-            >
-              {Array.from({ length: inputLineCount }, (_, idx) => {
-                const ln = idx + 1;
-                const isErrLine =
-                  !result.isValid && firstFatalError?.line === ln;
-                const isHiLine = highlightedLine === ln;
-                return (
+            {(() => {
+              const startLine = Math.max(1, Math.floor(inputScrollTop / 20) - 4);
+              const endLine = Math.min(inputLineCount, startLine + 36);
+              const visibleLines: number[] = [];
+              for (let ln = startLine; ln <= endLine; ln++) visibleLines.push(ln);
+              return (
+                <div
+                  ref={inputGutterRef}
+                  aria-hidden="true"
+                  className="kt-yj-gutter w-11 shrink-0 py-3 pr-2 pl-1 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/70 border-r border-slate-200/80 dark:border-slate-800 overflow-hidden"
+                >
                   <div
-                    key={ln}
-                    className={`pr-1 rounded-xs ${isErrLine
-                        ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold'
-                        : isHiLine
-                          ? 'bg-blue-500/20 text-blue-700 dark:text-blue-300 font-bold'
-                          : ''
-                      }`}
+                    className="relative"
+                    style={{ height: `${inputLineCount * 20}px` }}
                   >
-                    {ln}
+                    <div
+                      style={{ transform: `translateY(${(startLine - 1) * 20}px)` }}
+                    >
+                      {visibleLines.map((ln) => {
+                        const isErrLine =
+                          !result.isValid && firstFatalError?.line === ln;
+                        const isHiLine = highlightedLine === ln;
+                        return (
+                          <div
+                            key={ln}
+                            className={`pr-1 rounded-xs ${isErrLine
+                                ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold'
+                                : isHiLine
+                                  ? 'bg-blue-500/20 text-blue-700 dark:text-blue-300 font-bold'
+                                  : ''
+                              }`}
+                          >
+                            {ln}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })()}
 
             <textarea
               ref={inputTextareaRef}
@@ -1368,8 +1456,10 @@ export default function YamlJsonConverter() {
                 if (highlightedLine !== null) setHighlightedLine(null);
               }}
               onScroll={(e) => {
+                const top = e.currentTarget.scrollTop;
+                setInputScrollTop(top);
                 if (inputGutterRef.current) {
-                  inputGutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                  inputGutterRef.current.scrollTop = top;
                 }
               }}
               spellCheck={false}
@@ -1381,7 +1471,7 @@ export default function YamlJsonConverter() {
                   : 'JSON or JSONC source input editor'
               }
               placeholder="Paste YAML, Kubernetes manifests, Docker Compose, GitHub Actions, or JSON/JSONC here — or drop a file..."
-              className="kt-yj-editor w-full flex-1 p-3 font-mono text-[15px] sm:text-xs bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none resize-none whitespace-pre overflow-auto"
+              className="kt-yj-editor w-full flex-1 p-3 font-mono text-base sm:text-xs bg-transparent text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 resize-none whitespace-pre overflow-auto"
             />
           </div>
 
@@ -1404,7 +1494,7 @@ export default function YamlJsonConverter() {
               <button
                 type="button"
                 onClick={() => jumpToInputLine(firstFatalError.line)}
-                className="min-h-[36px] sm:min-h-[28px] shrink-0 inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                className="min-h-[44px] sm:min-h-[28px] shrink-0 inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
               >
                 <Crosshair className="w-3 h-3" />
                 Line {firstFatalError.line}
@@ -1479,7 +1569,7 @@ export default function YamlJsonConverter() {
                     tabIndex={isSelected ? 0 : -1}
                     onClick={() => setActiveTab(tabId)}
                     onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                    className={`min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${isSelected
+                    className={`min-h-[44px] sm:min-h-[30px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${isSelected
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
                       }`}
@@ -1488,7 +1578,7 @@ export default function YamlJsonConverter() {
                     <span>{label}</span>
                     {badge !== null && (
                       <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${isSelected ? 'bg-white/20 text-white' : badgeTone
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${isSelected ? 'bg-white/20 text-white' : badgeTone
                           }`}
                       >
                         {badge}
@@ -1511,7 +1601,7 @@ export default function YamlJsonConverter() {
                     type="button"
                     aria-pressed={outputViewMode === 'code'}
                     onClick={() => setOutputViewMode('code')}
-                    className={`min-h-[32px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold cursor-pointer ${outputViewMode === 'code'
+                    className={`min-h-[44px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold cursor-pointer ${outputViewMode === 'code'
                         ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-400'
                       }`}
@@ -1523,7 +1613,7 @@ export default function YamlJsonConverter() {
                     type="button"
                     aria-pressed={outputViewMode === 'tree'}
                     onClick={() => setOutputViewMode('tree')}
-                    className={`min-h-[32px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold cursor-pointer ${outputViewMode === 'tree'
+                    className={`min-h-[44px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold cursor-pointer ${outputViewMode === 'tree'
                         ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-400'
                       }`}
@@ -1538,8 +1628,8 @@ export default function YamlJsonConverter() {
                 type="button"
                 onClick={() => void handleCopyOutput()}
                 disabled={!result.outputText}
-                title="Copy Output (Ctrl/Cmd+Shift+C)"
-                className="min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40 cursor-pointer"
+                title="Copy Output (Ctrl/Cmd+Alt+C)"
+                className="min-h-[44px] sm:min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40 cursor-pointer"
               >
                 {copiedId === 'main_output' ? (
                   <Check className="w-3.5 h-3.5" />
@@ -1553,7 +1643,7 @@ export default function YamlJsonConverter() {
                 type="button"
                 onClick={handleDownloadOutput}
                 disabled={!result.outputText}
-                className="min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white disabled:opacity-40 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white disabled:opacity-40 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>
@@ -1592,7 +1682,7 @@ export default function YamlJsonConverter() {
                         key={preset.id}
                         type="button"
                         onClick={() => handleLoadSample(preset.id)}
-                        className="min-h-[36px] px-3 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[34px] px-3 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 cursor-pointer"
                       >
                         Try {preset.badge}
                       </button>
@@ -1601,17 +1691,34 @@ export default function YamlJsonConverter() {
                 </div>
               ) : outputViewMode === 'code' ? (
                 <div className="flex flex-1 overflow-hidden bg-slate-50/40 dark:bg-slate-950/50">
-                  <div
-                    ref={outputGutterRef}
-                    aria-hidden="true"
-                    className="kt-yj-gutter w-11 shrink-0 py-3 pr-2 pl-1 text-right font-mono text-[11px] text-slate-400 dark:text-slate-600 bg-slate-100/70 dark:bg-slate-900/70 border-r border-slate-200/80 dark:border-slate-800 overflow-hidden"
-                  >
-                    {Array.from({ length: outputLineCount }, (_, idx) => (
-                      <div key={idx + 1} className="pr-1">
-                        {idx + 1}
+                  {(() => {
+                    const outStart = Math.max(1, Math.floor(outputScrollTop / 20) - 4);
+                    const outEnd = Math.min(outputLineCount, outStart + 36);
+                    const outVisible: number[] = [];
+                    for (let ln = outStart; ln <= outEnd; ln++) outVisible.push(ln);
+                    return (
+                      <div
+                        ref={outputGutterRef}
+                        aria-hidden="true"
+                        className="kt-yj-gutter w-11 shrink-0 py-3 pr-2 pl-1 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-900/70 border-r border-slate-200/80 dark:border-slate-800 overflow-hidden"
+                      >
+                        <div
+                          className="relative"
+                          style={{ height: `${outputLineCount * 20}px` }}
+                        >
+                          <div
+                            style={{ transform: `translateY(${(outStart - 1) * 20}px)` }}
+                          >
+                            {outVisible.map((ln) => (
+                              <div key={ln} className="pr-1">
+                                {ln}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })()}
                   <textarea
                     ref={outputTextareaRef}
                     readOnly
@@ -1621,8 +1728,10 @@ export default function YamlJsonConverter() {
                         : '// Fix the syntax error highlighted on the left to generate valid output.'
                     }
                     onScroll={(e) => {
+                      const top = e.currentTarget.scrollTop;
+                      setOutputScrollTop(top);
                       if (outputGutterRef.current) {
-                        outputGutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                        outputGutterRef.current.scrollTop = top;
                       }
                     }}
                     spellCheck={false}
@@ -1631,61 +1740,65 @@ export default function YamlJsonConverter() {
                         ? 'Converted JSON output'
                         : 'Converted YAML output'
                     }
-                    className="kt-yj-editor w-full flex-1 p-3 font-mono text-[15px] sm:text-xs bg-transparent text-slate-900 dark:text-emerald-100 focus:outline-none resize-none whitespace-pre overflow-auto"
+                    className="kt-yj-editor w-full flex-1 p-3 font-mono text-base sm:text-xs bg-transparent text-slate-900 dark:text-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 resize-none whitespace-pre overflow-auto"
                   />
                 </div>
               ) : (
                 <div className="flex-1 flex flex-col overflow-hidden bg-white dark:bg-slate-950/50">
                   <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-900/60">
                     <div className="relative flex-1 min-w-[160px]">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="search"
                         value={treeSearch}
                         onChange={(e) => setTreeSearch(e.target.value)}
                         aria-label="Filter tree keys or values"
                         placeholder="Filter keys, paths, or values..."
-                        className="w-full min-h-[34px] sm:min-h-[28px] pl-8 pr-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100"
+                        className="w-full min-h-[44px] sm:min-h-[28px] pl-8 pr-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-base sm:text-xs text-slate-800 dark:text-slate-100"
                       />
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
-                          setTreeDefaultExpanded(true);
+                          setTreeExpandMode('all');
                           setTreeExpandGen((g) => g + 1);
                         }}
-                        className="min-h-[32px] sm:min-h-[26px] px-2 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[26px] px-2.5 rounded-md text-xs sm:text-[11px] font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
                       >
-                        Expand
+                        Expand All
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          setTreeDefaultExpanded(false);
+                          setTreeExpandMode('none');
                           setTreeExpandGen((g) => g + 1);
                         }}
-                        className="min-h-[32px] sm:min-h-[26px] px-2 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[26px] px-2.5 rounded-md text-xs sm:text-[11px] font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
                       >
                         Collapse
                       </button>
                     </div>
                   </div>
                   <div className="flex-1 overflow-y-auto p-2.5">
-                    {treeRootValue !== null ? (
+                    {!result.isValid ? (
+                      <div className="p-6 text-center text-xs text-rose-700 dark:text-rose-300">
+                        Fix the syntax error highlighted on the left to inspect the parsed tree.
+                      </div>
+                    ) : treeRootValue !== null ? (
                       <JsonTreeNode
                         name={result.documents.length > 1 ? `Stream (${result.documents.length} docs)` : 'root'}
                         value={treeRootValue}
                         path="$"
                         depth={0}
-                        searchQuery={treeSearch}
-                        defaultExpanded={treeDefaultExpanded}
+                        searchQuery={deferredTreeSearch}
+                        expandMode={treeExpandMode}
                         expandGeneration={treeExpandGen}
                         onCopyPath={handleCopyTreePath}
                         onCopyValue={handleCopyTreeValue}
                       />
                     ) : (
-                      <p className="text-xs text-slate-500 p-4 text-center">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 p-4 text-center">
                         No parsed tree available.
                       </p>
                     )}
@@ -1781,14 +1894,14 @@ export default function YamlJsonConverter() {
                       onClick={() =>
                         updateOption('yamlSpec', options.yamlSpec === '1.2' ? '1.1' : '1.2')
                       }
-                      className="min-h-[34px] sm:min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 cursor-pointer"
                     >
                       Preview YAML {options.yamlSpec === '1.2' ? '1.1' : '1.2'}
                     </button>
                     <button
                       type="button"
                       onClick={handleAutoQuoteNorwayTraps}
-                      className="min-h-[34px] sm:min-h-[28px] inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[28px] inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-semibold bg-amber-700 hover:bg-amber-800 text-white cursor-pointer"
                     >
                       <Wand2 className="w-3 h-3" />
                       Auto-Quote All
@@ -1845,7 +1958,7 @@ export default function YamlJsonConverter() {
                           </div>
                         </div>
                       </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-500 dark:text-slate-400">
                         {trap.reason}
                       </p>
                     </div>
@@ -1926,58 +2039,105 @@ export default function YamlJsonConverter() {
             </div>
           )}
 
-          {/* TAB 5: MULTI-DOC STREAM EXPLORER (P2-2: K8s Labels + Per-Doc Copy/Download) */}
+          {/* TAB 5: MULTI-DOC STREAM EXPLORER (P2-2: K8s Labels + Quick Filter + Per-Doc Copy/Download) */}
           {activeTab === 'multi_doc_explorer' && result.documents.length > 1 && (
             <div
               id="kt-yj-panel-multi_doc_explorer"
               role="tabpanel"
               aria-labelledby="kt-yj-tab-multi_doc_explorer"
-              className="p-4 space-y-3 overflow-y-auto min-h-[380px] sm:min-h-[430px] max-h-[540px]"
+              className="flex-1 flex flex-col overflow-hidden min-h-[380px] sm:min-h-[430px] max-h-[540px]"
             >
-              {result.documents.map((doc, idx) => {
-                const docLabel = getK8sDocLabel(doc, idx);
-                const formattedDoc = formatJsonOutput(
-                  [doc],
-                  { ...options, multiDocMode: 'first_document' },
-                  options.preserveCommentsAsJsonc && idx === 0 ? result.comments : []
-                );
-                const copyKey = `doc-${idx}`;
+              {(() => {
+                const q = multiDocFilter.trim().toLowerCase();
+                const docEntries = result.documents.map((doc, idx) => {
+                  const docLabel = getK8sDocLabel(doc, idx);
+                  const formattedDoc = formatJsonOutput(
+                    [doc],
+                    { ...options, multiDocMode: 'first_document' },
+                    options.preserveCommentsAsJsonc && idx === 0 ? result.comments : []
+                  );
+                  return { doc, idx, docLabel, formattedDoc };
+                });
+                const filteredDocs = q
+                  ? docEntries.filter(
+                    (item) =>
+                      item.docLabel.toLowerCase().includes(q) ||
+                      item.formattedDoc.toLowerCase().includes(q)
+                  )
+                  : docEntries;
+
                 return (
-                  <div
-                    key={idx}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
-                  >
-                    <div className="px-3 py-2 bg-slate-100 dark:bg-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
-                      <span className="truncate">{docLabel}</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyCustom(formattedDoc, copyKey, docLabel)}
-                          className="min-h-[32px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
-                        >
-                          {copiedId === copyKey ? (
-                            <Check className="w-3 h-3 text-emerald-500" />
-                          ) : (
-                            <Copy className="w-3 h-3" />
-                          )}
-                          Copy
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadSingleDoc(formattedDoc, idx, docLabel)}
-                          className="min-h-[32px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold bg-slate-800 dark:bg-slate-700 text-white hover:bg-slate-900 cursor-pointer"
-                        >
-                          <Download className="w-3 h-3" />
-                          .JSON
-                        </button>
+                  <>
+                    <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-900/60">
+                      <div className="relative flex-1 min-w-[180px]">
+                        <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="search"
+                          value={multiDocFilter}
+                          onChange={(e) => setMultiDocFilter(e.target.value)}
+                          aria-label="Filter documents by kind, name, or content"
+                          placeholder="Filter by kind, name, or content..."
+                          className="w-full min-h-[44px] sm:min-h-[28px] pl-8 pr-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-base sm:text-xs text-slate-800 dark:text-slate-100"
+                        />
                       </div>
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                        Showing {filteredDocs.length} of {docEntries.length}
+                      </span>
                     </div>
-                    <pre className="p-3 text-[11px] font-mono bg-slate-50/70 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 overflow-x-auto max-h-56">
-                      {formattedDoc}
-                    </pre>
-                  </div>
+
+                    <div className="p-4 space-y-3 overflow-y-auto flex-1">
+                      {filteredDocs.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-8">
+                          No documents match &quot;{multiDocFilter}&quot;.
+                        </p>
+                      ) : (
+                        filteredDocs.map(({ idx, docLabel, formattedDoc }) => {
+                          const copyKey = `doc-${idx}`;
+                          return (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+                            >
+                              <div className="px-3 py-2 bg-slate-100 dark:bg-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                                <span className="truncate">{docLabel}</span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCopyCustom(formattedDoc, copyKey, docLabel)
+                                    }
+                                    className="min-h-[44px] sm:min-h-[26px] inline-flex items-center gap-1 px-2.5 sm:px-2 rounded-md text-xs sm:text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
+                                  >
+                                    {copiedId === copyKey ? (
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                    Copy
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleDownloadSingleDoc(formattedDoc, idx, docLabel)
+                                    }
+                                    className="min-h-[44px] sm:min-h-[26px] inline-flex items-center gap-1 px-2.5 sm:px-2 rounded-md text-xs sm:text-[11px] font-semibold bg-slate-800 dark:bg-slate-700 text-white hover:bg-slate-900 cursor-pointer"
+                                  >
+                                    <Download className="w-3 h-3" />
+                                    .JSON
+                                  </button>
+                                </div>
+                              </div>
+                              <pre className="p-3 text-[11px] font-mono bg-slate-50/70 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 overflow-x-auto max-h-56">
+                                {formattedDoc}
+                              </pre>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
                 );
-              })}
+              })()}
             </div>
           )}
         </div>
@@ -2001,7 +2161,7 @@ export default function YamlJsonConverter() {
             >
               {result.isValid ? 'Valid' : `${result.metrics.errorsCount} Error(s)`}
             </span>
-            <span className="text-slate-400">·</span>
+            <span className="text-slate-500 dark:text-slate-400">·</span>
             <span className="text-slate-600 dark:text-slate-300">
               {schemaLabelMap[result.metrics.detectedSchema]}
             </span>
@@ -2052,7 +2212,7 @@ export default function YamlJsonConverter() {
               <button
                 type="button"
                 onClick={handleAutoQuoteNorwayTraps}
-                className="min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold bg-amber-700 hover:bg-amber-800 text-white shadow-xs transition-colors cursor-pointer"
               >
                 <Wand2 className="w-3.5 h-3.5" />
                 Auto-Quote {result.metrics.norwayTrapsCount} Norway Trap
@@ -2064,7 +2224,7 @@ export default function YamlJsonConverter() {
             type="button"
             onClick={handleExportCsv}
             title="Export CWE-1236 Safe Audit CSV"
-            className="min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Audit .CSV
@@ -2074,7 +2234,7 @@ export default function YamlJsonConverter() {
             type="button"
             onClick={handleExportXlsx}
             title="Export 3-Sheet Excel Audit Workbook"
-            className="min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+            className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-xl text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             Audit .XLSX

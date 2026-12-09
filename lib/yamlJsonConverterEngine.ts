@@ -797,6 +797,16 @@ export function parseYamlScalar(
 // 5. FLOW COLLECTION PARSER (`[1, 2, { a: b }]` & `{ x: 1, y: [2, 3] }`)
 // ============================================================================
 
+function unescapeYamlKey(rawKey: string): { cleanKey: string; isQuoted: boolean } {
+  if (rawKey.length >= 2 && rawKey.startsWith('"') && rawKey.endsWith('"')) {
+    return { cleanKey: unescapeDoubleQuotedYaml(rawKey.slice(1, -1)), isQuoted: true };
+  }
+  if (rawKey.length >= 2 && rawKey.startsWith("'") && rawKey.endsWith("'")) {
+    return { cleanKey: rawKey.slice(1, -1).replace(/''/g, "'"), isQuoted: true };
+  }
+  return { cleanKey: rawKey, isQuoted: false };
+}
+
 function splitTopLevelFlowItems(inner: string): string[] {
   const items: string[] = [];
   let current = '';
@@ -897,7 +907,7 @@ function parseYamlFlowCollection(
       if (colonIdx === -1) {
         obj[part] = null;
       } else {
-        const rawK = part.slice(0, colonIdx).trim().replace(/^['"]|['"]$/g, '');
+        const { cleanKey: rawK } = unescapeYamlKey(part.slice(0, colonIdx).trim());
         const rawV = part.slice(colonIdx + 1).trim();
         obj[rawK] = parseYamlScalar(
           rawV,
@@ -1170,11 +1180,17 @@ export function parseYamlStream(
     let effectiveRawLine = codePart;
     let effectiveTrimmed = cleanTrimmed;
 
-    if (
-      (valPart.startsWith('[') && !valPart.endsWith(']')) ||
-      (valPart.startsWith('{') && !valPart.endsWith('}'))
-    ) {
-      const openChar = valPart[0];
+    const seqFlowMatch = colonPos === -1 ? cleanTrimmed.match(/^(-\s+)([\[{].*)$/) : null;
+    const flowPrefix =
+      colonPos >= 0
+        ? cleanTrimmed.slice(0, colonPos + 1) + ' '
+        : seqFlowMatch
+          ? seqFlowMatch[1]
+          : '';
+    const flowCandidate = seqFlowMatch ? seqFlowMatch[2].trim() : valPart;
+
+    if (flowCandidate.startsWith('[') || flowCandidate.startsWith('{')) {
+      const openChar = flowCandidate[0];
       const closeChar = openChar === '[' ? ']' : '}';
       const countFlowBalance = (segment: string): number => {
         let depth = 0;
@@ -1207,49 +1223,65 @@ export function parseYamlStream(
         return depth;
       };
 
-      let flowDepth = countFlowBalance(valPart);
-      let combinedVal = valPart;
-      let lookIdx = idx;
+      let flowDepth = countFlowBalance(flowCandidate);
+      if (flowDepth !== 0 || !flowCandidate.endsWith(closeChar)) {
+        let combinedVal = flowCandidate;
+        let lookIdx = idx;
 
-      while (flowDepth > 0 && lookIdx + 1 < allRawLines.length) {
-        lookIdx++;
-        const nextNorm = allRawLines[lookIdx].replace(/^[ \t]+/, (m: string) => m.replace(/\t/g, '  '));
-        const nextTrim = nextNorm.trim();
-        if (nextNorm.match(/^ */)?.[0].length === 0 && /^---(?:\s+#.*|\s*)$/.test(nextTrim)) {
-          lookIdx--;
-          break;
+        while (flowDepth > 0 && lookIdx + 1 < allRawLines.length) {
+          lookIdx++;
+          const nextRaw = allRawLines[lookIdx];
+          if (/^\s*\t/.test(nextRaw)) {
+            const nextTabCol = nextRaw.indexOf('\t') + 1;
+            diagnosticsOut.push({
+              id: `yaml-tab-${lookIdx + 1}`,
+              severity: 'error',
+              code: 'YAML_TAB_INDENTATION',
+              message: `YAML forbids Tab characters (\\t) for indentation (found at line ${lookIdx + 1}, column ${nextTabCol}).`,
+              line: lookIdx + 1,
+              column: nextTabCol,
+              keyPath: '$',
+              snippet: nextRaw.replace(/\t/g, '→   '),
+              suggestion: 'Replace leading Tab characters with spaces (2 or 4 spaces).',
+            });
+          }
+          const nextNorm = nextRaw.replace(/^[ \t]+/, (m: string) => m.replace(/\t/g, '  '));
+          const nextTrim = nextNorm.trim();
+          if (nextNorm.match(/^ */)?.[0].length === 0 && /^---(?:\s+#.*|\s*)$/.test(nextTrim)) {
+            lookIdx--;
+            break;
+          }
+          const { codePart: nextCode, commentText: nextComment } = stripInlineYamlComment(nextNorm);
+          if (nextComment) {
+            commentsOut.push({
+              line: lookIdx + 1,
+              keyPath: `line_${lookIdx + 1}`,
+              text: nextComment,
+            });
+          }
+          const nextClean = nextCode.trim();
+          if (!nextClean) continue;
+          combinedVal += ' ' + nextClean;
+          flowDepth += countFlowBalance(nextClean);
         }
-        const { codePart: nextCode, commentText: nextComment } = stripInlineYamlComment(nextNorm);
-        if (nextComment) {
-          commentsOut.push({
-            line: lookIdx + 1,
-            keyPath: `line_${lookIdx + 1}`,
-            text: nextComment,
+
+        if (flowDepth === 0 && combinedVal.endsWith(closeChar)) {
+          effectiveTrimmed = `${flowPrefix}${combinedVal}`;
+          effectiveRawLine = ' '.repeat(indent) + effectiveTrimmed;
+          idx = lookIdx;
+        } else {
+          diagnosticsOut.push({
+            id: `yaml-unclosed-flow-${lineNum}`,
+            severity: 'error',
+            code: 'YAML_UNCLOSED_FLOW_COLLECTION',
+            message: `Unclosed flow collection ('${openChar}') on line ${lineNum}.`,
+            line: lineNum,
+            column: indent + 1,
+            keyPath: '$',
+            snippet: rawLine,
+            suggestion: `Add the closing '${closeChar}' bracket.`,
           });
         }
-        const nextClean = nextCode.trim();
-        if (!nextClean) continue;
-        combinedVal += ' ' + nextClean;
-        flowDepth += countFlowBalance(nextClean);
-      }
-
-      if (flowDepth === 0 && combinedVal.endsWith(closeChar)) {
-        const prefix = colonPos >= 0 ? cleanTrimmed.slice(0, colonPos + 1) + ' ' : '';
-        effectiveTrimmed = `${prefix}${combinedVal}`;
-        effectiveRawLine = ' '.repeat(indent) + effectiveTrimmed;
-        idx = lookIdx;
-      } else {
-        diagnosticsOut.push({
-          id: `yaml-unclosed-flow-${lineNum}`,
-          severity: 'error',
-          code: 'YAML_UNCLOSED_FLOW_COLLECTION',
-          message: `Unclosed flow collection ('${openChar}') on line ${lineNum}.`,
-          line: lineNum,
-          column: indent + 1,
-          keyPath: '$',
-          snippet: rawLine,
-          suggestion: `Add the closing '${closeChar}' bracket.`,
-        });
       }
     }
 
@@ -1476,7 +1508,7 @@ export function parseYamlStream(
           // 4. Compact in-line mapping inside sequence (`- name: web` followed by indented keys)
           const colonIdx = findUnquotedColonIndex(restAfterAnchor);
           if (colonIdx !== -1) {
-            const kRaw = restAfterAnchor.slice(0, colonIdx).trim().replace(/^['"]|['"]$/g, '');
+            const { cleanKey: kRaw } = unescapeYamlKey(restAfterAnchor.slice(0, colonIdx).trim());
             const vRaw = restAfterAnchor.slice(colonIdx + 1).trim();
             const itemObj: Record<string, unknown> = {};
 
@@ -1604,21 +1636,7 @@ export function parseYamlStream(
         }
 
         const rawKey = line.trimmed.slice(0, colonIdx).trim();
-        const isDoubleQuotedKey =
-          rawKey.length >= 2 && rawKey.startsWith('"') && rawKey.endsWith('"');
-        const isSingleQuotedKey =
-          rawKey.length >= 2 && rawKey.startsWith("'") && rawKey.endsWith("'");
-        const isQuotedKey = isDoubleQuotedKey || isSingleQuotedKey;
-        let cleanKey = rawKey;
-        if (isDoubleQuotedKey) {
-          try {
-            cleanKey = JSON.parse(rawKey);
-          } catch {
-            cleanKey = rawKey.slice(1, -1);
-          }
-        } else if (isSingleQuotedKey) {
-          cleanKey = rawKey.slice(1, -1).replace(/''/g, "'");
-        }
+        const { cleanKey, isQuoted: isQuotedKey } = unescapeYamlKey(rawKey);
         let effectiveKey = cleanKey;
         let rawVal = line.trimmed.slice(colonIdx + 1).trim();
         const propPath = keyPath === '$' ? `$.${cleanKey}` : `${keyPath}.${cleanKey}`;
@@ -1862,7 +1880,8 @@ function formatYamlStringScalar(str: string, quoteStyle: YamlQuoteStyle, indentS
     const chomp = !str.endsWith('\n') ? '-' : str.endsWith('\n\n') ? '+' : '';
     const bodyStr = chomp === '-' ? str : str.slice(0, -1);
     const lines = bodyStr.split('\n');
-    const indentIndicator = lines[0]?.startsWith(' ') ? '2' : '';
+    const firstNonEmpty = lines.find((l) => l.length > 0);
+    const indentIndicator = firstNonEmpty?.startsWith(' ') ? '2' : '';
     const rendered = lines
       .map((l) => (l === '' ? '' : `${indentStr}  ${l}`))
       .join('\n');
@@ -1885,8 +1904,8 @@ export function serializeToYaml(
   const step = options.indentSpaces === 4 ? 4 : 2;
   const target = options.sortKeys ? sortObjectKeysDeep(value) : value;
 
-  function renderNode(node: unknown, depth: number): string {
-    const pad = ' '.repeat(depth * step);
+  function renderNode(node: unknown, depth: number, scalarIndentOverride?: string): string {
+    const pad = scalarIndentOverride ?? ' '.repeat(depth * step);
 
     if (node === null || node === undefined) return 'null';
     if (typeof node === 'boolean' || typeof node === 'number') return String(node);
@@ -1924,7 +1943,7 @@ export function serializeToYaml(
                 firstLine = `${pad}- ${firstKeyFormatted}:\n${renderNode(firstV, nestedChildDepth)}`;
               }
             } else {
-              firstLine = `${pad}- ${firstKeyFormatted}: ${renderNode(firstV, depth + 1)}`;
+              firstLine = `${pad}- ${firstKeyFormatted}: ${renderNode(firstV, depth + 1, itemPad)}`;
             }
 
             const restLines = entries.slice(1).map(([k, v]) => {
@@ -1937,7 +1956,7 @@ export function serializeToYaml(
                 if (isEmptyObj) return `${itemPad}${kFmt}: {}`;
                 return `${itemPad}${kFmt}:\n${renderNode(v, nestedChildDepth)}`;
               }
-              return `${itemPad}${kFmt}: ${renderNode(v, depth + 1)}`;
+              return `${itemPad}${kFmt}: ${renderNode(v, depth + 1, itemPad)}`;
             });
 
             return [firstLine, ...restLines].join('\n');
@@ -1991,9 +2010,24 @@ function computeDocLineRanges(rawInput?: string): Array<{ start: number; end: nu
   const ranges: Array<{ start: number; end: number }> = [];
   let start = 1;
   let hasContent = false;
+  let inBlock = false;
+  let blockBaseIndent = -1;
+
   for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (/^---(?:\s+#.*|\s*)$/.test(lines[i])) {
+    const norm = lines[i].replace(/^[ \t]+/, (m) => m.replace(/\t/g, '  '));
+    const lineIndent = norm.match(/^ */)?.[0].length ?? 0;
+    const trimmed = norm.trim();
+
+    if (inBlock) {
+      if (trimmed !== '' && lineIndent <= blockBaseIndent) {
+        inBlock = false;
+        blockBaseIndent = -1;
+      } else {
+        continue;
+      }
+    }
+
+    if (lineIndent === 0 && /^---(?:\s+#.*|\s*)$/.test(trimmed)) {
       if (hasContent) {
         ranges.push({ start, end: i });
         start = i + 2;
@@ -2003,8 +2037,20 @@ function computeDocLineRanges(rawInput?: string): Array<{ start: number; end: nu
       }
       continue;
     }
+
     if (trimmed && !trimmed.startsWith('#')) {
       hasContent = true;
+      const { codePart } = stripInlineYamlComment(norm);
+      const cleanCode = codePart.trim();
+      if (
+        /(?::\s*|^\-\s+)(?:&[A-Za-z0-9_-]+\s+|!!?[A-Za-z0-9_/-]+\s+)*[|>](?:[-+]?\d+|\d+[-+]?|[-+])?\s*$/.test(
+          cleanCode
+        )
+      ) {
+        inBlock = true;
+        const compactSeq = codePart.match(/^\s*(-\s+)[^:]+:/);
+        blockBaseIndent = compactSeq ? lineIndent + compactSeq[1].length : lineIndent;
+      }
     }
   }
   ranges.push({ start: Math.min(start, lines.length || 1), end: lines.length || 1 });
@@ -2125,7 +2171,7 @@ export function detectAndLintDevOpsSchema(
           const imgLine = findPatternLineInDoc(
             rawLines,
             docRange,
-            imgEsc ? new RegExp(`["']?image["']?\s*:\s*["']?${imgEsc}`) : /["']?image["']?\s*:/
+            imgEsc ? new RegExp(`["']?image["']?\\s*:\\s*["']?${imgEsc}`) : /["']?image["']?\s*:/
           );
           diagnosticsOut.push({
             id: `k8s-latest-tag-${idx}-${cIdx}`,
@@ -2159,7 +2205,7 @@ export function detectAndLintDevOpsSchema(
             rawLines,
             docRange,
             cNameEsc
-              ? new RegExp(`["']?name["']?\s*:\s*["']?${cNameEsc}`)
+              ? new RegExp(`["']?name["']?\\s*:\\s*["']?${cNameEsc}`)
               : /["']?containers["']?\s*:/
           );
           diagnosticsOut.push({
@@ -2202,7 +2248,7 @@ export function detectAndLintDevOpsSchema(
         if (!svcDef || typeof svcDef !== 'object') continue;
         if (!svcDef.image && !svcDef.build) {
           const svcEsc = svcName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const svcLine = findPatternLineInDoc(rawLines, doc0Range, new RegExp(`^\s*["']?${svcEsc}["']?\s*:`));
+          const svcLine = findPatternLineInDoc(rawLines, doc0Range, new RegExp(`^\\s*["']?${svcEsc}["']?\\s*:`));
           diagnosticsOut.push({
             id: `compose-missing-image-${svcName}`,
             severity: 'warning',
@@ -2241,7 +2287,7 @@ export function detectAndLintDevOpsSchema(
         if (!jobDef || typeof jobDef !== 'object') continue;
         if (!jobDef['runs-on']) {
           const jobEsc = jobId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const jobLine = findPatternLineInDoc(rawLines, doc0Range, new RegExp(`^\s*["']?${jobEsc}["']?\s*:`));
+          const jobLine = findPatternLineInDoc(rawLines, doc0Range, new RegExp(`^\\s*["']?${jobEsc}["']?\\s*:`));
           diagnosticsOut.push({
             id: `gha-missing-runs-on-${jobId}`,
             severity: 'warning',
@@ -2356,11 +2402,13 @@ export function quoteAmbiguousScalarsInYaml(rawYaml: string): string {
       const cleanCode = codePart.trim();
 
       if (
-        /:\s*[|>](?:[-+]?\d+|\d+[-+]?|[-+])?\s*$/.test(cleanCode) ||
-        /^-\s*[|>](?:[-+]?\d+|\d+[-+]?|[-+])?\s*$/.test(cleanCode)
+        /(?::\s*|^\-\s+)(?:&[A-Za-z0-9_-]+\s+|!!?[A-Za-z0-9_/-]+\s+)*[|>](?:[-+]?\d+|\d+[-+]?|[-+])?\s*$/.test(
+          cleanCode
+        )
       ) {
         inBlockScalar = true;
-        blockScalarBaseIndent = lineIndent;
+        const compactSeq = codePart.match(/^\s*(-\s+)[^:]+:/);
+        blockScalarBaseIndent = compactSeq ? lineIndent + compactSeq[1].length : lineIndent;
         return line;
       }
 
