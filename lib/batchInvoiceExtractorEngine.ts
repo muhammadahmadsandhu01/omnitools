@@ -426,7 +426,7 @@ const CURRENCY_TOKEN_ALT = '(?:US\\$|C\\$|A\\$|NZ\\$|S\\$|HK\\$|MX\\$|R\\$|Rs\\.
 const AMOUNT_TOKEN_RE = /\(?[-−]?\s*(?:US\$|C\$|A\$|NZ\$|S\$|HK\$|MX\$|R\$|Rs\.?|AED|SAR|QAR|KWD|BHD|CHF|EUR|GBP|USD|CAD|AUD|NZD|SGD|HKD|INR|PKR|JPY|CNY|SEK|NOK|DKK|PLN|ZAR|TRY|[$€£₹¥₺]|zł)?\s*(?:\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?|\d{1,3}(?:[.,'\s\u00A0]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)[-−]?\)?/g;
 
 const PURE_AMOUNT_LINE_RE = new RegExp(
-    `^\\(?[-−]?\\s*${CURRENCY_TOKEN_ALT}?\\s*(?:\\d{1,3}(?:[.,'\\s\\u00A0]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)\\s*${CURRENCY_TOKEN_ALT}?[-−]?\\)?$`,
+    `^\\(?[-−]?\\s*${CURRENCY_TOKEN_ALT}?\\s*(?:\\d{1,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d{1,2})?|\\d{1,3}(?:[.,'\\s\\u00A0]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)\\s*${CURRENCY_TOKEN_ALT}?[-−]?\\)?$`,
     'i'
 );
 
@@ -461,7 +461,7 @@ function extractVendorName(lines: string[], fileName: string): string {
 const PURE_SUMMARY_LABEL_RE = /^(?:subtotal|sub-total|net\s*(?:total|amount)|netto(?:betrag)?|zwischensumme|montant\s*ht|total(?:\s*(?:ht|ttc|due|payable|paid|incl\.?|excl\.?|vat|gst|tax))?|grand\s*total|amount\s*(?:due|paid)|balance\s*due|gesamtsumme|gesamtbetrag|sales\s*tax|vat|gst|igst|cgst|sgst|mwst|ust|tva|iva|tax|tip|gratuity|shipping|freight|delivery\s*fee|discount|rabatt|remise|descuento)[:\s-]*$/i;
 
 // B-05 fix: Support all 26 currencies, optional negative/parenthesized amounts, and tight thousands grouping
-const LI_NUM = `(\\(?[-−]?\\s*${CURRENCY_TOKEN_ALT}?\\s*(?:\\d{1,3}(?:[.,']\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)\\s*${CURRENCY_TOKEN_ALT}?[-−]?\\)?)`;
+const LI_NUM = `(\\(?[-−]?\\s*${CURRENCY_TOKEN_ALT}?\\s*(?:\\d{1,3}(?:(?:[.,'\\u00A0]| (?=\\d{3}(?:[.,]\\d{1,2})?(?:\\s|$|\\))))\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)\\s*${CURRENCY_TOKEN_ALT}?[-−]?\\)?)`;
 const LINE_ITEM_RE_1 = new RegExp(`^(.{3,65}?)\\s+(\\d+(?:[.,]\\d+)?)\\s+(?:x\\s+)?${LI_NUM}\\s+${LI_NUM}$`, 'i');
 const LINE_ITEM_RE_2 = new RegExp(`^(\\d+(?:[.,]\\d+)?)\\s+([A-Za-zÀ-ÿ].{2,60}?)\\s+${LI_NUM}\\s+${LI_NUM}$`, 'i');
 const LINE_ITEM_RE_3 = new RegExp(`^(\\d+)\\s*[xX×]\\s+(.{3,55}?)\\s+${LI_NUM}$`, 'i');
@@ -573,7 +573,7 @@ export function evaluateRecordMathAndConfidence(rec: ExtractedInvoiceRecord): Ex
 const TAX_METADATA_EXCLUDE_RE = /\b(tax\s*(?:id|no\.?|num(?:ber)?|reg(?:istration)?|invoice|code|exempt)|vat\s*(?:id|no\.?|num(?:ber)?|reg(?:istration)?|code)|gst\s*(?:id|no\.?|num(?:ber)?|reg(?:istration)?)|gstin|ust[\s-]?id|steuernummer|abn|ein|trn|excl\.?\s*(?:vat|gst|tax)|ex\s*(?:vat|gst|tax)|excluding\s*(?:vat|gst|tax)|without\s*(?:vat|gst|tax)|before\s*tax|pre-tax)\b/i;
 
 const DUE_DATE_LABEL_RE = /(?:^|[\s:;,(])(due\s*date|payment\s*due|fällig\s*am|échéance|date\s*d'échéance|vencimiento|vervaldatum|scadenza|pay\s*by)(?=$|[\s:;,)])/i;
-const ISSUE_DATE_LABEL_RE = /\b(invoice\s*date|date\s*of\s*issue|issue\s*date|bill\s*date|transaction\s*date|rechnungsdatum|date\s*de\s*factur\w*|fecha|data\s*fattura|date)\b/i;
+const ISSUE_DATE_LABEL_RE = /\b(invoice\s*date|date\s*of\s*issue|issue\s*date|bill\s*date|transaction\s*date|rechnungsdatum|date\s*de\s*factur\w*|fecha|data\s*fattura|(?<!due\s)date)\b/i;
 
 export function parseInvoiceOrReceiptText(
     rawText: string,
@@ -603,7 +603,7 @@ export function parseInvoiceOrReceiptText(
     // Invoice / Receipt / Credit Note Number (B-06 fix: require >= 1 digit so header words like "Date" aren't captured)
     let invoiceNumber = '';
     const invNumMatch = fullText.match(
-        /\b(?:invoice\s*(?:no\.?|number|#)|inv\s*(?:no\.?|#)|credit\s*(?:note|memo)\s*(?:no\.?|number|#)|rechnungsnummer|facture\s*(?:n[°o]\.?|#)|factura\s*(?:n[°o]\.?|#)|receipt\s*(?:no\.?|#)|bill\s*(?:no\.?|#)|order\s*#)\s*[:\-]?\s*(?=[A-Z0-9\-/]*\d)([A-Z0-9][A-Z0-9\-/]{1,25})/i
+        /\b(?:invoice\s*(?:no\.?|number|#)|inv\s*(?:no\.?|#)|credit\s*(?:note|memo)\s*(?:no\.?|number|#)|rechnungsnummer|facture\s*(?:n[°o]\.?|#)|factura\s*(?:n[°o]\.?|#)|receipt\s*(?:no\.?|#)|bill\s*(?:no\.?|#)|order\s*#)[ \t]*[:\-]?[ \t]*(?=[A-Z0-9\-/]*\d)([A-Z0-9][A-Z0-9\-/]{1,25})/i
     );
     if (invNumMatch) invoiceNumber = invNumMatch[1].trim();
 
@@ -612,20 +612,36 @@ export function parseInvoiceOrReceiptText(
     let dueDate = '';
     for (const line of lines) {
         const dueMatch = !dueDate ? DUE_DATE_LABEL_RE.exec(line) : null;
-        const issueMatch = !issueDate ? ISSUE_DATE_LABEL_RE.exec(line) : null;
+        let issueMatch = !issueDate ? ISSUE_DATE_LABEL_RE.exec(line) : null;
+
+        // If ISSUE_DATE_LABEL_RE matched inside DUE_DATE_LABEL_RE (e.g., "Date d'échéance"), skip overlap and search after dueMatch
+        if (dueMatch && issueMatch) {
+            const dueEnd = dueMatch.index + dueMatch[0].length;
+            if (issueMatch.index >= dueMatch.index && issueMatch.index < dueEnd) {
+                const tailMatch = ISSUE_DATE_LABEL_RE.exec(line.slice(dueEnd));
+                issueMatch = tailMatch
+                    ? Object.assign(tailMatch, { index: dueEnd + tailMatch.index })
+                    : null;
+            }
+        }
 
         if (dueMatch) {
-            const afterDue = line.slice(dueMatch.index + dueMatch[0].length);
+            // Avoid grabbing the issue-date segment if "Invoice Date" appears after "Due Date" on the same line
+            const dueEndIdx =
+                issueMatch && issueMatch.index > dueMatch.index
+                    ? issueMatch.index
+                    : line.length;
+            const afterDue = line.slice(dueMatch.index + dueMatch[0].length, dueEndIdx);
             const parsedDue = normalizeDateString(afterDue, datePref);
             if (parsedDue) dueDate = parsedDue;
         }
         if (issueMatch) {
             // Avoid grabbing the due-date segment if "Due Date" appears after "Invoice Date" on the same line
-            const endIdx =
+            const issueEndIdx =
                 dueMatch && dueMatch.index > issueMatch.index
                     ? dueMatch.index
                     : line.length;
-            const afterIssue = line.slice(issueMatch.index + issueMatch[0].length, endIdx);
+            const afterIssue = line.slice(issueMatch.index + issueMatch[0].length, issueEndIdx);
             const parsedIssue = normalizeDateString(afterIssue, datePref);
             if (parsedIssue) issueDate = parsedIssue;
         }
@@ -884,8 +900,8 @@ export function parseImportedBatchJson(rawText: string): { records: ExtractedInv
                     documentType,
                     vendorName: safeStr(o.vendorName, 120) || 'Unknown Vendor',
                     invoiceNumber: safeStr(o.invoiceNumber, 64),
-                    issueDate: safeStr(o.issueDate, 20),
-                    dueDate: safeStr(o.dueDate, 20),
+                    issueDate: normalizeDateString(safeStr(o.issueDate, 20), 'auto'),
+                    dueDate: normalizeDateString(safeStr(o.dueDate, 20), 'auto'),
                     currency,
                     subtotal: safeFinite(o.subtotal, 0),
                     discountAmount: safeFinite(o.discountAmount, 0),
@@ -1179,7 +1195,7 @@ export async function exportExtractedInvoicesAsync(
         ],
         ...audit.records.map((r) => [
             sanitizeCsvCell(r.fileName), r.documentType, sanitizeCsvCell(r.vendorName),
-            sanitizeCsvCell(r.invoiceNumber), r.issueDate, r.dueDate, sanitizeCsvCell(r.currency),
+            sanitizeCsvCell(r.invoiceNumber), sanitizeCsvCell(r.issueDate), sanitizeCsvCell(r.dueDate), sanitizeCsvCell(r.currency),
             r.subtotal, r.discountAmount || 0, r.taxAmount, r.tipOrShipping, r.grandTotal,
             sanitizeCsvCell(r.category), sanitizeCsvCell(r.vendorTaxId), sanitizeCsvCell(r.paymentReference),
             r.mathStatus.toUpperCase(), r.confidenceScore, r.isDuplicate ? 'DUPLICATE' : 'Unique',

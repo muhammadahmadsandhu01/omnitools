@@ -862,7 +862,9 @@ export default function BatchInvoiceExtractor() {
                         value={datePref}
                         onChange={(e) => {
                             const nextPref = e.target.value as DateOrderPreference;
-                            pushUndoSnapshot(recordsRef.current);
+                            if (recordsRef.current.length > 0) {
+                                pushUndoSnapshot(recordsRef.current);
+                            }
                             setDatePref(nextPref);
                             setRecords((prev) =>
                                 prev.map((rec) => {
@@ -914,7 +916,7 @@ export default function BatchInvoiceExtractor() {
                         type="button"
                         aria-label="Dismiss notification"
                         onClick={() => setToast(null)}
-                        className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg px-2 text-xs font-bold underline hover:opacity-80 ${FOCUS_RING}`}
+                        className={`min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1 rounded-lg px-2 text-xs font-bold underline hover:opacity-80 ${FOCUS_RING}`}
                     >
                         <X className="w-3.5 h-3.5" />
                         Dismiss
@@ -931,7 +933,7 @@ export default function BatchInvoiceExtractor() {
                     <button
                         type="button"
                         onClick={() => setBatchErrorBanner('')}
-                        className={`min-h-[36px] px-2 text-[11px] font-bold underline hover:opacity-80 ${FOCUS_RING}`}
+                        className={`min-h-[44px] md:min-h-[36px] px-2 text-[11px] font-bold underline hover:opacity-80 ${FOCUS_RING}`}
                     >
                         Dismiss
                     </button>
@@ -1008,7 +1010,7 @@ export default function BatchInvoiceExtractor() {
                                 onClick={() => {
                                     abortBatchRef.current = true;
                                 }}
-                                className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-800 px-2.5 py-1 text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 ${FOCUS_RING}`}
+                                className={`min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-800 px-2.5 py-1 text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 ${FOCUS_RING}`}
                             >
                                 <X className="w-3.5 h-3.5" />
                                 Cancel
@@ -1269,7 +1271,7 @@ export default function BatchInvoiceExtractor() {
                                             setCustomXeroCodes({ ...DEFAULT_XERO_ACCOUNT_CODES });
                                             announceAndToast('info', 'Reset Xero GL account codes to defaults.');
                                         }}
-                                        className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 ${FOCUS_RING}`}
+                                        className={`min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 ${FOCUS_RING}`}
                                     >
                                         <RotateCcw className="w-3 h-3" />
                                         Reset Defaults
@@ -1399,7 +1401,7 @@ export default function BatchInvoiceExtractor() {
                                             aria-label="Bulk Expense Category"
                                             value={bulkCategory}
                                             onChange={(e) => setBulkCategory(e.target.value as ExpenseCategory)}
-                                            className={`min-h-[40px] md:min-h-[32px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-base sm:text-xs font-semibold text-slate-800 dark:text-slate-200 ${INPUT_FOCUS_RING}`}
+                                            className={`min-h-[44px] md:min-h-[32px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-base sm:text-xs font-semibold text-slate-800 dark:text-slate-200 ${INPUT_FOCUS_RING}`}
                                         >
                                             {EXPENSE_CATEGORIES.map((c) => (
                                                 <option key={c} value={c}>
@@ -1411,7 +1413,7 @@ export default function BatchInvoiceExtractor() {
                                             type="button"
                                             disabled={filteredRecords.length === 0}
                                             onClick={handleBulkApplyCategory}
-                                            className={`min-h-[40px] md:min-h-[32px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 disabled:opacity-50 ${FOCUS_RING}`}
+                                            className={`min-h-[44px] md:min-h-[32px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 disabled:opacity-50 ${FOCUS_RING}`}
                                         >
                                             Apply to Visible ({filteredRecords.length})
                                         </button>
@@ -1420,7 +1422,7 @@ export default function BatchInvoiceExtractor() {
                                         <button
                                             type="button"
                                             onClick={handleRemoveAllDuplicates}
-                                            className={`min-h-[40px] md:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-purple-300 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 px-2.5 py-1 text-xs font-bold text-purple-800 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-purple-950/50 ${FOCUS_RING}`}
+                                            className={`min-h-[44px] md:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-purple-300 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 px-2.5 py-1 text-xs font-bold text-purple-800 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-purple-950/50 ${FOCUS_RING}`}
                                         >
                                             <Trash2 className="w-3.5 h-3.5" />
                                             Remove All Duplicates ({audit.duplicateCount})
@@ -1728,7 +1730,7 @@ export default function BatchInvoiceExtractor() {
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleRecalculateTotal(r)}
-                                                                                className={`min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 ${FOCUS_RING}`}
+                                                                                className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 ${FOCUS_RING}`}
                                                                             >
                                                                                 <Calculator className="w-3 h-3" />
                                                                                 Recalculate Total
@@ -1736,10 +1738,10 @@ export default function BatchInvoiceExtractor() {
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => handleFlipCreditNoteSigns(r)}
-                                                                                className={`min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-2.5 py-1 text-[11px] font-bold text-blue-800 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/50 ${FOCUS_RING}`}
+                                                                                className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-2.5 py-1 text-[11px] font-bold text-blue-800 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/50 ${FOCUS_RING}`}
                                                                             >
                                                                                 <ArrowLeftRight className="w-3 h-3" />
-                                                                                Flip Signs (Credit Note)
+                                                                                {r.grandTotal < 0 ? 'Flip Signs (Invoice)' : 'Flip Signs (Credit Note)'}
                                                                             </button>
                                                                             {(r.isDuplicate || r.ignoreDuplicate) && (
                                                                                 <button
@@ -1751,7 +1753,7 @@ export default function BatchInvoiceExtractor() {
                                                                                             true
                                                                                         )
                                                                                     }
-                                                                                    className={`min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-purple-300 dark:border-purple-800 px-2.5 py-1 text-[11px] font-bold text-purple-800 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/30 ${FOCUS_RING}`}
+                                                                                    className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-purple-300 dark:border-purple-800 px-2.5 py-1 text-[11px] font-bold text-purple-800 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/30 ${FOCUS_RING}`}
                                                                                 >
                                                                                     <RotateCcw className="w-3 h-3" />
                                                                                     {r.ignoreDuplicate
@@ -1765,7 +1767,7 @@ export default function BatchInvoiceExtractor() {
                                                                                     setInspectedDocId(r.id);
                                                                                     setActiveTab('paste');
                                                                                 }}
-                                                                                className={`min-h-[40px] sm:min-h-[32px] rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 ${FOCUS_RING}`}
+                                                                                className={`min-h-[44px] sm:min-h-[32px] rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 ${FOCUS_RING}`}
                                                                             >
                                                                                 Inspect Raw Text
                                                                             </button>
@@ -1841,7 +1843,7 @@ export default function BatchInvoiceExtractor() {
                                                 aria-label="Select document for line-item editing"
                                                 value={activeLineItemDoc.id}
                                                 onChange={(e) => setLineItemDocId(e.target.value)}
-                                                className={`min-h-[36px] max-w-[170px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1 text-base sm:text-xs font-semibold ${INPUT_FOCUS_RING}`}
+                                                className={`min-h-[44px] md:min-h-[36px] max-w-[170px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1 text-base sm:text-xs font-semibold ${INPUT_FOCUS_RING}`}
                                             >
                                                 {audit.records.map((r) => (
                                                     <option key={r.id} value={r.id}>
@@ -1852,7 +1854,7 @@ export default function BatchInvoiceExtractor() {
                                             <button
                                                 type="button"
                                                 onClick={() => handleAddLineItem(activeLineItemDoc.id)}
-                                                className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 ${FOCUS_RING}`}
+                                                className={`min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 ${FOCUS_RING}`}
                                             >
                                                 <Plus className="w-3 h-3" />
                                                 Add Item
@@ -1860,7 +1862,7 @@ export default function BatchInvoiceExtractor() {
                                             <button
                                                 type="button"
                                                 onClick={() => handleSyncSubtotalFromLineItems(activeLineItemDoc)}
-                                                className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 ${FOCUS_RING}`}
+                                                className={`min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 ${FOCUS_RING}`}
                                             >
                                                 <Calculator className="w-3 h-3" />
                                                 Sync Subtotal
@@ -1951,7 +1953,7 @@ export default function BatchInvoiceExtractor() {
                                                                 type="button"
                                                                 aria-label={`Remove line item ${idx + 1}`}
                                                                 onClick={() => handleRemoveLineItem(activeLineItemDoc.id, idx)}
-                                                                className={`min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 ${FOCUS_RING}`}
+                                                                className={`min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 ${FOCUS_RING}`}
                                                             >
                                                                 <Trash2 className="w-3.5 h-3.5" />
                                                             </button>
@@ -2021,7 +2023,7 @@ export default function BatchInvoiceExtractor() {
                                         aria-label="Inspect Document"
                                         value={inspectedDoc?.id || ''}
                                         onChange={(e) => setInspectedDocId(e.target.value)}
-                                        className={`min-h-[40px] md:min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1 text-base sm:text-xs ${INPUT_FOCUS_RING}`}
+                                        className={`min-h-[44px] md:min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1 text-base sm:text-xs ${INPUT_FOCUS_RING}`}
                                     >
                                         {audit.records.map((r) => (
                                             <option key={r.id} value={r.id}>
