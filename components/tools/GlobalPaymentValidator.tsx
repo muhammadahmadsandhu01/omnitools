@@ -414,7 +414,16 @@ export default function GlobalPaymentValidator() {
         });
     };
 
+    const MAX_PASTE_CHARS = 10 * 1024 * 1024; // 10M-character pre-parse paste guard
+
     const handleParsePastedBatch = (text: string) => {
+        if (text.length > MAX_PASTE_CHARS) {
+            announce(
+                `Pasted text is too large (${(text.length / (1024 * 1024)).toFixed(1)}M chars). Use file upload (up to 25 MB) for very large batches.`,
+                'warning'
+            );
+            return;
+        }
         setBatchRawText(text);
         const trimmed = text.trim();
         if (trimmed.startsWith('<') && /<CdtTrfTxInf\b/i.test(trimmed)) {
@@ -1115,7 +1124,18 @@ export default function GlobalPaymentValidator() {
                                         {batchProgress.processed.toLocaleString()} / {batchProgress.total.toLocaleString()} rows
                                     </span>
                                 </div>
-                                <div className="h-2 w-full rounded-full bg-blue-200 dark:bg-blue-900 overflow-hidden">
+                                <div
+                                    role="progressbar"
+                                    aria-label="Batch validation progress"
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={
+                                        batchProgress.total > 0
+                                            ? Math.round((batchProgress.processed / batchProgress.total) * 100)
+                                            : 0
+                                    }
+                                    className="h-2 w-full rounded-full bg-blue-200 dark:bg-blue-900 overflow-hidden"
+                                >
                                     <div
                                         className="h-full bg-blue-600 transition-all duration-150 motion-reduce:transition-none"
                                         style={{
