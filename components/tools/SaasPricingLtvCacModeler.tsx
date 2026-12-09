@@ -193,7 +193,7 @@ const PRESET_LIST: ReadonlyArray<[SaasPresetId, string]> = [
 
 const GRADE_STYLE: Record<string, string> = {
     'A+': 'bg-emerald-700 text-white',
-    A: 'bg-emerald-600 text-white',
+    A: 'bg-emerald-700 text-white',
     B: 'bg-blue-700 text-white',
     C: 'bg-amber-700 text-white',
     D: 'bg-orange-700 text-white',
@@ -222,6 +222,32 @@ function fmtMoney(val: number, symbol: string, decimals = 0): string {
 function fmtSigned(val: number, suffix = '', decimals = 1): string {
     const sign = val > 0 ? '+' : '';
     return `${sign}${val.toFixed(decimals)}${suffix}`;
+}
+
+async function copyTextWithFallback(text: string): Promise<boolean> {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            // Fall through to execCommand fallback
+        }
+    }
+    if (typeof document === 'undefined') return false;
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -354,14 +380,21 @@ export default function SaasPricingLtvCacModeler() {
         };
     }, []);
 
+    const undoStackRef = useRef<UndoEntry[]>(undoStack);
+    useEffect(() => {
+        undoStackRef.current = undoStack;
+    }, [undoStack]);
+
     const announce = useCallback((msg: string, isError = false) => {
         setStatusMessage(msg);
         setToastError(isError);
         if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = window.setTimeout(() => {
-            setStatusMessage('');
-            setToastError(false);
-        }, 4000);
+        if (!isError) {
+            toastTimerRef.current = window.setTimeout(() => {
+                setStatusMessage('');
+                setToastError(false);
+            }, 4000);
+        }
     }, []);
 
     const pushUndo = useCallback((label: string, snapshot: SaasModelInput) => {
@@ -369,15 +402,14 @@ export default function SaasPricingLtvCacModeler() {
     }, []);
 
     const handleUndo = useCallback(() => {
-        setUndoStack((prev) => {
-            if (prev.length === 0) return prev;
-            const last = prev[prev.length - 1];
-            setInput(last.snapshot);
-            setActivePreset(null);
-            setFxPrompt(null);
-            announce(`Undid "${last.label}".`);
-            return prev.slice(0, -1);
-        });
+        const currentStack = undoStackRef.current;
+        if (currentStack.length === 0) return;
+        const last = currentStack[currentStack.length - 1];
+        setUndoStack(currentStack.slice(0, -1));
+        setInput(last.snapshot);
+        setActivePreset(null);
+        setFxPrompt(null);
+        announce(`Undid "${last.label}".`);
     }, [announce]);
 
     const report = useMemo(() => runSaasPricingModel(input), [input]);
@@ -559,13 +591,13 @@ export default function SaasPricingLtvCacModeler() {
             `CAC Payback: ${report.cacPaybackMonths !== null ? `${report.cacPaybackMonths.toFixed(1)} mo` : 'N/A'} (w/ Annual Prepay: ${report.effectivePaybackWithAnnualPrepay !== null ? `${report.effectivePaybackWithAnnualPrepay.toFixed(1)} mo` : 'N/A'}) | Annualized NRR: ${report.blendedNrrAnnualPct.toFixed(1)}%`,
             `AI Cost / Task: ${sym}${report.costPerAiTask.toFixed(4)} | Active Alerts: ${report.warnings.length}`,
         ].join('\n');
-        try {
-            await navigator.clipboard.writeText(summary);
+        const ok = await copyTextWithFallback(summary);
+        if (ok) {
             setCopiedSummary(true);
             announce('Copied investor unit economics summary to clipboard.');
             if (copiedSummaryTimerRef.current) window.clearTimeout(copiedSummaryTimerRef.current);
             copiedSummaryTimerRef.current = window.setTimeout(() => setCopiedSummary(false), 2000);
-        } catch {
+        } else {
             announce('Clipboard access blocked by browser permissions.', true);
         }
     }, [input, report, sym, announce]);
@@ -576,13 +608,17 @@ export default function SaasPricingLtvCacModeler() {
             const hash = encodeSaasModelToHash(input);
             const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
             window.history.replaceState(null, '', hash);
-            await navigator.clipboard.writeText(shareUrl);
-            setCopiedLink(true);
-            announce('Copied private client-side scenario link to clipboard.');
-            if (copiedLinkTimerRef.current) window.clearTimeout(copiedLinkTimerRef.current);
-            copiedLinkTimerRef.current = window.setTimeout(() => setCopiedLink(false), 2000);
+            const ok = await copyTextWithFallback(shareUrl);
+            if (ok) {
+                setCopiedLink(true);
+                announce('Copied private client-side scenario link to clipboard.');
+                if (copiedLinkTimerRef.current) window.clearTimeout(copiedLinkTimerRef.current);
+                copiedLinkTimerRef.current = window.setTimeout(() => setCopiedLink(false), 2000);
+            } else {
+                announce('Updated URL hash, but clipboard copy was blocked.', true);
+            }
         } catch {
-            announce('Updated URL hash, but clipboard copy was blocked.', true);
+            announce('Could not encode share link for this scenario.', true);
         }
     };
 
@@ -671,7 +707,6 @@ export default function SaasPricingLtvCacModeler() {
 
             {statusMessage && (
                 <div
-                    role="status"
                     className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 ${toastError
                             ? 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200'
                             : 'border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200'
@@ -681,7 +716,7 @@ export default function SaasPricingLtvCacModeler() {
                     <button
                         type="button"
                         onClick={() => setStatusMessage('')}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center min-h-[44px] sm:min-h-0 px-2 rounded underline text-xs shrink-0 cursor-pointer"
+                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center min-h-[44px] sm:min-h-[24px] px-2 rounded underline text-xs shrink-0 cursor-pointer"
                     >
                         Dismiss
                     </button>
@@ -712,7 +747,7 @@ export default function SaasPricingLtvCacModeler() {
 
                     {input.currency !== 'USD' && (
                         <label
-                            className="min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-700 dark:text-slate-200"
+                            className="min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-700 dark:text-slate-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-600 dark:focus-within:outline-blue-400"
                             title="Exchange rate used to convert USD-billed LLM token costs and Stripe/Paddle fixed fees into your selected currency"
                         >
                             <span className="font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">1 USD =</span>
@@ -721,7 +756,10 @@ export default function SaasPricingLtvCacModeler() {
                                 step="0.01"
                                 ariaLabel={`USD to ${input.currency} exchange rate`}
                                 value={input.usdToLocalFx ?? SAAS_REFERENCE_FX_PER_USD[input.currency]}
-                                onCommit={(val) => setInput((p) => ({ ...p, usdToLocalFx: val }))}
+                                onCommit={(val) => {
+                                    setActivePreset(null);
+                                    setInput((p) => ({ ...p, usdToLocalFx: val }));
+                                }}
                                 className="w-16 bg-transparent font-mono font-bold text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none"
                             />
                             <span className="font-bold text-slate-600 dark:text-slate-300">{input.currency}</span>
@@ -733,7 +771,7 @@ export default function SaasPricingLtvCacModeler() {
                         onClick={handleToggleBaseline}
                         aria-pressed={Boolean(baselineInput)}
                         title="Pin current scenario as Baseline A to compare live deltas"
-                        className={`min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition cursor-pointer ${baselineInput
+                        className={`min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition motion-reduce:transition-none cursor-pointer ${baselineInput
                                 ? 'border-indigo-400 bg-indigo-600 text-white hover:bg-indigo-700'
                                 : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-500'
                             }`}
@@ -747,7 +785,7 @@ export default function SaasPricingLtvCacModeler() {
                             type="button"
                             onClick={handleUndo}
                             title={`Undo: ${undoStack[undoStack.length - 1]?.label} (Ctrl/Cmd+Z)`}
-                            className="min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/70 transition cursor-pointer"
+                            className="min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/70 transition motion-reduce:transition-none cursor-pointer"
                         >
                             <Undo2 className="w-3.5 h-3.5" />
                             <span>Undo</span>
@@ -760,7 +798,7 @@ export default function SaasPricingLtvCacModeler() {
                         aria-expanded={shortcutsOpen}
                         aria-label="Keyboard shortcuts"
                         title="Keyboard shortcuts"
-                        className={`min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center justify-center rounded-xl border px-2.5 text-xs font-semibold transition cursor-pointer ${shortcutsOpen
+                        className={`min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center justify-center rounded-xl border px-2.5 text-xs font-semibold transition motion-reduce:transition-none cursor-pointer ${shortcutsOpen
                                 ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
                                 : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
                             }`}
@@ -771,7 +809,7 @@ export default function SaasPricingLtvCacModeler() {
                     <button
                         type="button"
                         onClick={() => handleLoadPreset('ai_writing_saas')}
-                        className="min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+                        className="min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition motion-reduce:transition-none cursor-pointer"
                     >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Reset</span>
@@ -836,7 +874,7 @@ export default function SaasPricingLtvCacModeler() {
                     <button
                         type="button"
                         onClick={() => setShortcutsOpen(false)}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center min-h-[44px] sm:min-h-0 px-2 rounded text-blue-700 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center min-h-[44px] sm:min-h-[24px] px-2 rounded text-blue-700 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
                     >
                         Dismiss
                     </button>
@@ -858,7 +896,7 @@ export default function SaasPricingLtvCacModeler() {
                                 type="button"
                                 aria-pressed={isActive}
                                 onClick={() => handleLoadPreset(id)}
-                                className={`min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 rounded-xl border px-3 text-xs font-semibold transition cursor-pointer ${isActive
+                                className={`min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 rounded-xl border px-3 text-xs font-semibold transition motion-reduce:transition-none cursor-pointer ${isActive
                                         ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200'
                                         : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-700 dark:hover:text-blue-300'
                                     }`}
@@ -874,7 +912,7 @@ export default function SaasPricingLtvCacModeler() {
                         type="button"
                         disabled={exportingExcel}
                         onClick={() => void handleExport('xlsx')}
-                        className="min-h-[44px] md:min-h-[36px] bg-blue-600 hover:bg-blue-700 text-white border border-transparent transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold cursor-pointer disabled:opacity-60"
+                        className="min-h-[44px] md:min-h-[36px] bg-blue-600 hover:bg-blue-700 text-white border border-transparent transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold cursor-pointer disabled:opacity-60"
                     >
                         <FileSpreadsheet className="w-3.5 h-3.5" />
                         <span>{exportingExcel ? 'Building Excel…' : '3-Sheet Investor Excel'}</span>
@@ -882,7 +920,7 @@ export default function SaasPricingLtvCacModeler() {
                     <button
                         type="button"
                         onClick={() => void handleExport('csv')}
-                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
+                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
                     >
                         <Download className="w-3.5 h-3.5" />
                         <span>CSV</span>
@@ -890,7 +928,7 @@ export default function SaasPricingLtvCacModeler() {
                     <button
                         type="button"
                         onClick={() => void handleExport('json')}
-                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
+                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
                     >
                         <Code2 className="w-3.5 h-3.5" />
                         <span>JSON</span>
@@ -899,7 +937,7 @@ export default function SaasPricingLtvCacModeler() {
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
                         title="Import a previously exported .json model"
-                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
+                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
                     >
                         <Upload className="w-3.5 h-3.5" />
                         <span>Import</span>
@@ -916,7 +954,7 @@ export default function SaasPricingLtvCacModeler() {
                         type="button"
                         onClick={() => void handleCopySummary()}
                         title="Copy Investor Summary (Ctrl/Cmd+Alt+C)"
-                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
+                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
                     >
                         {copiedSummary ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedSummary ? 'Copied' : 'Copy Summary'}</span>
@@ -925,7 +963,7 @@ export default function SaasPricingLtvCacModeler() {
                         type="button"
                         onClick={() => void handleShareLink()}
                         title="Encode scenario into private URL hash and copy link"
-                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
+                        className="min-h-[44px] md:min-h-[36px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-600 hover:text-blue-600 dark:hover:text-blue-400 transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1 rounded-xl px-3 text-xs font-bold cursor-pointer"
                     >
                         {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
                         <span>{copiedLink ? 'Link Copied' : 'Share Link'}</span>
@@ -1007,8 +1045,11 @@ export default function SaasPricingLtvCacModeler() {
                     >
                         {report.blendedGrossMarginPct.toFixed(1)}%
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                        Paid-only: {report.paidOnlyGrossMarginPct.toFixed(1)}% · Target {input.targetGrossMarginPct}%
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                        <span>Paid-only: {report.paidOnlyGrossMarginPct.toFixed(1)}%</span>
+                        <span className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+                            Target {input.targetGrossMarginPct}%
+                        </span>
                     </div>
                 </div>
 
@@ -1022,8 +1063,11 @@ export default function SaasPricingLtvCacModeler() {
                     >
                         {report.isOrganicZeroCac ? 'Organic (∞)' : `${report.ltvCacRatio.toFixed(1)}x`}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                        LTV: {fmtMoney(report.blendedLtv, sym)} · Healthy ≥ 3x
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                        <span>LTV: {fmtMoney(report.blendedLtv, sym)}</span>
+                        <span className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+                            Healthy ≥ 3x
+                        </span>
                     </div>
                 </div>
 
@@ -1037,11 +1081,16 @@ export default function SaasPricingLtvCacModeler() {
                     >
                         {report.cacPaybackMonths !== null ? `${report.cacPaybackMonths.toFixed(1)} mo` : '—'}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                        w/ Annual Prepay:{' '}
-                        {report.effectivePaybackWithAnnualPrepay !== null
-                            ? `${report.effectivePaybackWithAnnualPrepay.toFixed(1)} mo`
-                            : '—'}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                        <span>
+                            w/ Annual Prepay:{' '}
+                            {report.effectivePaybackWithAnnualPrepay !== null
+                                ? `${report.effectivePaybackWithAnnualPrepay.toFixed(1)} mo`
+                                : '—'}
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+                            ≤ 12 mo
+                        </span>
                     </div>
                 </div>
 
@@ -1075,7 +1124,7 @@ export default function SaasPricingLtvCacModeler() {
                     <button
                         type="button"
                         onClick={() => handleLoadPreset('ai_writing_saas')}
-                        className="min-h-[44px] md:min-h-[36px] bg-blue-600 hover:bg-blue-700 text-white border border-transparent transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 rounded-xl px-3 text-xs font-bold cursor-pointer"
+                        className="min-h-[44px] md:min-h-[36px] bg-blue-600 hover:bg-blue-700 text-white border border-transparent transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 rounded-xl px-3 text-xs font-bold cursor-pointer"
                     >
                         Load AI Writing Preset
                     </button>
@@ -1141,7 +1190,7 @@ export default function SaasPricingLtvCacModeler() {
                                 tabIndex={isSelected ? 0 : -1}
                                 onClick={() => setActiveTab(id)}
                                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                                className={`min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition cursor-pointer ${isSelected
+                                className={`min-h-[44px] md:min-h-[36px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition motion-reduce:transition-none cursor-pointer ${isSelected
                                         ? 'bg-blue-600 text-white'
                                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                     }`}
@@ -1174,7 +1223,7 @@ export default function SaasPricingLtvCacModeler() {
                             >
                                 <SlidersHorizontal className="w-3.5 h-3.5" />
                                 <span>{advancedTiersOpen ? 'Hide' : 'Show'} Expansion % &amp; Free Support</span>
-                                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${advancedTiersOpen ? 'rotate-180' : ''}`} />
+                                <ChevronDown className={`w-3.5 h-3.5 transition-transform motion-reduce:transition-none ${advancedTiersOpen ? 'rotate-180' : ''}`} />
                             </button>
                         </div>
 
@@ -1195,7 +1244,7 @@ export default function SaasPricingLtvCacModeler() {
                                                 value={tier.name}
                                                 aria-label={`${tier.id} tier name`}
                                                 onChange={(e) => handleUpdateTier(tier.id, { name: e.target.value })}
-                                                className="min-w-0 font-bold text-base sm:text-sm bg-transparent border-b border-transparent focus:border-blue-500 text-slate-900 dark:text-white focus:outline-none"
+                                                className="min-w-0 font-bold text-base sm:text-sm bg-transparent rounded px-1 -mx-1 border-b border-transparent focus:border-blue-500 text-slate-900 dark:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400"
                                             />
                                             {!res.isFreeTier && (
                                                 <span
@@ -1361,7 +1410,7 @@ export default function SaasPricingLtvCacModeler() {
                                                                     )
                                                                 }
                                                                 title="Click to apply this recommended monthly price"
-                                                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center min-h-[44px] sm:min-h-0 px-1.5 -mr-1.5 rounded font-mono font-bold text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+                                                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 inline-flex items-center min-h-[44px] sm:min-h-[24px] px-1.5 -mr-1.5 rounded font-mono font-bold text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
                                                             >
                                                                 {fmtMoney(res.recommendedPriceForTargetMargin, sym, 2)}
                                                             </button>
@@ -1463,7 +1512,7 @@ export default function SaasPricingLtvCacModeler() {
                                             setActivePreset(null);
                                             setInput((p) => ({ ...p, ai: { ...p.ai, promptCacheHitPct: Number(e.target.value) } }));
                                         }}
-                                        className="w-full h-2 accent-blue-600 cursor-pointer"
+                                        className="w-full min-h-[44px] sm:min-h-[28px] py-2 accent-blue-600 cursor-pointer"
                                     />
                                 </label>
 
@@ -1485,7 +1534,7 @@ export default function SaasPricingLtvCacModeler() {
                                             setActivePreset(null);
                                             setInput((p) => ({ ...p, ai: { ...p.ai, routingCheapSharePct: Number(e.target.value) } }));
                                         }}
-                                        className="w-full h-2 accent-emerald-600 cursor-pointer"
+                                        className="w-full min-h-[44px] sm:min-h-[28px] py-2 accent-emerald-600 cursor-pointer"
                                     />
                                 </label>
 
@@ -1508,7 +1557,7 @@ export default function SaasPricingLtvCacModeler() {
                                             setActivePreset(null);
                                             setInput((p) => ({ ...p, ai: { ...p.ai, apiPriceShockPct: Number(e.target.value) } }));
                                         }}
-                                        className="w-full h-2 accent-rose-600 cursor-pointer"
+                                        className="w-full min-h-[44px] sm:min-h-[28px] py-2 accent-rose-600 cursor-pointer"
                                     />
                                 </label>
                             </div>
@@ -1523,7 +1572,7 @@ export default function SaasPricingLtvCacModeler() {
                                 >
                                     <SlidersHorizontal className="w-3.5 h-3.5" />
                                     <span>{advancedAiOpen ? 'Hide' : 'Edit'} Fast/Mini Model Rates &amp; Cache Discount</span>
-                                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${advancedAiOpen ? 'rotate-180' : ''}`} />
+                                    <ChevronDown className={`w-3.5 h-3.5 transition-transform motion-reduce:transition-none ${advancedAiOpen ? 'rotate-180' : ''}`} />
                                 </button>
 
                                 {advancedAiOpen && (
@@ -1536,9 +1585,10 @@ export default function SaasPricingLtvCacModeler() {
                                                 min={0}
                                                 step="0.05"
                                                 value={input.ai.cheapInputPer1M}
-                                                onCommit={(val) =>
-                                                    setInput((p) => ({ ...p, ai: { ...p.ai, cheapInputPer1M: val } }))
-                                                }
+                                                onCommit={(val) => {
+                                                    setActivePreset(null);
+                                                    setInput((p) => ({ ...p, ai: { ...p.ai, cheapInputPer1M: val } }));
+                                                }}
                                                 className="min-h-[44px] md:min-h-[36px] w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-base sm:text-xs font-mono text-slate-900 dark:text-white"
                                             />
                                         </label>
@@ -1550,9 +1600,10 @@ export default function SaasPricingLtvCacModeler() {
                                                 min={0}
                                                 step="0.1"
                                                 value={input.ai.cheapOutputPer1M}
-                                                onCommit={(val) =>
-                                                    setInput((p) => ({ ...p, ai: { ...p.ai, cheapOutputPer1M: val } }))
-                                                }
+                                                onCommit={(val) => {
+                                                    setActivePreset(null);
+                                                    setInput((p) => ({ ...p, ai: { ...p.ai, cheapOutputPer1M: val } }));
+                                                }}
                                                 className="min-h-[44px] md:min-h-[36px] w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-base sm:text-xs font-mono text-slate-900 dark:text-white"
                                             />
                                         </label>
@@ -1565,9 +1616,10 @@ export default function SaasPricingLtvCacModeler() {
                                                 max={95}
                                                 step="5"
                                                 value={input.ai.cacheDiscountPct}
-                                                onCommit={(val) =>
-                                                    setInput((p) => ({ ...p, ai: { ...p.ai, cacheDiscountPct: val } }))
-                                                }
+                                                onCommit={(val) => {
+                                                    setActivePreset(null);
+                                                    setInput((p) => ({ ...p, ai: { ...p.ai, cacheDiscountPct: val } }));
+                                                }}
                                                 className="min-h-[44px] md:min-h-[36px] w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-base sm:text-xs font-mono text-slate-900 dark:text-white"
                                             />
                                         </label>
@@ -1695,7 +1747,10 @@ export default function SaasPricingLtvCacModeler() {
                                             max={25}
                                             step="0.1"
                                             value={input.customFeePct}
-                                            onCommit={(val) => setInput((p) => ({ ...p, customFeePct: val }))}
+                                            onCommit={(val) => {
+                                                setActivePreset(null);
+                                                setInput((p) => ({ ...p, customFeePct: val }));
+                                            }}
                                             className="min-h-[44px] md:min-h-[36px] w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-base sm:text-xs font-mono text-slate-900 dark:text-white"
                                         />
                                     </label>
@@ -1707,7 +1762,10 @@ export default function SaasPricingLtvCacModeler() {
                                             min={0}
                                             step="0.05"
                                             value={input.customFixedFee}
-                                            onCommit={(val) => setInput((p) => ({ ...p, customFixedFee: val }))}
+                                            onCommit={(val) => {
+                                                setActivePreset(null);
+                                                setInput((p) => ({ ...p, customFixedFee: val }));
+                                            }}
                                             className="min-h-[44px] md:min-h-[36px] w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-base sm:text-xs font-mono text-slate-900 dark:text-white"
                                         />
                                     </label>
@@ -1789,9 +1847,9 @@ export default function SaasPricingLtvCacModeler() {
                         <div className="space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                    <div className="text-sm font-bold text-slate-900 dark:text-white">
                                         5-Lever CFO Impact Ranker (Ranked by Highest LTV:CAC Lift)
-                                    </h3>
+                                    </div>
                                     <p className="text-xs text-slate-600 dark:text-slate-300">
                                         See which single pricing, retention, routing, caching, or acquisition move improves unit economics fastest.
                                     </p>
@@ -1808,12 +1866,12 @@ export default function SaasPricingLtvCacModeler() {
                                 <table className="w-full text-left border-collapse text-xs">
                                     <thead>
                                         <tr className="bg-slate-50 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200">
-                                            <th className="py-2.5 px-3 font-semibold">Lever</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">New GM %</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">Δ GM</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">New LTV</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">Δ LTV:CAC</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">Δ Payback</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold">Lever</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">New GM %</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">Δ GM</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">New LTV</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">Δ LTV:CAC</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">Δ Payback</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -1870,11 +1928,11 @@ export default function SaasPricingLtvCacModeler() {
                                 <table className="w-full text-left border-collapse text-xs">
                                     <thead>
                                         <tr className="bg-slate-50 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200">
-                                            <th className="py-2.5 px-3 font-semibold">Model Tier</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">Cost / Task</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">Blended GM %</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">Blended LTV</th>
-                                            <th className="py-2.5 px-3 font-semibold text-right">CAC Payback</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold">Model Tier</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">Cost / Task</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">Blended GM %</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">Blended LTV</th>
+                                            <th scope="col" className="py-2.5 px-3 font-semibold text-right">CAC Payback</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">

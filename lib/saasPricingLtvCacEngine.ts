@@ -456,10 +456,11 @@ function computeEffectiveCashPaybackMonths(
     const maxMonths = 120;
 
     for (let m = 2; m <= maxMonths; m++) {
-        const monthlyCohortCash = (1 - annualShare) * monthlyGpPerPaidUser;
+        const survival = Math.pow(monthlyRetention, m - 1);
+        const monthlyCohortCash = (1 - annualShare) * survival * monthlyGpPerPaidUser;
         const isAnnualRenewal = (m - 1) % 12 === 0;
         const annualRenewalCash = isAnnualRenewal
-            ? annualShare * Math.pow(monthlyRetention, m - 1) * 12 * monthlyGpPerPaidUser
+            ? annualShare * survival * 12 * monthlyGpPerPaidUser
             : 0;
         const deltaCash = monthlyCohortCash + annualRenewalCash;
 
@@ -468,12 +469,12 @@ function computeEffectiveCashPaybackMonths(
             const exactMonth = isAnnualRenewal && annualRenewalCash >= needed
                 ? m
                 : (m - 1) + Math.min(1, needed / deltaCash);
-            return standardPaybackMonths !== null ? Math.min(standardPaybackMonths, exactMonth) : exactMonth;
+            return exactMonth;
         }
         cumCash += deltaCash;
     }
 
-    return standardPaybackMonths;
+    return null;
 }
 
 function evaluateCoreEconomics(
@@ -1002,7 +1003,7 @@ export function decodeSaasModelFromHash(hash: string): SaasModelInput | null {
     if (!hash || !hash.includes('model=')) return null;
     try {
         const raw = hash.split('model=')[1]?.split('&')[0];
-        if (!raw) return null;
+        if (!raw || raw.length > 16384) return null;
         const padded = raw.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((raw.length + 3) % 4);
         const bin = atob(padded);
         const bytes = new Uint8Array(bin.length);
