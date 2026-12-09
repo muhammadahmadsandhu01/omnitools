@@ -1,12 +1,13 @@
 /**
- * KivaroTools Client-Side CSP & HTTP Security Headers Builder, Parser & OWASP Linter Engine (v2.0)
+ * KivaroTools Client-Side CSP & HTTP Security Headers Builder, Parser & OWASP Linter Engine (v2.1)
  *
  * 100% browser-local Content-Security-Policy Level 3 builder, reverse header parser,
- * 18-rule OWASP / CSP Evaluator vulnerability auditor (A+ to F grade), cryptographic
- * SHA-256/384/512 inline script/style hash & CSPRNG nonce generator, live CSP Resource URL
- * allow/block simulator, 16 service presets, and 12 production deployment config exporters
- * (Next.js Config, Next.js Nonce Middleware, Cloudflare Pages/Worker, Nginx, Apache,
- * Vercel, Netlify, Express Helmet v8, AWS CloudFront, HTML Meta, Raw HTTP).
+ * 18-rule OWASP / CSP Evaluator vulnerability auditor (A+ to F grade) with per-finding
+ * 1-click remediation, cryptographic SHA-256/384/512 inline script/style hash & CSPRNG
+ * nonce generator, live W3C CSP Level 3 Resource URL allow/block simulator, 16 service
+ * presets, hardened share-link / JSON config validator, and 12 production deployment
+ * config exporters (Next.js Config, Next.js Edge Nonce Middleware, Cloudflare Pages/Worker,
+ * Nginx, Apache, Vercel, Netlify, Express Helmet v8, AWS CloudFront, HTML Meta, Raw HTTP).
  *
  * Zero server uploads. Zero React dependencies. Strict TypeScript.
  */
@@ -124,6 +125,7 @@ export interface SecurityAuditReport {
     crossOriginIsolatedReady: boolean;
     hstsPreloadEligible: boolean;
     cspByteLength: number;
+    totalHeadersByteLength: number;
 }
 
 export interface ServicePreset {
@@ -139,6 +141,12 @@ export interface HeaderEntry {
     value: string;
 }
 
+export interface ParsedHeadersImportResult {
+    config: SecurityHeadersConfig;
+    mode: 'multi_header' | 'single_header' | 'csp_only' | 'empty';
+    headersDetected: number;
+    warnings: string[];
+}
 
 export interface CspViolationRecommendation {
     directive: CspDirectiveName;
@@ -219,6 +227,41 @@ export const ALL_CSP_DIRECTIVES: readonly {
         { name: 'report-to', label: 'report-to', description: 'Modern Reporting API endpoint group name for CSP violations.' },
         { name: 'report-uri', label: 'report-uri', description: 'Legacy CSP violation reporting URL (pair with report-to).' },
     ];
+
+const KNOWN_CSP_DIRECTIVE_SET: ReadonlySet<string> = new Set<CspDirectiveName>([
+    ...ALL_CSP_DIRECTIVES.map((d) => d.name),
+    'script-src-elem',
+    'script-src-attr',
+    'style-src-elem',
+    'style-src-attr',
+    'child-src',
+    'block-all-mixed-content',
+    'trusted-types',
+    'sandbox',
+]);
+
+const VALID_REFERRER_POLICIES: ReadonlySet<string> = new Set<ReferrerPolicyValue>([
+    'no-referrer',
+    'no-referrer-when-downgrade',
+    'origin',
+    'origin-when-cross-origin',
+    'same-origin',
+    'strict-origin',
+    'strict-origin-when-cross-origin',
+    'unsafe-url',
+]);
+
+const VALID_X_FRAME_OPTIONS: ReadonlySet<string> = new Set(['DENY', 'SAMEORIGIN', 'OMIT']);
+const VALID_COOP: ReadonlySet<string> = new Set(['same-origin', 'same-origin-allow-popups', 'unsafe-none', 'OMIT']);
+const VALID_COEP: ReadonlySet<string> = new Set(['require-corp', 'credentialless', 'unsafe-none', 'OMIT']);
+const VALID_CORP: ReadonlySet<string> = new Set(['same-origin', 'same-site', 'cross-origin', 'OMIT']);
+const VALID_DNS_PREFETCH: ReadonlySet<string> = new Set(['off', 'on', 'OMIT']);
+const VALID_PP_MODES: ReadonlySet<string> = new Set<PermissionsPolicyMode>(['none', 'self', 'all', 'omit']);
+
+const MAX_SHARE_TOKEN_LENGTH = 24576;
+const MAX_CONFIG_JSON_BYTES = 16384;
+const MAX_TOKENS_PER_DIRECTIVE = 200;
+const MAX_TOKEN_LENGTH = 512;
 
 export const RISKY_SCRIPT_BYPASS_DOMAINS: readonly string[] = [
     'googleapis.com',
@@ -487,7 +530,8 @@ const CSP_QUOTED_KEYWORDS = new Set([
  * and stripping dangerous CR/LF header injection characters).
  */
 export function normalizeCspToken(raw: string): string {
-    const clean = raw.replace(/[\r\n;]/g, '').trim();
+    if (typeof raw !== 'string') return '';
+    const clean = raw.replace(/[\r\n;]/g, '').trim().slice(0, MAX_TOKEN_LENGTH);
     if (!clean) return '';
     const strippedQuotes = clean.replace(/^['"]|['"]$/g, '');
     const lower = strippedQuotes.toLowerCase();
@@ -499,6 +543,41 @@ export function normalizeCspToken(raw: string): string {
         return `'${strippedQuotes}'`;
     }
     return clean;
+}
+
+/**
+ * Extracts a normalized lowercase hostname from a CSP host-source token
+ * (handles optional scheme, wildcard subdomain prefix, port, and path).
+ * Returns null for quoted keywords, bare schemes, or wildcard `*`.
+ */
+function extractHostFromCspToken(token: string): string | null {
+    const trimmed = token.trim();
+    if (!trimmed) return null;
+    if (trimmed === '*' || trimmed.startsWith("'") || trimmed.endsWith("'")) return null;
+    if (/^[a-z][a-z0-9+.-]*:$/i.test(trimmed)) return null;
+
+    const withoutScheme = trimmed.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+    const hostPort = withoutScheme.split('/')[0] || '';
+    if (!hostPort) return null;
+
+    // Strip leading wildcard subdomain `*.` and optional port `:443` / `:*`
+    const noWild = hostPort.startsWith('*.') ? hostPort.slice(2) : hostPort;
+    const hostOnly = noWild.replace(/:(\d+|\*)$/, '').toLowerCase();
+    if (!hostOnly || !hostOnly.includes('.')) return null;
+    return hostOnly;
+}
+
+/**
+ * Checks whether a CSP script-src token matches a known public CDN / JSONP
+ * bypass domain by exact hostname or subdomain boundary (`.host`), avoiding
+ * substring false positives like `my-googleapis.com`.
+ */
+export function isRiskyScriptBypassToken(token: string): boolean {
+    const host = extractHostFromCspToken(token);
+    if (!host) return false;
+    return RISKY_SCRIPT_BYPASS_DOMAINS.some(
+        (risky) => host === risky || host.endsWith(`.${risky}`)
+    );
 }
 
 /**
@@ -514,7 +593,7 @@ export function serializeCsp(directives: Partial<Record<CspDirectiveName, string
     for (const name of [...orderedNames, ...extraNames]) {
         if (!(name in directives)) continue;
         const rawValues = directives[name];
-        if (rawValues === undefined) continue;
+        if (!Array.isArray(rawValues)) continue;
 
         if (VALUELESS_CSP_DIRECTIVES.includes(name)) {
             parts.push(name);
@@ -553,16 +632,6 @@ export function parseCspString(rawInput: string): Partial<Record<CspDirectiveNam
         body = body.slice(headerPrefix[0].length).trim();
     }
 
-    const knownSet = new Set<string>(ALL_CSP_DIRECTIVES.map((d) => d.name));
-    knownSet.add('child-src');
-    knownSet.add('block-all-mixed-content');
-    knownSet.add('trusted-types');
-    knownSet.add('script-src-elem');
-    knownSet.add('script-src-attr');
-    knownSet.add('style-src-elem');
-    knownSet.add('style-src-attr');
-    knownSet.add('sandbox');
-
     const segments = body.split(';');
     for (const seg of segments) {
         const trimmed = seg.trim();
@@ -571,7 +640,7 @@ export function parseCspString(rawInput: string): Partial<Record<CspDirectiveNam
         if (tokens.length === 0) continue;
 
         const dirName = tokens[0].toLowerCase() as CspDirectiveName;
-        if (!knownSet.has(dirName)) continue;
+        if (!KNOWN_CSP_DIRECTIVE_SET.has(dirName)) continue;
 
         if (VALUELESS_CSP_DIRECTIVES.includes(dirName)) {
             result[dirName] = [];
@@ -586,13 +655,128 @@ export function parseCspString(rawInput: string): Partial<Record<CspDirectiveNam
     return result;
 }
 
-/**
- * Parses a multi-line raw HTTP response headers block (e.g. copied from curl -I or DevTools)
- * into a complete SecurityHeadersConfig for instant auditing.
- */
-export function parseRawHttpHeadersBlock(rawBlock: string): SecurityHeadersConfig {
+const KNOWN_HTTP_SECURITY_HEADER_NAMES: ReadonlySet<string> = new Set([
+    'content-security-policy',
+    'content-security-policy-report-only',
+    'strict-transport-security',
+    'x-frame-options',
+    'x-content-type-options',
+    'referrer-policy',
+    'permissions-policy',
+    'cross-origin-opener-policy',
+    'cross-origin-embedder-policy',
+    'cross-origin-resource-policy',
+    'x-dns-prefetch-control',
+]);
+
+function applySingleParsedHeaderLine(
+    cfg: SecurityHeadersConfig,
+    name: string,
+    val: string,
+    warnings: string[],
+    state: { cspCount: number }
+): boolean {
+    if (name === 'content-security-policy') {
+        state.cspCount += 1;
+        if (state.cspCount > 1) {
+            warnings.push(
+                'Multiple Content-Security-Policy headers detected. Browsers enforce the intersection of all CSP headers; the last header was loaded into the visual editor.'
+            );
+        }
+        cfg.cspEnabled = true;
+        cfg.cspReportOnly = false;
+        cfg.cspDirectives = parseCspString(val);
+        return true;
+    }
+    if (name === 'content-security-policy-report-only') {
+        if (!cfg.cspEnabled || cfg.cspReportOnly) {
+            cfg.cspEnabled = true;
+            cfg.cspReportOnly = true;
+            cfg.cspDirectives = parseCspString(val);
+        } else {
+            warnings.push(
+                'Both enforcing Content-Security-Policy and Report-Only headers were present; kept enforcing CSP in the visual editor.'
+            );
+        }
+        return true;
+    }
+    if (name === 'strict-transport-security') {
+        cfg.hsts.enabled = true;
+        const ma = val.match(/max-age\s*=\s*(\d+)/i);
+        cfg.hsts.maxAge = ma ? parseInt(ma[1], 10) : 0;
+        cfg.hsts.includeSubDomains = /\bincludesubdomains\b/i.test(val);
+        cfg.hsts.preload = /\bpreload\b/i.test(val);
+        return true;
+    }
+    if (name === 'x-frame-options') {
+        const upper = val.toUpperCase();
+        if (upper === 'DENY' || upper === 'SAMEORIGIN') {
+            cfg.xFrameOptions = upper;
+        } else {
+            warnings.push(
+                `Ignored unsupported or deprecated X-Frame-Options value "${val}". Use DENY, SAMEORIGIN, or CSP frame-ancestors instead.`
+            );
+        }
+        return true;
+    }
+    if (name === 'x-content-type-options') {
+        cfg.xContentTypeOptions = val.toLowerCase() === 'nosniff';
+        return true;
+    }
+    if (name === 'referrer-policy') {
+        const lowRef = val.split(',')[0].trim().toLowerCase();
+        if (VALID_REFERRER_POLICIES.has(lowRef)) {
+            cfg.referrerPolicy = lowRef as ReferrerPolicyValue;
+        } else {
+            warnings.push(`Ignored unrecognized Referrer-Policy value "${val}".`);
+        }
+        return true;
+    }
+    if (name === 'cross-origin-opener-policy') {
+        const low = val.toLowerCase();
+        if (low === 'same-origin' || low === 'same-origin-allow-popups' || low === 'unsafe-none') {
+            cfg.coop = low;
+        }
+        return true;
+    }
+    if (name === 'cross-origin-embedder-policy') {
+        const low = val.toLowerCase();
+        if (low === 'require-corp' || low === 'credentialless' || low === 'unsafe-none') {
+            cfg.coep = low;
+        }
+        return true;
+    }
+    if (name === 'cross-origin-resource-policy') {
+        const low = val.toLowerCase();
+        if (low === 'same-origin' || low === 'same-site' || low === 'cross-origin') {
+            cfg.corp = low;
+        }
+        return true;
+    }
+    if (name === 'x-dns-prefetch-control') {
+        const low = val.toLowerCase();
+        if (low === 'off' || low === 'on') cfg.xDnsPrefetchControl = low;
+        return true;
+    }
+    if (name === 'permissions-policy') {
+        const entries = val.split(',');
+        for (const e of entries) {
+            const m = e.trim().match(/^([a-z-]+)\s*=\s*(.+)$/i);
+            if (!m) continue;
+            const feat = m[1].toLowerCase() as PermissionsPolicyFeature;
+            if (!(feat in cfg.permissionsPolicy)) continue;
+            const rhs = m[2].trim();
+            if (rhs === '()') cfg.permissionsPolicy[feat] = 'none';
+            else if (rhs === '(self)') cfg.permissionsPolicy[feat] = 'self';
+            else if (rhs === '*') cfg.permissionsPolicy[feat] = 'all';
+        }
+        return true;
+    }
+    return false;
+}
+
+function createBlankAuditConfig(): SecurityHeadersConfig {
     const cfg = createDefaultSecurityHeadersConfig();
-    // Reset to blank baseline so missing headers are accurately audited!
     cfg.cspEnabled = false;
     cfg.cspReportOnly = false;
     cfg.cspDirectives = {};
@@ -607,6 +791,17 @@ export function parseRawHttpHeadersBlock(rawBlock: string): SecurityHeadersConfi
     (Object.keys(cfg.permissionsPolicy) as PermissionsPolicyFeature[]).forEach((k) => {
         cfg.permissionsPolicy[k] = 'omit';
     });
+    return cfg;
+}
+
+/**
+ * Parses a multi-line raw HTTP response headers block (e.g. copied from curl -I or DevTools)
+ * into a complete SecurityHeadersConfig for instant auditing.
+ */
+export function parseRawHttpHeadersBlock(rawBlock: string): SecurityHeadersConfig {
+    const cfg = createBlankAuditConfig();
+    const warnings: string[] = [];
+    const state = { cspCount: 0 };
 
     const lines = rawBlock.split(/\r?\n/);
     for (const rawLine of lines) {
@@ -615,83 +810,123 @@ export function parseRawHttpHeadersBlock(rawBlock: string): SecurityHeadersConfi
         const name = rawLine.slice(0, idx).trim().toLowerCase();
         const val = rawLine.slice(idx + 1).trim();
         if (!val) continue;
-
-        if (name === 'content-security-policy') {
-            cfg.cspEnabled = true;
-            cfg.cspReportOnly = false;
-            cfg.cspDirectives = parseCspString(val);
-        } else if (name === 'content-security-policy-report-only') {
-            if (!cfg.cspEnabled || cfg.cspReportOnly) {
-                cfg.cspEnabled = true;
-                cfg.cspReportOnly = true;
-                cfg.cspDirectives = parseCspString(val);
-            }
-        } else if (name === 'strict-transport-security') {
-            cfg.hsts.enabled = true;
-            const ma = val.match(/max-age\s*=\s*(\d+)/i);
-            cfg.hsts.maxAge = ma ? parseInt(ma[1], 10) : 0;
-            cfg.hsts.includeSubDomains = /\bincludesubdomains\b/i.test(val);
-            cfg.hsts.preload = /\bpreload\b/i.test(val);
-        } else if (name === 'x-frame-options') {
-            const upper = val.toUpperCase();
-            if (upper === 'DENY' || upper === 'SAMEORIGIN') cfg.xFrameOptions = upper;
-        } else if (name === 'x-content-type-options') {
-            cfg.xContentTypeOptions = val.toLowerCase() === 'nosniff';
-        } else if (name === 'referrer-policy') {
-            const validRefs: ReadonlySet<string> = new Set([
-                'no-referrer',
-                'no-referrer-when-downgrade',
-                'origin',
-                'origin-when-cross-origin',
-                'same-origin',
-                'strict-origin',
-                'strict-origin-when-cross-origin',
-                'unsafe-url',
-            ]);
-            const lowRef = val.split(',')[0].trim().toLowerCase();
-            if (validRefs.has(lowRef)) {
-                cfg.referrerPolicy = lowRef as ReferrerPolicyValue;
-            }
-        } else if (name === 'cross-origin-opener-policy') {
-            const low = val.toLowerCase();
-            if (low === 'same-origin' || low === 'same-origin-allow-popups' || low === 'unsafe-none') {
-                cfg.coop = low;
-            }
-        } else if (name === 'cross-origin-embedder-policy') {
-            const low = val.toLowerCase();
-            if (low === 'require-corp' || low === 'credentialless' || low === 'unsafe-none') {
-                cfg.coep = low;
-            }
-        } else if (name === 'cross-origin-resource-policy') {
-            const low = val.toLowerCase();
-            if (low === 'same-origin' || low === 'same-site' || low === 'cross-origin') {
-                cfg.corp = low;
-            }
-        } else if (name === 'x-dns-prefetch-control') {
-            const low = val.toLowerCase();
-            if (low === 'off' || low === 'on') cfg.xDnsPrefetchControl = low;
-        } else if (name === 'permissions-policy') {
-            const entries = val.split(',');
-            for (const e of entries) {
-                const m = e.trim().match(/^([a-z-]+)\s*=\s*(.+)$/i);
-                if (!m) continue;
-                const feat = m[1].toLowerCase() as PermissionsPolicyFeature;
-                if (!(feat in cfg.permissionsPolicy)) continue;
-                const rhs = m[2].trim();
-                if (rhs === '()') cfg.permissionsPolicy[feat] = 'none';
-                else if (rhs === '(self)') cfg.permissionsPolicy[feat] = 'self';
-                else if (rhs === '*') cfg.permissionsPolicy[feat] = 'all';
-            }
-        }
+        applySingleParsedHeaderLine(cfg, name, val, warnings, state);
     }
 
     return cfg;
 }
 
 /**
- * Merges a service preset cleanly into an existing CSP directive map without duplicates.
- * Automatically removes 'none' when real origins are added to a directive.
+ * Smart header/CSP importer that handles multi-line `curl -I` blocks, single
+ * non-CSP HTTP headers (without wiping existing CSP directives), and raw CSP
+ * strings, returning structured diagnostics and warnings.
  */
+export function parseRawHeadersWithDiagnostics(
+    rawInput: string,
+    currentConfig?: SecurityHeadersConfig
+): ParsedHeadersImportResult {
+    const trimmed = rawInput.trim();
+    const fallback = currentConfig
+        ? {
+            ...currentConfig,
+            cspDirectives: { ...currentConfig.cspDirectives },
+            hsts: { ...currentConfig.hsts },
+            permissionsPolicy: { ...currentConfig.permissionsPolicy },
+        }
+        : createDefaultSecurityHeadersConfig();
+
+    if (!trimmed) {
+        return {
+            config: fallback,
+            mode: 'empty',
+            headersDetected: 0,
+            warnings: ['Paste a CSP string or HTTP response headers before clicking Parse.'],
+        };
+    }
+
+    const lines = trimmed
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && !/^HTTP\/[\d.]+\s+\d+/i.test(l));
+
+    const headerLines: Array<{ name: string; val: string }> = [];
+    for (const line of lines) {
+        const idx = line.indexOf(':');
+        if (idx > 0) {
+            const name = line.slice(0, idx).trim().toLowerCase();
+            const val = line.slice(idx + 1).trim();
+            if (KNOWN_HTTP_SECURITY_HEADER_NAMES.has(name) && val) {
+                headerLines.push({ name, val });
+            }
+        }
+    }
+
+    // Case 1: Single non-CSP HTTP security header (e.g. "Strict-Transport-Security: max-age=3600")
+    if (
+        lines.length === 1 &&
+        headerLines.length === 1 &&
+        headerLines[0].name !== 'content-security-policy' &&
+        headerLines[0].name !== 'content-security-policy-report-only'
+    ) {
+        const warnings: string[] = [];
+        const state = { cspCount: 0 };
+        applySingleParsedHeaderLine(fallback, headerLines[0].name, headerLines[0].val, warnings, state);
+        return {
+            config: fallback,
+            mode: 'single_header',
+            headersDetected: 1,
+            warnings,
+        };
+    }
+
+    // Case 2: Multi-line HTTP headers block (e.g., curl -I or DevTools copy)
+    const hasNonCspHeader = headerLines.some(
+        (h) => h.name !== 'content-security-policy' && h.name !== 'content-security-policy-report-only'
+    );
+    if (headerLines.length > 1 || (lines.length > 1 && hasNonCspHeader)) {
+        const cfg = createBlankAuditConfig();
+        const warnings: string[] = [];
+        const state = { cspCount: 0 };
+        let detected = 0;
+        for (const h of headerLines) {
+            if (applySingleParsedHeaderLine(cfg, h.name, h.val, warnings, state)) {
+                detected += 1;
+            }
+        }
+        return {
+            config: cfg,
+            mode: 'multi_header',
+            headersDetected: detected,
+            warnings,
+        };
+    }
+
+    // Case 3: Single CSP string (with or without Content-Security-Policy[-Report-Only]: prefix)
+    const isReportOnlyPrefix = /^content-security-policy-report-only\s*:/i.test(trimmed);
+    const parsedDirs = parseCspString(trimmed);
+    const dirCount = Object.keys(parsedDirs).length;
+    if (dirCount === 0) {
+        return {
+            config: fallback,
+            mode: 'empty',
+            headersDetected: 0,
+            warnings: [
+                'No recognized CSP directives or OWASP HTTP security headers were found. Check the syntax and try again.',
+            ],
+        };
+    }
+
+    fallback.cspEnabled = true;
+    fallback.cspReportOnly = isReportOnlyPrefix;
+    fallback.cspDirectives = parsedDirs;
+    return {
+        config: fallback,
+        mode: 'csp_only',
+        headersDetected: 1,
+        warnings: [],
+    };
+}
+
 /**
  * Merges CSP tokens cleanly while enforcing W3C mutual exclusion for 'none'.
  * Adding 'none' replaces all other tokens; adding real origins strips 'none'.
@@ -736,7 +971,7 @@ export function mergeServicePreset(
 }
 
 // ============================================================================
-// 4. HEADER BUILDER & 18-RULE OWASP / CSP EVALUATOR LINTER
+// 4. HEADER BUILDER, 18-RULE OWASP LINTER & PER-FINDING REMEDIATION
 // ============================================================================
 
 export function buildPermissionsPolicyHeader(
@@ -869,8 +1104,13 @@ export function auditSecurityHeaders(config: SecurityHeadersConfig): SecurityAud
             passedChecks.push('default-src fallback directive is defined');
         }
 
-        // Effective script-src (falls back to default-src)
-        const effectiveScriptSrc = (d['script-src'] && d['script-src'].length > 0) ? d['script-src'] : defaultSrc;
+        // Effective script-src (script-src-elem > script-src > default-src)
+        const effectiveScriptSrc =
+            d['script-src-elem'] && d['script-src-elem'].length > 0
+                ? d['script-src-elem']
+                : d['script-src'] && d['script-src'].length > 0
+                    ? d['script-src']
+                    : defaultSrc;
         const hasNonceOrHash = effectiveScriptSrc.some((t) => /^'(nonce-|sha256-|sha384-|sha512-)/i.test(t));
         const hasStrictDynamic = effectiveScriptSrc.includes("'strict-dynamic'");
 
@@ -919,11 +1159,9 @@ export function auditSecurityHeaders(config: SecurityHeadersConfig): SecurityAud
             });
         }
 
-        // Rule 7: Known JSONP / CDN bypass hosts in script-src without strict-dynamic
+        // Rule 7: Known JSONP / CDN bypass hosts in script-src without strict-dynamic (exact/subdomain boundary match)
         if (!hasStrictDynamic) {
-            const riskyHosts = effectiveScriptSrc.filter((t) =>
-                RISKY_SCRIPT_BYPASS_DOMAINS.some((host) => t.toLowerCase().includes(host))
-            );
+            const riskyHosts = effectiveScriptSrc.filter((t) => isRiskyScriptBypassToken(t));
             if (riskyHosts.length > 0) {
                 addFinding({
                     ruleCode: 'CSP-007',
@@ -1127,6 +1365,13 @@ export function auditSecurityHeaders(config: SecurityHeadersConfig): SecurityAud
     else if (score >= 40) grade = 'D';
     else grade = 'F';
 
+    const encoder = new TextEncoder();
+    const allHeaderEntries = buildHeaderEntries(config);
+    const totalHeadersByteLength = allHeaderEntries.reduce(
+        (acc, h) => acc + encoder.encode(`${h.name}: ${h.value}\r\n`).byteLength,
+        0
+    );
+
     return {
         score,
         grade,
@@ -1134,53 +1379,182 @@ export function auditSecurityHeaders(config: SecurityHeadersConfig): SecurityAud
         passedChecks,
         crossOriginIsolatedReady,
         hstsPreloadEligible,
-        cspByteLength: new TextEncoder().encode(cspStr).byteLength,
+        cspByteLength: encoder.encode(cspStr).byteLength,
+        totalHeadersByteLength,
     };
 }
 
+function cloneSecurityConfig(config: SecurityHeadersConfig): SecurityHeadersConfig {
+    const clonedDirs: Partial<Record<CspDirectiveName, string[]>> = {};
+    for (const [k, v] of Object.entries(config.cspDirectives)) {
+        if (Array.isArray(v)) {
+            clonedDirs[k as CspDirectiveName] = [...v];
+        }
+    }
+    return {
+        ...config,
+        cspDirectives: clonedDirs,
+        hsts: { ...config.hsts },
+        permissionsPolicy: { ...config.permissionsPolicy },
+    };
+}
+
+function filterScriptDirectives(
+    d: Partial<Record<CspDirectiveName, string[]>>,
+    predicate: (token: string) => boolean
+): void {
+    const targets: CspDirectiveName[] = [];
+    if (d['script-src-elem'] && d['script-src-elem'].length > 0) targets.push('script-src-elem');
+    if (d['script-src'] && d['script-src'].length > 0) targets.push('script-src');
+    if (targets.length === 0 && d['default-src'] && d['default-src'].length > 0) {
+        targets.push('default-src');
+    }
+    for (const dir of targets) {
+        const filtered = (d[dir] || []).filter(predicate);
+        d[dir] = filtered.length > 0 ? filtered : ["'self'"];
+    }
+}
+
 /**
- * 1-Click Auto-Harden: fixes missing OWASP baseline directives and security headers
- * without erasing the user's custom trusted domains.
+ * Surgically remediates a single OWASP audit finding by its `ruleCode`
+ * (`CSP-001`..`CSP-012`, `HDR-001`..`HDR-006`) without altering unrelated directives.
+ */
+export function applyAuditFindingFix(
+    config: SecurityHeadersConfig,
+    ruleCode: string
+): SecurityHeadersConfig {
+    const next = cloneSecurityConfig(config);
+    const d = next.cspDirectives;
+
+    switch (ruleCode) {
+        case 'CSP-001':
+            next.cspEnabled = true;
+            next.cspReportOnly = false;
+            if (!d['default-src'] || d['default-src'].length === 0) d['default-src'] = ["'self'"];
+            if (!d['object-src'] || d['object-src'].length === 0) d['object-src'] = ["'none'"];
+            if (!d['base-uri'] || d['base-uri'].length === 0) d['base-uri'] = ["'self'"];
+            break;
+        case 'CSP-002':
+            next.cspReportOnly = false;
+            break;
+        case 'CSP-003':
+            d['default-src'] = ["'self'"];
+            break;
+        case 'CSP-004':
+            filterScriptDirectives(d, (t) => t.toLowerCase() !== "'unsafe-inline'");
+            break;
+        case 'CSP-005':
+            filterScriptDirectives(d, (t) => t.toLowerCase() !== "'unsafe-eval'");
+            break;
+        case 'CSP-006':
+            filterScriptDirectives(
+                d,
+                (t) => !['*', 'http:', 'https:', 'data:'].includes(t.toLowerCase())
+            );
+            break;
+        case 'CSP-007':
+            filterScriptDirectives(d, (t) => !isRiskyScriptBypassToken(t));
+            break;
+        case 'CSP-008':
+            d['object-src'] = ["'none'"];
+            break;
+        case 'CSP-009':
+            d['base-uri'] = ["'self'"];
+            break;
+        case 'CSP-010':
+            d['frame-ancestors'] = ["'none'"];
+            if (next.xFrameOptions === 'OMIT') next.xFrameOptions = 'DENY';
+            break;
+        case 'CSP-011':
+            d['form-action'] = ["'self'"];
+            break;
+        case 'CSP-012':
+            delete d['block-all-mixed-content'];
+            d['upgrade-insecure-requests'] = [];
+            break;
+        case 'HDR-001':
+            next.hsts = {
+                enabled: true,
+                maxAge: Math.max(63072000, next.hsts.maxAge || 0),
+                includeSubDomains: true,
+                preload: true,
+            };
+            break;
+        case 'HDR-002':
+            next.hsts.enabled = true;
+            next.hsts.maxAge = Math.max(63072000, next.hsts.maxAge || 0);
+            break;
+        case 'HDR-003':
+            next.xContentTypeOptions = true;
+            break;
+        case 'HDR-004':
+            next.referrerPolicy = 'strict-origin-when-cross-origin';
+            break;
+        case 'HDR-005':
+            next.permissionsPolicy.camera = 'none';
+            next.permissionsPolicy.microphone = 'none';
+            next.permissionsPolicy.geolocation = 'none';
+            break;
+        case 'HDR-006':
+            next.coop = 'same-origin';
+            break;
+        default:
+            break;
+    }
+
+    return next;
+}
+
+/**
+ * 1-Click Auto-Harden: fixes missing OWASP baseline directives, unsafe script tokens,
+ * known CDN/JSONP bypass hosts, and HTTP security headers without erasing safe custom domains.
  */
 export function autoHardenSecurityHeaders(config: SecurityHeadersConfig): SecurityHeadersConfig {
-    const next: SecurityHeadersConfig = {
-        ...config,
-        cspEnabled: true,
-        cspReportOnly: false,
-        cspDirectives: { ...config.cspDirectives },
-        hsts: {
-            enabled: true,
-            maxAge: Math.max(63072000, config.hsts.maxAge || 0),
-            includeSubDomains: true,
-            preload: true,
-        },
-        xFrameOptions: config.xFrameOptions === 'OMIT' ? 'DENY' : config.xFrameOptions,
-        xContentTypeOptions: true,
-        referrerPolicy:
-            config.referrerPolicy === 'OMIT' || config.referrerPolicy === 'unsafe-url'
-                ? 'strict-origin-when-cross-origin'
-                : config.referrerPolicy,
-        permissionsPolicy: { ...config.permissionsPolicy },
-        coop: config.coop === 'OMIT' ? 'same-origin' : config.coop,
-        corp: config.corp === 'OMIT' ? 'same-origin' : config.corp,
-        xDnsPrefetchControl: config.xDnsPrefetchControl === 'OMIT' ? 'off' : config.xDnsPrefetchControl,
+    const next = cloneSecurityConfig(config);
+    next.cspEnabled = true;
+    next.cspReportOnly = false;
+    next.hsts = {
+        enabled: true,
+        maxAge: Math.max(63072000, config.hsts.maxAge || 0),
+        includeSubDomains: true,
+        preload: true,
     };
+    next.xFrameOptions = config.xFrameOptions === 'OMIT' ? 'DENY' : config.xFrameOptions;
+    next.xContentTypeOptions = true;
+    next.referrerPolicy =
+        config.referrerPolicy === 'OMIT' || config.referrerPolicy === 'unsafe-url'
+            ? 'strict-origin-when-cross-origin'
+            : config.referrerPolicy;
+    next.coop = config.coop === 'OMIT' ? 'same-origin' : config.coop;
+    next.corp = config.corp === 'OMIT' ? 'same-origin' : config.corp;
+    next.xDnsPrefetchControl = config.xDnsPrefetchControl === 'OMIT' ? 'off' : config.xDnsPrefetchControl;
 
     const d = next.cspDirectives;
     const unsafeScriptTokens = new Set(["'unsafe-inline'", "'unsafe-eval'", '*', 'http:', 'https:', 'data:']);
+    const sanitizeScriptList = (list: string[]): string[] => {
+        const hasStrictDynamic = list.includes("'strict-dynamic'");
+        const cleaned = list.filter((t) => {
+            if (unsafeScriptTokens.has(t.toLowerCase())) return false;
+            if (!hasStrictDynamic && isRiskyScriptBypassToken(t)) return false;
+            return true;
+        });
+        return cleaned.length > 0 ? cleaned : ["'self'"];
+    };
+
     if (!d['default-src'] || d['default-src'].length === 0) {
         d['default-src'] = ["'self'"];
     } else {
-        d['default-src'] = d['default-src'].filter((t) => !unsafeScriptTokens.has(t.toLowerCase()));
-        if (d['default-src'].length === 0) d['default-src'] = ["'self'"];
+        d['default-src'] = sanitizeScriptList(d['default-src']);
     }
     if (!d['object-src'] || !d['object-src'].includes("'none'")) d['object-src'] = ["'none'"];
     if (!d['base-uri'] || d['base-uri'].length === 0) d['base-uri'] = ["'self'"];
     if (!d['frame-ancestors'] || d['frame-ancestors'].length === 0) d['frame-ancestors'] = ["'none'"];
     if (!d['form-action'] || d['form-action'].length === 0) d['form-action'] = ["'self'"];
     if (d['script-src']) {
-        d['script-src'] = d['script-src'].filter((t) => !unsafeScriptTokens.has(t.toLowerCase()));
-        if (d['script-src'].length === 0) d['script-src'] = ["'self'"];
+        d['script-src'] = sanitizeScriptList(d['script-src']);
+    }
+    if (d['script-src-elem']) {
+        d['script-src-elem'] = sanitizeScriptList(d['script-src-elem']);
     }
     delete d['block-all-mixed-content'];
     d['upgrade-insecure-requests'] = [];
@@ -1258,7 +1632,7 @@ export async function computeCspInlineHashes(snippet: string): Promise<{
 }
 
 // ============================================================================
-// 6. 10 PRODUCTION DEPLOYMENT CONFIG EXPORTERS
+// 6. 12 PRODUCTION DEPLOYMENT CONFIG EXPORTERS
 // ============================================================================
 
 export function exportDeploymentConfig(
@@ -1267,6 +1641,12 @@ export function exportDeploymentConfig(
 ): { fileName: string; language: string; code: string } {
     const headers = buildHeaderEntries(config);
     const escDouble = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const escHtmlAttr = (s: string) =>
+        s
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
 
     switch (target) {
         case 'raw_http': {
@@ -1323,6 +1703,7 @@ export const config = {
                 return { fileName: 'middleware.ts', language: 'typescript', code };
             }
 
+            const NONCE_SENTINEL = '__KIVARO_NONCE_PLACEHOLDER__';
             const mwDirs: Partial<Record<CspDirectiveName, string[]>> = {};
             for (const [k, v] of Object.entries(config.cspDirectives)) {
                 mwDirs[k as CspDirectiveName] = [...(v || [])];
@@ -1330,16 +1711,20 @@ export const config = {
             const baseScripts = (mwDirs['script-src'] || ["'self'"]).filter(
                 (t) => t !== "'unsafe-inline'" && t !== "'none'" && !/^'nonce-/i.test(t)
             );
-            mwDirs['script-src'] = Array.from(new Set([...baseScripts, "'nonce-${nonce}'", "'strict-dynamic'"]));
-            const cspTemplate = serializeCsp(mwDirs).replace(/`/g, '\\`');
+            mwDirs['script-src'] = Array.from(new Set([...baseScripts, `'nonce-${NONCE_SENTINEL}'`, "'strict-dynamic'"]));
+            const cspTemplate = serializeCsp(mwDirs)
+                .replace(/\\/g, '\\\\')
+                .replace(/`/g, '\\`')
+                .replace(/\$\{/g, '\\${')
+                .replace(NONCE_SENTINEL, '${nonce}');
             const cspHeaderName = config.cspReportOnly
                 ? 'Content-Security-Policy-Report-Only'
                 : 'Content-Security-Policy';
-            const code = `// middleware.ts (Next.js App Router Per-Request Nonce CSP) — Generated by KivaroTools
+            const code = `// middleware.ts (Next.js App Router Edge-Safe Per-Request Nonce CSP) — Generated by KivaroTools
 import { NextResponse, type NextRequest } from 'next/server';
 
 export function middleware(request: NextRequest) {
-  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+  const nonce = btoa(crypto.randomUUID());
   const cspHeader = \`${cspTemplate}\`;
 
   const requestHeaders = new Headers(request.headers);
@@ -1479,7 +1864,7 @@ ${rows}
                 notes.push('Browsers ignore Content-Security-Policy-Report-Only inside <meta> tags; use an HTTP response header for Report-Only mode.');
             }
             const warnComment = notes.length > 0 ? `<!-- NOTE: ${notes.join(' ')} -->\n` : '';
-            const code = `${warnComment}<meta http-equiv="Content-Security-Policy" content="${escDouble(metaCsp)}">`;
+            const code = `${warnComment}<meta http-equiv="Content-Security-Policy" content="${escHtmlAttr(metaCsp)}">`;
             return { fileName: 'csp-meta-tag.html', language: 'html', code };
         }
 
@@ -1538,9 +1923,8 @@ ${rows}
     }
 }
 
-
 // ============================================================================
-// 7. CSP VIOLATION JSON ANALYZER, BEFORE/AFTER DIFF & SHAREABLE URL CODEC
+// 7. CSP VIOLATION JSON ANALYZER, DIFF, CONFIG VALIDATOR & SHAREABLE URL CODEC
 // ============================================================================
 
 /**
@@ -1572,7 +1956,6 @@ export function analyzeCspViolationReport(rawJson: string): CspViolationRecommen
         }
     }
 
-    const knownDirs = new Set<string>(ALL_CSP_DIRECTIVES.map((d) => d.name));
     const recommendations: CspViolationRecommendation[] = [];
 
     for (const item of items) {
@@ -1586,7 +1969,7 @@ export function analyzeCspViolationReport(rawJson: string): CspViolationRecommen
             .split(/\s+/)[0]
             .toLowerCase();
 
-        const directive: CspDirectiveName = knownDirs.has(rawDir)
+        const directive: CspDirectiveName = KNOWN_CSP_DIRECTIVE_SET.has(rawDir)
             ? (rawDir as CspDirectiveName)
             : 'default-src';
 
@@ -1690,6 +2073,126 @@ export function computeHardeningDiff(
 }
 
 /**
+ * Runtime schema validator and sanitizer for untrusted SecurityHeadersConfig
+ * objects (used by `#cfg=` URL hash decoding and JSON policy backup imports).
+ */
+export function validateSecurityHeadersConfig(raw: unknown): SecurityHeadersConfig | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const obj = raw as Record<string, unknown>;
+    if (!obj.cspDirectives || typeof obj.cspDirectives !== 'object' || Array.isArray(obj.cspDirectives)) {
+        return null;
+    }
+
+    const base = createDefaultSecurityHeadersConfig();
+    const rawDirs = obj.cspDirectives as Record<string, unknown>;
+    const cleanDirs: Partial<Record<CspDirectiveName, string[]>> = {};
+
+    for (const [k, v] of Object.entries(rawDirs)) {
+        const dirKey = k.toLowerCase();
+        if (!KNOWN_CSP_DIRECTIVE_SET.has(dirKey)) continue;
+        if (!Array.isArray(v)) continue;
+        const dirName = dirKey as CspDirectiveName;
+        if (VALUELESS_CSP_DIRECTIVES.includes(dirName)) {
+            cleanDirs[dirName] = [];
+            continue;
+        }
+        const cleanedTokens: string[] = [];
+        const seen = new Set<string>();
+        for (const item of v.slice(0, MAX_TOKENS_PER_DIRECTIVE)) {
+            if (typeof item !== 'string') continue;
+            const norm = normalizeCspToken(item);
+            if (!norm || seen.has(norm)) continue;
+            seen.add(norm);
+            cleanedTokens.push(norm);
+        }
+        if (cleanedTokens.length > 0) {
+            cleanDirs[dirName] = cleanedTokens;
+        }
+    }
+
+    const rawHsts =
+        obj.hsts && typeof obj.hsts === 'object' && !Array.isArray(obj.hsts)
+            ? (obj.hsts as Record<string, unknown>)
+            : {};
+    const parsedMaxAge =
+        typeof rawHsts.maxAge === 'number' && Number.isFinite(rawHsts.maxAge)
+            ? Math.max(0, Math.min(315360000, Math.floor(rawHsts.maxAge)))
+            : base.hsts.maxAge;
+
+    const rawPp =
+        obj.permissionsPolicy &&
+            typeof obj.permissionsPolicy === 'object' &&
+            !Array.isArray(obj.permissionsPolicy)
+            ? (obj.permissionsPolicy as Record<string, unknown>)
+            : {};
+    const cleanPp = { ...base.permissionsPolicy };
+    (Object.keys(cleanPp) as PermissionsPolicyFeature[]).forEach((feat) => {
+        const mode = rawPp[feat];
+        if (typeof mode === 'string' && VALID_PP_MODES.has(mode)) {
+            cleanPp[feat] = mode as PermissionsPolicyMode;
+        }
+    });
+
+    return {
+        cspEnabled: typeof obj.cspEnabled === 'boolean' ? obj.cspEnabled : base.cspEnabled,
+        cspReportOnly: typeof obj.cspReportOnly === 'boolean' ? obj.cspReportOnly : base.cspReportOnly,
+        cspDirectives: cleanDirs,
+        hsts: {
+            enabled: typeof rawHsts.enabled === 'boolean' ? rawHsts.enabled : base.hsts.enabled,
+            maxAge: parsedMaxAge,
+            includeSubDomains:
+                typeof rawHsts.includeSubDomains === 'boolean'
+                    ? rawHsts.includeSubDomains
+                    : base.hsts.includeSubDomains,
+            preload: typeof rawHsts.preload === 'boolean' ? rawHsts.preload : base.hsts.preload,
+        },
+        xFrameOptions:
+            typeof obj.xFrameOptions === 'string' && VALID_X_FRAME_OPTIONS.has(obj.xFrameOptions)
+                ? (obj.xFrameOptions as SecurityHeadersConfig['xFrameOptions'])
+                : base.xFrameOptions,
+        xContentTypeOptions:
+            typeof obj.xContentTypeOptions === 'boolean'
+                ? obj.xContentTypeOptions
+                : base.xContentTypeOptions,
+        referrerPolicy:
+            typeof obj.referrerPolicy === 'string' &&
+                (obj.referrerPolicy === 'OMIT' || VALID_REFERRER_POLICIES.has(obj.referrerPolicy))
+                ? (obj.referrerPolicy as SecurityHeadersConfig['referrerPolicy'])
+                : base.referrerPolicy,
+        permissionsPolicy: cleanPp,
+        coop:
+            typeof obj.coop === 'string' && VALID_COOP.has(obj.coop)
+                ? (obj.coop as SecurityHeadersConfig['coop'])
+                : base.coop,
+        coep:
+            typeof obj.coep === 'string' && VALID_COEP.has(obj.coep)
+                ? (obj.coep as SecurityHeadersConfig['coep'])
+                : base.coep,
+        corp:
+            typeof obj.corp === 'string' && VALID_CORP.has(obj.corp)
+                ? (obj.corp as SecurityHeadersConfig['corp'])
+                : base.corp,
+        xDnsPrefetchControl:
+            typeof obj.xDnsPrefetchControl === 'string' && VALID_DNS_PREFETCH.has(obj.xDnsPrefetchControl)
+                ? (obj.xDnsPrefetchControl as SecurityHeadersConfig['xDnsPrefetchControl'])
+                : base.xDnsPrefetchControl,
+    };
+}
+
+/**
+ * Parses and validates a JSON policy backup string into a safe SecurityHeadersConfig.
+ */
+export function parseSecurityHeadersConfigJson(rawJson: string): SecurityHeadersConfig | null {
+    if (!rawJson || rawJson.length > MAX_CONFIG_JSON_BYTES * 2) return null;
+    try {
+        const parsed: unknown = JSON.parse(rawJson);
+        return validateSecurityHeadersConfig(parsed);
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Encodes a SecurityHeadersConfig into a compact URL-safe Base64 string for
  * zero-backend shareable team links.
  */
@@ -1700,31 +2203,28 @@ export function encodeConfigToShareToken(config: SecurityHeadersConfig): string 
 }
 
 /**
- * Decodes a shareable URL token back into a validated SecurityHeadersConfig.
+ * Decodes a shareable URL token back into a strictly validated SecurityHeadersConfig.
  */
 export function decodeConfigFromShareToken(token: string): SecurityHeadersConfig | null {
+    if (!token || token.length > MAX_SHARE_TOKEN_LENGTH) return null;
     try {
         const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
         const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
         const full = b64 + pad;
         let json = '';
         if (typeof Buffer !== 'undefined') {
-            json = Buffer.from(full, 'base64').toString('utf-8');
+            const buf = Buffer.from(full, 'base64');
+            if (buf.byteLength > MAX_CONFIG_JSON_BYTES) return null;
+            json = buf.toString('utf-8');
         } else {
             const bin = atob(full);
+            if (bin.length > MAX_CONFIG_JSON_BYTES) return null;
             const bytes = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
             json = new TextDecoder().decode(bytes);
         }
-        const parsed = JSON.parse(json) as Partial<SecurityHeadersConfig>;
-        if (!parsed || typeof parsed !== 'object' || !parsed.cspDirectives) return null;
-        const baseCfg = createDefaultSecurityHeadersConfig();
-        return {
-            ...baseCfg,
-            ...parsed,
-            hsts: { ...baseCfg.hsts, ...(parsed.hsts || {}) },
-            permissionsPolicy: { ...baseCfg.permissionsPolicy, ...(parsed.permissionsPolicy || {}) },
-        };
+        const parsed: unknown = JSON.parse(json);
+        return validateSecurityHeadersConfig(parsed);
     } catch {
         return null;
     }
@@ -1750,6 +2250,8 @@ function tokenMatchesUrl(token: string, targetUrl: URL, siteOrigin: URL): boolea
     const low = token.toLowerCase();
     if (low === "'none'") return false;
     if (low === "'self'") return targetUrl.origin === siteOrigin.origin;
+    // Ignore other quoted CSP keywords, nonces, and hashes when matching URLs
+    if (low.startsWith("'") && low.endsWith("'")) return false;
     if (low === '*') {
         return ['http:', 'https:', 'ws:', 'wss:'].includes(targetUrl.protocol);
     }
@@ -1791,7 +2293,8 @@ function tokenMatchesUrl(token: string, targetUrl: URL, siteOrigin: URL): boolea
 
 /**
  * Simulates whether a browser would ALLOW or BLOCK loading `resourceUrl` as `resourceType`
- * under the current SecurityHeadersConfig (including W3C directive fallback rules).
+ * under the current SecurityHeadersConfig (including W3C CSP Level 3 directive fallback
+ * and `'strict-dynamic'` precedence rules).
  */
 export function simulateCspResourceCheck(
     config: SecurityHeadersConfig,
@@ -1847,6 +2350,25 @@ export function simulateCspResourceCheck(
             effectiveDirective: 'unrestricted',
             matchedToken: null,
             reason: `No ${chain.join(' / ')} directive is configured — browser allows this request by default.`,
+            suggestedToken: null,
+            suggestedDirective: primaryDir,
+        };
+    }
+
+    // W3C CSP Level 3: 'strict-dynamic' in script directives ignores host allowlists,
+    // schemes, and 'self' for parser-inserted script URLs (requires a nonce or hash).
+    const hasStrictDynamic =
+        resourceType === 'script' &&
+        tokens.some((t) => t.toLowerCase() === "'strict-dynamic'");
+    if (hasStrictDynamic) {
+        const hasNonceOrHash = tokens.some((t) => /^'(nonce-|sha256-|sha384-|sha512-)/i.test(t));
+        return {
+            allowed: false,
+            effectiveDirective,
+            matchedToken: null,
+            reason: hasNonceOrHash
+                ? `BLOCKED by ${effectiveDirective}: 'strict-dynamic' ignores host allowlists and 'self' for URL-based <script> tags. Attach a matching nonce/hash to the <script> element, or load it dynamically from an already-trusted script.`
+                : `BLOCKED by ${effectiveDirective}: 'strict-dynamic' ignores host allowlists and 'self', and no 'nonce-...' or 'sha256-...' token is configured. Add a nonce or hash in the SHA Hash & Nonce Studio.`,
             suggestedToken: null,
             suggestedDirective: primaryDir,
         };
