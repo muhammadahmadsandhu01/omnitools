@@ -3,837 +3,1756 @@
 import React, {
   useState,
   useMemo,
-  useCallback,
   useRef,
+  useCallback,
   useDeferredValue,
-  type ChangeEvent,
-  type DragEvent,
+  useEffect,
 } from 'react';
 import {
-  ArrowRightLeft,
-  CheckCircle2,
-  AlertCircle,
+  FileCode2,
+  ArrowLeftRight,
   Copy,
   Check,
-  Trash2,
-  Upload,
   Download,
+  Upload,
+  Trash2,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
   Sparkles,
   ShieldCheck,
+  Layers,
+  MessageSquareCode,
   FileSpreadsheet,
-  FileCode,
+  SlidersHorizontal,
   Wand2,
+  Info,
+  Hash,
+  Undo2,
+  ChevronDown,
+  ChevronRight,
+  Terminal,
+  Keyboard,
+  Network,
+  Code2,
+  Crosshair,
+  Search,
+  RotateCcw,
 } from 'lucide-react';
-
 import {
-  YAML_JSON_SAMPLE_PRESETS,
-  MAX_SAFE_YAML_JSON_BYTES,
-  getDefaultYamlJsonOptions,
   convertAndValidateYamlJson,
-  quoteAmbiguousScalarsInYaml,
   exportYamlJsonAuditCsv,
   exportYamlJsonAuditXlsx,
   formatJsonOutput,
+  getDefaultYamlJsonOptions,
+  quoteAmbiguousScalarsInYaml,
+  YAML_JSON_ENGINE_VERSION,
+  YAML_JSON_SAMPLE_PRESETS,
+  MAX_SAFE_YAML_JSON_BYTES,
   type YamlJsonConversionOptions,
-  type ConversionDirection,
   type YamlSpecVersion,
   type MultiDocOutputMode,
   type BigIntHandlingMode,
-  type YamlQuoteStyle,
   type DevOpsSchemaType,
+  type YamlQuoteStyle,
+  type ConversionDirection,
 } from '@/lib/yamlJsonConverterEngine';
 
-type OutputInspectorTab =
+type OutputTab =
   | 'converted_output'
   | 'diagnostics_linter'
   | 'norway_bigint_xray'
   | 'comments_sidecar'
   | 'multi_doc_explorer';
 
+type OutputViewMode = 'code' | 'tree';
+type SnippetLang = 'yq' | 'node' | 'python';
+
+interface UndoEntry {
+  rawInput: string;
+  direction: ConversionDirection;
+  label: string;
+}
+
+const BIGINT_SENTINEL_PREFIX = '__KIVARO_BIGINT_RAW__:';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function copyTextSafe(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below
+    }
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.left = '-9999px';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function buildCliSnippet(
+  lang: SnippetLang,
+  resolvedDirection: 'yaml_to_json' | 'json_to_yaml',
+  indentSpaces: number
+): string {
+  const indent = indentSpaces === 0 ? 0 : indentSpaces;
+  if (lang === 'yq') {
+    if (resolvedDirection === 'yaml_to_json') {
+      return indent === 0
+        ? `yq -o=json -I=0 '.' input.yaml > output.json`
+        : `yq -o=json -I=${indent} '.' input.yaml > output.json`;
+    }
+    return `yq -P -o=yaml -I=${indent === 0 ? 2 : indent} '.' input.json > output.yaml`;
+  }
+  if (lang === 'node') {
+    if (resolvedDirection === 'yaml_to_json') {
+      return `import fs from 'node:fs';\nimport yaml from 'js-yaml';\n\nconst docs = yaml.loadAll(fs.readFileSync('input.yaml', 'utf8'));\nconst payload = docs.length === 1 ? docs[0] : docs;\nconst out = JSON.stringify(payload${indent === 0 ? '' : `, null, ${indent}`});\nfs.writeFileSync('output.json', out);`;
+    }
+    return `import fs from 'node:fs';\nimport yaml from 'js-yaml';\n\nconst data = JSON.parse(fs.readFileSync('input.json', 'utf8'));\nconst out = yaml.dump(data, { indent: ${indent === 0 ? 2 : indent}, noRefs: true });\nfs.writeFileSync('output.yaml', out);`;
+  }
+  if (resolvedDirection === 'yaml_to_json') {
+    return `import json, yaml\n\nwith open("input.yaml", encoding="utf-8") as f:\n    docs = list(yaml.safe_load_all(f))\npayload = docs[0] if len(docs) == 1 else docs\nwith open("output.json", "w", encoding="utf-8") as out:\n    json.dump(payload, out${indent === 0 ? ', separators=(",", ":")' : `, indent=${indent}`})`;
+  }
+  return `import json, yaml\n\nwith open("input.json", encoding="utf-8") as f:\n    data = json.load(f)\nwith open("output.yaml", "w", encoding="utf-8") as out:\n    yaml.safe_dump(data, out, indent=${indent === 0 ? 2 : indent}, sort_keys=False)`;
+}
+
+function getK8sDocLabel(doc: unknown, idx: number): string {
+  if (doc && typeof doc === 'object' && !Array.isArray(doc)) {
+    const rec = doc as Record<string, unknown>;
+    const kind = typeof rec.kind === 'string' ? rec.kind : '';
+    const meta = rec.metadata as Record<string, unknown> | undefined;
+    const name = meta && typeof meta.name === 'string' ? meta.name : '';
+    if (kind && name) return `Doc #${idx + 1} · ${kind}/${name}`;
+    if (kind) return `Doc #${idx + 1} · ${kind}`;
+  }
+  return `Document #${idx + 1}`;
+}
+
+interface TreeNodeProps {
+  name: string;
+  value: unknown;
+  path: string;
+  depth: number;
+  searchQuery: string;
+  defaultExpanded: boolean;
+  expandGeneration: number;
+  onCopyPath: (path: string) => void;
+  onCopyValue: (val: unknown, path: string) => void;
+}
+
+const JsonTreeNode: React.FC<TreeNodeProps> = React.memo(
+  ({
+    name,
+    value,
+    path,
+    depth,
+    searchQuery,
+    defaultExpanded,
+    expandGeneration,
+    onCopyPath,
+    onCopyValue,
+  }) => {
+    const isExpandable = value !== null && typeof value === 'object';
+    const [expanded, setExpanded] = useState<boolean>(
+      defaultExpanded ? depth < 2 : false
+    );
+
+    useEffect(() => {
+      setExpanded(defaultExpanded ? depth < 4 : false);
+    }, [defaultExpanded, expandGeneration, depth]);
+
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    const matchesSelfOrChild = useMemo(() => {
+      if (!normalizedQuery) return true;
+      if (name.toLowerCase().includes(normalizedQuery)) return true;
+      if (path.toLowerCase().includes(normalizedQuery)) return true;
+      if (!isExpandable) {
+        return String(value ?? 'null').toLowerCase().includes(normalizedQuery);
+      }
+      try {
+        return JSON.stringify(value).toLowerCase().includes(normalizedQuery);
+      } catch {
+        return true;
+      }
+    }, [normalizedQuery, name, path, isExpandable, value]);
+
+    if (!matchesSelfOrChild) return null;
+
+    if (!isExpandable) {
+      let displayVal = String(value);
+      let valClass = 'text-slate-700 dark:text-slate-200';
+      let typeTag: string = typeof value;
+
+      if (value === null || value === undefined) {
+        displayVal = 'null';
+        valClass = 'text-slate-400 italic';
+        typeTag = 'null';
+      } else if (typeof value === 'boolean') {
+        valClass = 'text-amber-600 dark:text-amber-400 font-semibold';
+      } else if (typeof value === 'number') {
+        valClass = 'text-blue-600 dark:text-blue-400 font-semibold';
+      } else if (typeof value === 'string') {
+        if (value.startsWith(BIGINT_SENTINEL_PREFIX)) {
+          displayVal = value.slice(BIGINT_SENTINEL_PREFIX.length);
+          valClass = 'text-purple-600 dark:text-purple-400 font-semibold';
+          typeTag = 'bigint';
+        } else {
+          displayVal = `"${value.length > 96 ? `${value.slice(0, 96)}…` : value}"`;
+          valClass = 'text-emerald-700 dark:text-emerald-400';
+        }
+      }
+
+      return (
+        <div
+          className="group flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-100/80 dark:hover:bg-slate-800/70 font-mono text-xs"
+          style={{ paddingLeft: `${depth * 14 + 8}px` }}
+        >
+          <div className="min-w-0 truncate">
+            <span className="text-slate-800 dark:text-slate-200 font-semibold">{name}</span>
+            <span className="text-slate-400 mx-1">:</span>
+            <span className={valClass}>{displayVal}</span>
+            <span className="ml-2 text-[10px] text-slate-400 hidden sm:inline">({typeTag})</span>
+          </div>
+          <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity shrink-0">
+            <button
+              type="button"
+              onClick={() => onCopyPath(path)}
+              title={`Copy JSONPath: ${path}`}
+              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-sans font-medium text-slate-700 dark:text-slate-200 hover:bg-blue-600 hover:text-white cursor-pointer"
+            >
+              Path
+            </button>
+            <button
+              type="button"
+              onClick={() => onCopyValue(value, path)}
+              title="Copy value"
+              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-sans font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white cursor-pointer"
+            >
+              Val
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    const isArr = Array.isArray(value);
+    const entries: Array<[string, unknown, string]> = isArr
+      ? (value as unknown[]).map((item, idx) => [`[${idx}]`, item, `${path}[${idx}]`])
+      : Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        k,
+        v,
+        /^[a-zA-Z_$][\w$]*$/.test(k) ? `${path}.${k}` : `${path}[${JSON.stringify(k)}]`,
+      ]);
+
+    const openState = normalizedQuery ? true : expanded;
+
+    return (
+      <div>
+        <div
+          className="group flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-100/80 dark:hover:bg-slate-800/70 font-mono text-xs"
+          style={{ paddingLeft: `${depth * 14 + 4}px` }}
+        >
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={openState}
+            className="flex items-center gap-1 min-w-0 text-left cursor-pointer"
+          >
+            {openState ? (
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            )}
+            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {name}
+            </span>
+            <span className="text-[11px] text-slate-400 ml-1 shrink-0">
+              {isArr ? `[${entries.length}]` : `{${entries.length}}`}
+            </span>
+          </button>
+          <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity shrink-0">
+            <button
+              type="button"
+              onClick={() => onCopyPath(path)}
+              title={`Copy JSONPath: ${path}`}
+              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-sans font-medium text-slate-700 dark:text-slate-200 hover:bg-blue-600 hover:text-white cursor-pointer"
+            >
+              Path
+            </button>
+            <button
+              type="button"
+              onClick={() => onCopyValue(value, path)}
+              title="Copy JSON subtree"
+              className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-sans font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white cursor-pointer"
+            >
+              JSON
+            </button>
+          </div>
+        </div>
+        {openState && entries.length > 0 && (
+          <div>
+            {entries.map(([childKey, childVal, childPath]) => (
+              <JsonTreeNode
+                key={childPath}
+                name={childKey}
+                value={childVal}
+                path={childPath}
+                depth={depth + 1}
+                searchQuery={searchQuery}
+                defaultExpanded={defaultExpanded}
+                expandGeneration={expandGeneration}
+                onCopyPath={onCopyPath}
+                onCopyValue={onCopyValue}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+);
+JsonTreeNode.displayName = 'JsonTreeNode';
+
 export default function YamlJsonConverter() {
-  // 1. Input Text & Deferred Real-Time Parsing
   const [rawInput, setRawInput] = useState<string>(
-    YAML_JSON_SAMPLE_PRESETS[0].content
+    () => YAML_JSON_SAMPLE_PRESETS[0].content
   );
-  const deferredInput = useDeferredValue(rawInput);
-
-  // 2. Conversion & Validation Options
-  const [options, setOptions] = useState<YamlJsonConversionOptions>(
-    getDefaultYamlJsonOptions
+  const [options, setOptions] = useState<YamlJsonConversionOptions>(() =>
+    getDefaultYamlJsonOptions()
   );
-
-  // 3. Active Output Inspector Tab & Multi-Doc Selection
-  const [activeTab, setActiveTab] =
-    useState<OutputInspectorTab>('converted_output');
-  const [selectedDocIndex, setSelectedDocIndex] = useState<number>(0);
-
-  // 4. UI Feedback State
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [statusBanner, setStatusBanner] = useState<string>('');
-  const [errorBanner, setErrorBanner] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<OutputTab>('converted_output');
+  const [outputViewMode, setOutputViewMode] = useState<OutputViewMode>('code');
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
+  const [snippetOpen, setSnippetOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [snippetLang, setSnippetLang] = useState<SnippetLang>('yq');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [highlightedLine, setHighlightedLine] = useState<number | null>(null);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [treeSearch, setTreeSearch] = useState<string>('');
+  const [treeDefaultExpanded, setTreeDefaultExpanded] = useState<boolean>(true);
+  const [treeExpandGen, setTreeExpandGen] = useState<number>(0);
 
-  // Run Main Conversion, CST Validation, Norway Trap Diff & DevOps Linter
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inputTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const inputGutterRef = useRef<HTMLDivElement | null>(null);
+  const outputTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const outputGutterRef = useRef<HTMLDivElement | null>(null);
+  const dragCounterRef = useRef<number>(0);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const deferredInput = useDeferredValue(rawInput);
+  const isComputing = deferredInput !== rawInput;
+
   const result = useMemo(
     () => convertAndValidateYamlJson(deferredInput, options),
     [deferredInput, options]
   );
 
-  // Handler: Load Sample Preset
-  const handleSelectSample = useCallback((sampleId: string) => {
-    const found = YAML_JSON_SAMPLE_PRESETS.find((s) => s.id === sampleId);
-    if (!found) return;
-    setRawInput(found.content);
-    setOptions((prev) => ({
-      ...prev,
-      direction: found.direction,
-    }));
-    setSelectedDocIndex(0);
-    setStatusBanner(`Loaded sample preset: ${found.label}`);
-    setErrorBanner('');
-  }, []);
+  const defaultOpts = useMemo(() => getDefaultYamlJsonOptions(), []);
 
-  // Handler: Swap Input & Output (Bidirectional Round-Trip)
-  const handleSwapDirection = useCallback(() => {
-    if (!result.outputText) return;
-    const nextDirection: ConversionDirection =
-      result.resolvedDirection === 'yaml_to_json'
-        ? 'json_to_yaml'
-        : 'yaml_to_json';
-    setRawInput(result.outputText);
-    setOptions((prev) => ({
-      ...prev,
-      direction: nextDirection,
-    }));
-    setActiveTab('converted_output');
-    setStatusBanner(
-      `Swapped output into input editor (${nextDirection === 'yaml_to_json' ? 'YAML → JSON' : 'JSON → YAML'}).`
-    );
-  }, [result.outputText, result.resolvedDirection]);
+  const nonDefaultOptionsCount = useMemo(() => {
+    let count = 0;
+    if (options.yamlSpec !== defaultOpts.yamlSpec) count++;
+    if (options.indentSpaces !== defaultOpts.indentSpaces) count++;
+    if (options.multiDocMode !== defaultOpts.multiDocMode) count++;
+    if (options.resolveMergeKeys !== defaultOpts.resolveMergeKeys) count++;
+    if (options.bigintMode !== defaultOpts.bigintMode) count++;
+    if (options.preserveCommentsAsJsonc !== defaultOpts.preserveCommentsAsJsonc) count++;
+    if (options.sortKeys !== defaultOpts.sortKeys) count++;
+    if (options.yamlQuoteStyle !== defaultOpts.yamlQuoteStyle) count++;
+    if (options.detectDuplicateKeys !== defaultOpts.detectDuplicateKeys) count++;
+    if (options.devOpsSchema !== defaultOpts.devOpsSchema) count++;
+    return count;
+  }, [options, defaultOpts]);
 
-  // Handler: 1-Click Auto-Quote All YAML 1.1 Norway Trap Scalars
-  const handleAutoQuoteNorwayTraps = useCallback(() => {
-    const fixed = quoteAmbiguousScalarsInYaml(rawInput);
-    setRawInput(fixed);
-    setStatusBanner(
-      'Auto-quoted all ambiguous YAML 1.1 vs 1.2 scalars (NO, on, off, yes, octal, sexagesimal).'
-    );
-  }, [rawInput]);
+  const firstFatalError = useMemo(
+    () =>
+      result.diagnostics.find((d) => d.severity === 'error') ??
+      result.diagnostics[0] ??
+      null,
+    [result.diagnostics]
+  );
 
-  // Handler: Copy to Clipboard
-  const handleCopy = useCallback(async (text: string, key: string) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      setTimeout(() => {
-        setCopiedKey((prev) => (prev === key ? null : prev));
-      }, 2000);
-    } catch {
-      // Fallback
+  const inputLineCount = useMemo(
+    () => Math.max(1, rawInput.split(/\r?\n/).length),
+    [rawInput]
+  );
+
+  const outputLineCount = useMemo(
+    () => Math.max(1, (result.outputText || '').split(/\r?\n/).length),
+    [result.outputText]
+  );
+
+  const availableTabs = useMemo<OutputTab[]>(() => {
+    const list: OutputTab[] = [
+      'converted_output',
+      'diagnostics_linter',
+      'norway_bigint_xray',
+      'comments_sidecar',
+    ];
+    if (result.documents.length > 1) {
+      list.push('multi_doc_explorer');
+    }
+    return list;
+  }, [result.documents.length]);
+
+  useEffect(() => {
+    if (activeTab === 'multi_doc_explorer' && result.documents.length <= 1) {
+      setActiveTab('converted_output');
+    }
+  }, [activeTab, result.documents.length]);
+
+  const showToast = useCallback((msg: string, isError = false) => {
+    if (isError) {
+      setErrorMessage(msg);
+      setStatusMessage(null);
+      window.setTimeout(() => setErrorMessage(null), 5000);
+    } else {
+      setStatusMessage(msg);
+      setErrorMessage(null);
+      window.setTimeout(() => setStatusMessage(null), 4000);
     }
   }, []);
 
-  // Handler: File Upload (.yaml, .yml, .json, .jsonc)
-  const processUploadedFile = useCallback((file: File) => {
-    if (file.size > MAX_SAFE_YAML_JSON_BYTES) {
-      setErrorBanner('File exceeds the 15 MB local browser safety limit.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const content = typeof e.target?.result === 'string' ? e.target.result : '';
-      const lower = file.name.toLowerCase();
-      const autoDir: ConversionDirection =
-        lower.endsWith('.json') || lower.endsWith('.jsonc')
-          ? 'json_to_yaml'
-          : lower.endsWith('.yaml') || lower.endsWith('.yml')
-            ? 'yaml_to_json'
-            : 'auto_detect';
-      setRawInput(content);
-      setOptions((prev) => ({ ...prev, direction: autoDir }));
-      setStatusBanner(
-        `Loaded ${file.name} (${(file.size / 1024).toFixed(1)} KB) locally.`
+  const pushUndo = useCallback(
+    (label: string) => {
+      setUndoStack((prev) =>
+        [...prev.slice(-24), { rawInput, direction: options.direction, label }]
       );
-      setErrorBanner('');
-    };
-    reader.readAsText(file);
-  }, []);
-
-  const handleFileChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (file) processUploadedFile(file);
-      e.target.value = '';
     },
-    [processUploadedFile]
+    [rawInput, options.direction]
   );
 
-  const handleDrop = useCallback(
-    (e: DragEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      setIsDragging(false);
-      const file = e.dataTransfer.files?.[0];
-      if (file) processUploadedFile(file);
-    },
-    [processUploadedFile]
-  );
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setRawInput(last.rawInput);
+      setOptions((opts) => ({ ...opts, direction: last.direction }));
+      setHighlightedLine(null);
+      showToast(`Undid: ${last.label}`);
+      return prev.slice(0, -1);
+    });
+  }, [showToast]);
 
-  // Handler: Trigger File Downloads (.json, .yaml, .ndjson, .csv, .xlsx)
-  const triggerDownload = useCallback(
-    (content: string | Uint8Array, filename: string, mimeType: string) => {
-      const blob =
-        content instanceof Uint8Array
-          ? new Blob([content as unknown as BlobPart], { type: mimeType })
-          : new Blob([content], { type: `${mimeType};charset=utf-8` });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+  const updateOption = useCallback(
+    <K extends keyof YamlJsonConversionOptions>(
+      key: K,
+      value: YamlJsonConversionOptions[K]
+    ) => {
+      setOptions((prev) => ({ ...prev, [key]: value }));
     },
     []
   );
 
-  const outputExt =
-    result.resolvedDirection === 'yaml_to_json'
-      ? options.multiDocMode === 'ndjson' && result.metrics.documentCount > 1
+  const handleResetOptions = useCallback(() => {
+    setOptions((prev) => ({
+      ...getDefaultYamlJsonOptions(),
+      direction: prev.direction,
+    }));
+    showToast('Reset advanced spec and linter options to defaults.');
+  }, [showToast]);
+
+  const handleLoadSample = useCallback(
+    (presetId: string) => {
+      const preset = YAML_JSON_SAMPLE_PRESETS.find((p) => p.id === presetId);
+      if (!preset) return;
+      pushUndo(`Load ${preset.badge}`);
+      setRawInput(preset.content);
+      setOptions((prev) => ({ ...prev, direction: preset.direction }));
+      setActiveTab('converted_output');
+      setHighlightedLine(null);
+      showToast(`Loaded preset: ${preset.badge}`);
+    },
+    [pushUndo, showToast]
+  );
+
+  const handleSwapDirection = useCallback(() => {
+    const nextDir: ConversionDirection =
+      result.resolvedDirection === 'yaml_to_json' ? 'json_to_yaml' : 'yaml_to_json';
+    pushUndo('Swap Input ↔ Output');
+    if (result.outputText.trim()) {
+      setRawInput(result.outputText);
+    }
+    setOptions((prev) => ({ ...prev, direction: nextDir }));
+    setHighlightedLine(null);
+    showToast(
+      `Swapped to ${nextDir === 'yaml_to_json' ? 'YAML → JSON' : 'JSON → YAML'} mode.`
+    );
+  }, [result.resolvedDirection, result.outputText, pushUndo, showToast]);
+
+  const handleAutoQuoteNorwayTraps = useCallback(() => {
+    if (result.resolvedDirection !== 'yaml_to_json') return;
+    const fixed = quoteAmbiguousScalarsInYaml(rawInput);
+    if (fixed !== rawInput) {
+      pushUndo('Auto-Quote Norway Traps');
+      setRawInput(fixed);
+      showToast(
+        'Quoted ambiguous YAML 1.1 scalars (NO, yes, on, octals, ports) while preserving block scripts.'
+      );
+    } else {
+      showToast('All ambiguous scalars are already safely quoted.');
+    }
+  }, [rawInput, result.resolvedDirection, pushUndo, showToast]);
+
+  const handleClear = useCallback(() => {
+    if (!rawInput) return;
+    pushUndo('Clear Input');
+    setRawInput('');
+    setHighlightedLine(null);
+    showToast('Cleared input editor.');
+  }, [rawInput, pushUndo, showToast]);
+
+  const handleCopyOutput = useCallback(async () => {
+    if (!result.outputText) return;
+    const ok = await copyTextSafe(result.outputText);
+    if (ok) {
+      setCopiedId('main_output');
+      showToast('Copied converted output to clipboard.');
+      window.setTimeout(() => setCopiedId(null), 1800);
+    } else {
+      showToast('Clipboard access was blocked by the browser. Select text and press Ctrl/Cmd+C.', true);
+    }
+  }, [result.outputText, showToast]);
+
+  const handleCopyCustom = useCallback(
+    async (text: string, id: string, label: string) => {
+      const ok = await copyTextSafe(text);
+      if (ok) {
+        setCopiedId(id);
+        showToast(`Copied ${label}.`);
+        window.setTimeout(() => setCopiedId(null), 1600);
+      } else {
+        showToast('Clipboard access was blocked by the browser.', true);
+      }
+    },
+    [showToast]
+  );
+
+  const handleDownloadOutput = useCallback(() => {
+    if (!result.outputText) return;
+    const isJson = result.resolvedDirection === 'yaml_to_json';
+    const ext = isJson
+      ? options.multiDocMode === 'ndjson' && result.documents.length > 1
         ? 'ndjson'
         : 'json'
       : 'yaml';
+    const mime = isJson ? 'application/json;charset=utf-8' : 'text/yaml;charset=utf-8';
+    const blob = new Blob([result.outputText], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kivarotools-converted.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [result.outputText, result.resolvedDirection, result.documents.length, options.multiDocMode]);
+
+  const handleDownloadSingleDoc = useCallback((docText: string, idx: number, label: string) => {
+    const safeSlug = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const blob = new Blob([docText], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kivarotools-${safeSlug || `doc-${idx + 1}`}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const handleFileRead = useCallback(
+    (file: File) => {
+      if (file.size > MAX_SAFE_YAML_JSON_BYTES) {
+        showToast(
+          `File "${file.name}" (${formatBytes(file.size)}) exceeds the 15 MB browser safety limit.`,
+          true
+        );
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === 'string' ? reader.result : '';
+        pushUndo(`Upload ${file.name}`);
+        setRawInput(text);
+        setHighlightedLine(null);
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.json') || lower.endsWith('.jsonc') || lower.endsWith('.ndjson')) {
+          setOptions((prev) => ({ ...prev, direction: 'json_to_yaml' }));
+        } else if (lower.endsWith('.yaml') || lower.endsWith('.yml')) {
+          setOptions((prev) => ({ ...prev, direction: 'yaml_to_json' }));
+        }
+        showToast(`Loaded ${file.name} (${formatBytes(file.size)}) locally.`);
+      };
+      reader.onerror = () => {
+        showToast(`Could not read "${file.name}". Check file permissions and try again.`, true);
+      };
+      reader.readAsText(file);
+    },
+    [pushUndo, showToast]
+  );
+
+  const handleExportCsv = useCallback(() => {
+    const csv = exportYamlJsonAuditCsv(result);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'kivarotools-yaml-json-audit.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported CWE-1236 safe audit report (.CSV).');
+  }, [result, showToast]);
+
+  const handleExportXlsx = useCallback(() => {
+    const bytes = exportYamlJsonAuditXlsx(result);
+    const blob = new Blob([bytes.buffer as ArrayBuffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'kivarotools-yaml-json-audit.xlsx';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported 3-sheet Excel audit workbook (.XLSX).');
+  }, [result, showToast]);
+
+  const jumpToInputLine = useCallback(
+    (lineNumber: number) => {
+      const safeLine = Math.max(1, Math.min(lineNumber, inputLineCount));
+      setHighlightedLine(safeLine);
+      const ta = inputTextareaRef.current;
+      if (!ta) return;
+
+      const lines = rawInput.split(/\r?\n/);
+      let startIdx = 0;
+      for (let i = 0; i < safeLine - 1 && i < lines.length; i++) {
+        startIdx += lines[i].length + 1;
+      }
+      const lineLen = (lines[safeLine - 1] || '').length;
+      ta.focus();
+      ta.setSelectionRange(startIdx, startIdx + lineLen);
+
+      const lineHeight = 20;
+      const targetScrollTop = Math.max(0, (safeLine - 4) * lineHeight);
+      ta.scrollTop = targetScrollTop;
+      if (inputGutterRef.current) {
+        inputGutterRef.current.scrollTop = targetScrollTop;
+      }
+      showToast(`Jumped to line ${safeLine}.`);
+    },
+    [rawInput, inputLineCount, showToast]
+  );
+
+  const handleTabKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % availableTabs.length;
+      else if (e.key === 'ArrowLeft')
+        nextIdx = (currentIdx - 1 + availableTabs.length) % availableTabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = availableTabs.length - 1;
+
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        const nextTab = availableTabs[nextIdx];
+        setActiveTab(nextTab);
+        tabRefs.current[nextTab]?.focus();
+      }
+    },
+    [availableTabs]
+  );
+
+  // Global keyboard shortcuts (scoped cleanly to non-conflicting combos)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (snippetOpen) setSnippetOpen(false);
+        if (shortcutsOpen) setShortcutsOpen(false);
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSwapDirection();
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
+        if (result.outputText) {
+          e.preventDefault();
+          void handleCopyOutput();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [snippetOpen, shortcutsOpen, handleSwapDirection, handleCopyOutput, result.outputText]);
+
+  const schemaLabelMap: Record<DevOpsSchemaType, string> = {
+    auto: 'Auto-Detect',
+    none: 'Generic',
+    kubernetes: 'Kubernetes',
+    docker_compose: 'Docker Compose',
+    github_actions: 'GitHub Actions',
+    openapi: 'OpenAPI 3.x',
+  };
+
+  const cliSnippetCode = useMemo(
+    () => buildCliSnippet(snippetLang, result.resolvedDirection, options.indentSpaces),
+    [snippetLang, result.resolvedDirection, options.indentSpaces]
+  );
+
+  const treeRootValue = useMemo(() => {
+    if (result.documents.length === 0) return null;
+    return result.documents.length === 1 ? result.documents[0] : result.documents;
+  }, [result.documents]);
+
+  const handleCopyTreePath = useCallback(
+    (path: string) => {
+      void handleCopyCustom(path, `path-${path}`, `JSONPath ${path}`);
+    },
+    [handleCopyCustom]
+  );
+
+  const handleCopyTreeValue = useCallback(
+    (val: unknown, path: string) => {
+      const serialized =
+        typeof val === 'string' && val.startsWith(BIGINT_SENTINEL_PREFIX)
+          ? val.slice(BIGINT_SENTINEL_PREFIX.length)
+          : typeof val === 'string'
+            ? val
+            : JSON.stringify(val, null, 2)?.replace(
+              new RegExp(`"${BIGINT_SENTINEL_PREFIX}(-?\\d+)"`, 'g'),
+              '$1'
+            ) || String(val);
+      void handleCopyCustom(serialized, `val-${path}`, `value at ${path}`);
+    },
+    [handleCopyCustom]
+  );
 
   return (
-    <div className="w-full min-w-0 max-w-full space-y-6">
-      {/* ============================================================================
-          TOP BAR: SAMPLE PRESETS & 100% CLIENT-SIDE PRIVACY BADGES
-         ============================================================================ */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              YAML 1.2 &amp; 1.1 Bidirectional CST Studio
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              100% Client-Side RAM (Zero Server Upload)
-            </span>
-          </div>
+    <div className="kt-yj-root w-full max-w-6xl mx-auto space-y-4">
+      <style>{`
+        .kt-yj-root {
+          --kt-yj-line-h: 20px;
+          --kt-yj-surface: #ffffff;
+          --kt-yj-surface-subtle: #f8fafc;
+          --kt-yj-border: #e2e8f0;
+        }
+        .dark .kt-yj-root {
+          --kt-yj-surface: #0f172a;
+          --kt-yj-surface-subtle: #111c33;
+          --kt-yj-border: #1e293b;
+        }
+        .kt-yj-editor {
+          line-height: var(--kt-yj-line-h);
+          tab-size: 2;
+        }
+        .kt-yj-gutter {
+          line-height: var(--kt-yj-line-h);
+          user-select: none;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .kt-yj-root * {
+            transition-duration: 0.01ms !important;
+            animation-duration: 0.01ms !important;
+          }
+        }
+      `}</style>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              DevOps Sample Packs:
-            </span>
-            {YAML_JSON_SAMPLE_PRESETS.map((sample) => (
-              <button
-                key={sample.id}
-                type="button"
-                onClick={() => handleSelectSample(sample.id)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/60 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500"
-              >
-                {sample.badge}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                setRawInput('');
-                setStatusBanner('Cleared editor workspace.');
-                setErrorBanner('');
-              }}
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear
-            </button>
-          </div>
-        </div>
+      {/* Screen-reader live region */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {errorMessage || statusMessage || ''}
       </div>
 
-      {/* ============================================================================
-          CONFIGURATION & SPEC CONTROL BAR
-         ============================================================================ */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
-          {/* 1. Conversion Direction */}
-          <div className="space-y-1 min-w-0">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              1. Direction
-            </label>
-            <select
-              aria-label="Conversion Direction"
-              value={options.direction}
-              onChange={(e) =>
-                setOptions((prev) => ({
-                  ...prev,
-                  direction: e.target.value as ConversionDirection,
-                }))
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+      {/* 1. Primary Action Bar (Above the Fold — Beginner-Friendly & Pro-Fast) */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {/* Direction Segmented Control */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Conversion direction"
+              className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800/90 p-1 border border-slate-200/80 dark:border-slate-700"
             >
-              <option value="yaml_to_json">YAML → JSON</option>
-              <option value="json_to_yaml">JSON / JSONC → YAML</option>
-              <option value="auto_detect">
-                Auto-Detect ({result.resolvedDirection === 'yaml_to_json' ? 'YAML' : 'JSON'})
-              </option>
-            </select>
-          </div>
-
-          {/* 2. YAML Specification Version (1.2 vs 1.1) */}
-          <div className="space-y-1 min-w-0">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              2. YAML Spec Version
-            </label>
-            <select
-              aria-label="YAML Specification Version"
-              value={options.yamlSpec}
-              onChange={(e) =>
-                setOptions((prev) => ({
-                  ...prev,
-                  yamlSpec: e.target.value as YamlSpecVersion,
-                }))
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="1.2">YAML 1.2 Strict (NO=&quot;NO&quot;)</option>
-              <option value="1.1">YAML 1.1 Legacy (NO=false)</option>
-            </select>
-          </div>
-
-          {/* 3. Multi-Document (`---`) Output Mode */}
-          <div className="space-y-1 min-w-0">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              3. Multi-Doc (---) Mode
-            </label>
-            <select
-              aria-label="Multi-Document Output Mode"
-              value={options.multiDocMode}
-              onChange={(e) =>
-                setOptions((prev) => ({
-                  ...prev,
-                  multiDocMode: e.target.value as MultiDocOutputMode,
-                }))
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="json_array">JSON Array ([doc1, doc2])</option>
-              <option value="ndjson">NDJSON / JSON Lines (1/line)</option>
-              <option value="first_document">First Document Only</option>
-            </select>
-          </div>
-
-          {/* 4. 64-Bit BigInt Precision Guard */}
-          <div className="space-y-1 min-w-0">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              4. 64-Bit BigInt Guard
-            </label>
-            <select
-              aria-label="64-Bit BigInt Handling Mode"
-              value={options.bigintMode}
-              onChange={(e) =>
-                setOptions((prev) => ({
-                  ...prev,
-                  bigintMode: e.target.value as BigIntHandlingMode,
-                }))
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="exact_number">Exact Unquoted Number</option>
-              <option value="string_preserve">Preserve as String (&quot;...&quot;)</option>
-              <option value="float_coerce">Standard JS Number (Float64)</option>
-            </select>
-          </div>
-
-          {/* 5. DevOps Schema Linter */}
-          <div className="space-y-1 min-w-0">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              5. DevOps Schema Linter
-            </label>
-            <select
-              aria-label="DevOps Schema Linter"
-              value={options.devOpsSchema}
-              onChange={(e) =>
-                setOptions((prev) => ({
-                  ...prev,
-                  devOpsSchema: e.target.value as DevOpsSchemaType,
-                }))
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="auto">
-                Auto-Detect ({result.metrics.detectedSchema})
-              </option>
-              <option value="kubernetes">Kubernetes (K8s)</option>
-              <option value="docker_compose">Docker Compose</option>
-              <option value="github_actions">GitHub Actions</option>
-              <option value="openapi">OpenAPI 3.x / Swagger</option>
-              <option value="none">Disable Schema Linter</option>
-            </select>
-          </div>
-
-          {/* 6. Indentation & Formatting */}
-          <div className="space-y-1 min-w-0">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              6. Indentation / Quote
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <select
-                aria-label="Indentation Spaces"
-                value={options.indentSpaces}
-                onChange={(e) =>
-                  setOptions((prev) => ({
-                    ...prev,
-                    indentSpaces: Number(e.target.value) as 2 | 4 | 0,
-                  }))
-                }
-                className="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              >
-                <option value={2}>2 Spaces</option>
-                <option value={4}>4 Spaces</option>
-                <option value={0}>Minify (0)</option>
-              </select>
-              <select
-                aria-label="YAML Quote Style"
-                value={options.yamlQuoteStyle}
-                onChange={(e) =>
-                  setOptions((prev) => ({
-                    ...prev,
-                    yamlQuoteStyle: e.target.value as YamlQuoteStyle,
-                  }))
-                }
-                className="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              >
-                <option value="minimal">Minimal</option>
-                <option value="single">Single &apos;</option>
-                <option value="double">Double &quot;</option>
-              </select>
+              {(
+                [
+                  { id: 'auto_detect', label: 'Auto' },
+                  { id: 'yaml_to_json', label: 'YAML → JSON' },
+                  { id: 'json_to_yaml', label: 'JSON → YAML' },
+                ] as const
+              ).map((item) => {
+                const active = options.direction === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => updateOption('direction', item.id)}
+                    className={`min-h-[38px] sm:min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${active
+                        ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
             </div>
-          </div>
-        </div>
 
-        {/* Toggle Pills Row */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              {
-                key: 'resolveMergeKeys' as const,
-                label: 'Resolve << Merge Keys',
-              },
-              {
-                key: 'detectDuplicateKeys' as const,
-                label: 'Flag Duplicate Keys',
-              },
-              {
-                key: 'preserveCommentsAsJsonc' as const,
-                label: 'Preserve # ↔ // Comments (JSONC)',
-              },
-              {
-                key: 'sortKeys' as const,
-                label: 'Sort Keys Alphabetically',
-              },
-            ].map((pill) => {
-              const active = options[pill.key];
-              return (
-                <button
-                  key={pill.key}
-                  type="button"
-                  onClick={() =>
-                    setOptions((prev) => ({
-                      ...prev,
-                      [pill.key]: !prev[pill.key],
-                    }))
-                  }
-                  className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${active
-                    ? 'border-blue-600 bg-blue-600 text-white'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
-                >
-                  {pill.label}
-                </button>
-              );
-            })}
+            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              100% Client-Side
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {result.norwayTraps.length > 0 && (
-              <button
-                type="button"
-                onClick={handleAutoQuoteNorwayTraps}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-amber-600"
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                Auto-Quote {result.norwayTraps.length} Norway Traps
-              </button>
-            )}
-
+          {/* Primary Utility Buttons */}
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={handleSwapDirection}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              title="Swap Input and Output (Ctrl/Cmd+Shift+S)"
+              className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-400 dark:hover:border-blue-500 transition-colors cursor-pointer"
             >
-              <ArrowRightLeft className="h-3.5 w-3.5" />
-              Swap Input ↔ Output
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <span>Swap</span>
+            </button>
+
+            {undoStack.length > 0 && (
+              <button
+                type="button"
+                onClick={handleUndo}
+                title={`Undo last action (${undoStack[undoStack.length - 1]?.label})`}
+                className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/70 transition-colors cursor-pointer"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>Undo</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((prev) => !prev)}
+              aria-expanded={advancedOpen}
+              aria-controls="kt-yj-advanced-panel"
+              className={`min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${advancedOpen || nonDefaultOptionsCount > 0
+                  ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300'
+                }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Options</span>
+              {nonDefaultOptionsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+                  {nonDefaultOptionsCount}
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSnippetOpen((prev) => !prev);
+                setShortcutsOpen(false);
+              }}
+              aria-expanded={snippetOpen}
+              title="Copy equivalent CLI / Node / Python code"
+              className={`min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${snippetOpen
+                  ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              <Terminal className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">CLI</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShortcutsOpen((prev) => !prev);
+                setSnippetOpen(false);
+              }}
+              aria-expanded={shortcutsOpen}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts"
+              className={`min-h-[44px] sm:min-h-[34px] inline-flex items-center justify-center px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${shortcutsOpen
+                  ? 'border-blue-400 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={!rawInput}
+              className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 disabled:opacity-40 transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Clear</span>
             </button>
           </div>
         </div>
-      </div>
 
-      {/* ============================================================================
-          LIVE KPI TELEMETRY STRIP (6 CARDS)
-         ============================================================================ */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Syntax &amp; Schema Status
-          </div>
-          <div className="mt-1 flex items-center gap-1.5">
-            {result.isValid ? (
-              <span className="inline-flex items-center gap-1 text-base font-extrabold text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="h-4 w-4" />
-                Valid {result.resolvedDirection === 'yaml_to_json' ? 'YAML' : 'JSON'}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-base font-extrabold text-rose-600 dark:text-rose-400">
-                <AlertCircle className="h-4 w-4" />
-                {result.metrics.errorsCount} Error(s)
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-            Documents &amp; Keys
-          </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-slate-900 dark:text-white">
-              {result.metrics.documentCount}
+        {/* Sample Preset Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+              Samples:
             </span>
-            <span className="text-xs text-slate-500">
-              doc(s) • {result.metrics.totalKeysCount} keys
+            {YAML_JSON_SAMPLE_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleLoadSample(preset.id)}
+                title={preset.description}
+                className="min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/60 dark:hover:text-blue-300 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer"
+              >
+                {preset.badge}
+              </button>
+            ))}
+          </div>
+
+          {/* Active Spec Summary Pills (Quick glance when Options drawer is collapsed) */}
+          <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono">
+              YAML {options.yamlSpec}
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono">
+              {options.indentSpaces === 0 ? 'Minified' : `${options.indentSpaces}sp`}
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800">
+              {schemaLabelMap[result.metrics.detectedSchema]}
             </span>
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-            Norway 1.1 vs 1.2 Traps
-          </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-amber-600 dark:text-amber-400">
-              {result.metrics.norwayTrapsCount}
-            </span>
-            <span className="text-xs text-slate-500">NO / on / octal</span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
-            Anchors &amp; &lt;&lt; Merges
-          </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-purple-600 dark:text-purple-400">
-              {result.metrics.anchorsDefinedCount}
-            </span>
-            <span className="text-xs text-slate-500">
-              &amp; • {result.metrics.mergeKeysResolvedCount} &lt;&lt; merged
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-            64-Bit BigInt Guard
-          </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">
-              {result.metrics.bigIntCount}
-            </span>
-            <span className="text-xs text-slate-500">&gt; 2^53-1 protected</span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Parse Speed
-          </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-slate-900 dark:text-white">
-              {result.metrics.executionTimeMs}
-            </span>
-            <span className="text-xs text-slate-500">ms in RAM</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ============================================================================
-          DUAL-PANE WORKBENCH (LEFT: SOURCE EDITOR | RIGHT: MULTI-TAB OUTPUT & X-RAY)
-         ============================================================================ */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* LEFT PANE: INPUT SOURCE EDITOR + DRAG & DROP */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          className={`flex flex-col rounded-3xl border bg-white p-4 sm:p-5 shadow-xs transition dark:bg-slate-900 min-w-0 ${isDragging
-            ? 'border-blue-500 bg-blue-50/30 dark:bg-blue-950/30'
-            : 'border-slate-200 dark:border-slate-800'
-            }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <FileCode className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span className="text-sm font-bold text-slate-900 dark:text-white">
-                Source {result.resolvedDirection === 'yaml_to_json' ? 'YAML' : 'JSON / JSONC'} Input
-              </span>
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-mono text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                {result.metrics.inputLines} lines • {result.metrics.inputBytes} B
-              </span>
+        {/* Collapsible Advanced Spec & DevOps Options Panel */}
+        {advancedOpen && (
+          <div
+            id="kt-yj-advanced-panel"
+            className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Advanced Spec, BigInt &amp; DevOps Linter Settings</span>
+                <span className="text-[10px] font-mono font-normal text-slate-400">
+                  v{YAML_JSON_ENGINE_VERSION}
+                </span>
+              </div>
+              {nonDefaultOptionsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleResetOptions}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset Defaults
+                </button>
+              )}
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label
+                  htmlFor="kt-yj-yaml-spec"
+                  className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  YAML Spec Version
+                </label>
+                <select
+                  id="kt-yj-yaml-spec"
+                  value={options.yamlSpec}
+                  onChange={(e) => updateOption('yamlSpec', e.target.value as YamlSpecVersion)}
+                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                >
+                  <option value="1.2">YAML 1.2 Core (Safe — NO stays &quot;NO&quot;)</option>
+                  <option value="1.1">YAML 1.1 Legacy (NO → false, 0755 → 493)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="kt-yj-multidoc"
+                  className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  Multi-Doc (---) Mode
+                </label>
+                <select
+                  id="kt-yj-multidoc"
+                  value={options.multiDocMode}
+                  onChange={(e) =>
+                    updateOption('multiDocMode', e.target.value as MultiDocOutputMode)
+                  }
+                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                >
+                  <option value="json_array">JSON Array ([doc1, doc2])</option>
+                  <option value="ndjson">NDJSON / JSON Lines (1 doc/line)</option>
+                  <option value="first_document">First Document Only</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="kt-yj-bigint"
+                  className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  64-Bit BigInt Guard
+                </label>
+                <select
+                  id="kt-yj-bigint"
+                  value={options.bigintMode}
+                  onChange={(e) =>
+                    updateOption('bigintMode', e.target.value as BigIntHandlingMode)
+                  }
+                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                >
+                  <option value="exact_number">Exact Unquoted Number (No Rounding)</option>
+                  <option value="string_preserve">Convert BigInt to String (&quot;9007...&quot;)</option>
+                  <option value="float_coerce">Standard JS IEEE-754 Float</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="kt-yj-schema"
+                  className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  DevOps Schema Linter
+                </label>
+                <select
+                  id="kt-yj-schema"
+                  value={options.devOpsSchema}
+                  onChange={(e) =>
+                    updateOption('devOpsSchema', e.target.value as DevOpsSchemaType)
+                  }
+                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                >
+                  <option value="auto">Auto-Detect (K8s / Docker / GHA / OpenAPI)</option>
+                  <option value="kubernetes">Force Kubernetes Manifest Linter</option>
+                  <option value="docker_compose">Force Docker Compose Linter</option>
+                  <option value="github_actions">Force GitHub Actions Linter</option>
+                  <option value="openapi">Force OpenAPI 3.x Linter</option>
+                  <option value="none">Generic YAML / JSON Only</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="kt-yj-indent"
+                  className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  Indentation
+                </label>
+                <select
+                  id="kt-yj-indent"
+                  value={options.indentSpaces}
+                  onChange={(e) =>
+                    updateOption('indentSpaces', Number(e.target.value) as 0 | 2 | 4)
+                  }
+                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                >
+                  <option value={2}>2 Spaces</option>
+                  <option value={4}>4 Spaces</option>
+                  <option value={0}>Minified (0)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="kt-yj-quote-style"
+                  className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  YAML Quote Style
+                </label>
+                <select
+                  id="kt-yj-quote-style"
+                  value={options.yamlQuoteStyle}
+                  onChange={(e) =>
+                    updateOption('yamlQuoteStyle', e.target.value as YamlQuoteStyle)
+                  }
+                  className="w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                >
+                  <option value="minimal">Minimal Quotes (Idiomatic)</option>
+                  <option value="double">Double Quotes (&quot;...&quot;)</option>
+                  <option value="single">Single Quotes (&apos;...&apos;)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {(
+                [
+                  {
+                    key: 'resolveMergeKeys',
+                    label: 'Resolve << Merge Keys',
+                    activeCls:
+                      'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950/50 dark:border-blue-700 dark:text-blue-300',
+                  },
+                  {
+                    key: 'detectDuplicateKeys',
+                    label: 'Flag Duplicate Keys',
+                    activeCls:
+                      'bg-amber-50 border-amber-300 text-amber-700 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-300',
+                  },
+                  {
+                    key: 'preserveCommentsAsJsonc',
+                    label: 'Preserve # ↔ // Comments (JSONC)',
+                    activeCls:
+                      'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300',
+                  },
+                  {
+                    key: 'sortKeys',
+                    label: 'Sort Keys Alphabetically',
+                    activeCls:
+                      'bg-indigo-50 border-indigo-300 text-indigo-700 dark:bg-indigo-950/50 dark:border-indigo-700 dark:text-indigo-300',
+                  },
+                ] as const
+              ).map((toggle) => {
+                const isOn = options[toggle.key];
+                return (
+                  <button
+                    key={toggle.key}
+                    type="button"
+                    aria-pressed={isOn}
+                    onClick={() => updateOption(toggle.key, !isOn)}
+                    className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${isOn
+                        ? toggle.activeCls
+                        : 'bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
+                      }`}
+                  >
+                    {toggle.label}: {isOn ? 'ON' : 'OFF'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Distinctive Feature #3: CLI / Code Snippet Drawer */}
+        {snippetOpen && (
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Terminal className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  Equivalent CLI / Code Snippet (
+                  {result.resolvedDirection === 'yaml_to_json' ? 'YAML → JSON' : 'JSON → YAML'})
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {(['yq', 'node', 'python'] as const).map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    aria-pressed={snippetLang === lang}
+                    onClick={() => setSnippetLang(lang)}
+                    className={`min-h-[34px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-semibold border cursor-pointer ${snippetLang === lang
+                        ? 'bg-indigo-600 border-indigo-600 text-white'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                  >
+                    {lang === 'yq' ? 'yq CLI' : lang === 'node' ? 'Node.js' : 'Python'}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyCustom(cliSnippetCode, 'cli_snippet', `${snippetLang} snippet`)
+                  }
+                  className="min-h-[34px] sm:min-h-[28px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                >
+                  {copiedId === 'cli_snippet' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  Copy
+                </button>
+              </div>
+            </div>
+            <pre className="p-3 rounded-xl bg-slate-950 text-slate-100 font-mono text-xs overflow-x-auto leading-relaxed">
+              {cliSnippetCode}
+            </pre>
+          </div>
+        )}
+
+        {/* Keyboard Shortcuts Reference */}
+        {shortcutsOpen && (
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-300">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[11px]">
+                  Ctrl/⌘ + Shift + S
+                </kbd>
+                Swap Input ↔ Output
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[11px]">
+                  Ctrl/⌘ + Shift + C
+                </kbd>
+                Copy Output
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[11px]">
+                  ← / →
+                </kbd>
+                Switch Inspector Tabs
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[11px]">
+                  Esc
+                </kbd>
+                Close Popovers
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(false)}
+              className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 2. Dual-Pane Editor Workbench (Immediately Visible Above the Fold) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* LEFT PANE: INPUT EDITOR */}
+        <div
+          onDragEnter={(e) => {
+            e.preventDefault();
+            dragCounterRef.current += 1;
+            setIsDragging(true);
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            dragCounterRef.current -= 1;
+            if (dragCounterRef.current <= 0) {
+              dragCounterRef.current = 0;
+              setIsDragging(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            dragCounterRef.current = 0;
+            setIsDragging(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file) handleFileRead(file);
+          }}
+          className={`relative rounded-2xl border transition-colors bg-white dark:bg-slate-900 shadow-sm flex flex-col overflow-hidden ${isDragging
+              ? 'border-blue-500 ring-2 ring-blue-500/30'
+              : !result.isValid
+                ? 'border-rose-300 dark:border-rose-800'
+                : 'border-slate-200 dark:border-slate-800'
+            }`}
+        >
+          {/* Drag-and-drop overlay */}
+          {isDragging && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-blue-50/90 dark:bg-blue-950/90 backdrop-blur-xs pointer-events-none">
+              <Upload className="w-8 h-8 text-blue-600 dark:text-blue-400 mb-2" />
+              <p className="text-sm font-bold text-blue-900 dark:text-blue-100">
+                Drop .YAML, .YML, .JSON, or .JSONC file
+              </p>
+              <p className="text-xs text-blue-700 dark:text-blue-300">
+                Processed 100% locally in your browser (up to 15 MB)
+              </p>
+            </div>
+          )}
+
+          {/* Input Header */}
+          <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-800/40">
             <div className="flex items-center gap-2">
+              <FileCode2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                {result.resolvedDirection === 'yaml_to_json'
+                  ? 'YAML Input'
+                  : 'JSON / JSONC Input'}
+              </span>
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                {inputLineCount}L · {formatBytes(result.metrics.inputBytes)}
+              </span>
+              {isComputing && (
+                <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                  Updating…
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".yaml,.yml,.json,.jsonc,.txt"
-                onChange={handleFileChange}
+                accept=".yaml,.yml,.json,.jsonc,.ndjson,.txt"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleFileRead(file);
+                  e.target.value = '';
+                }}
                 className="hidden"
               />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
               >
-                <Upload className="h-3.5 w-3.5" />
-                Upload (.YAML / .JSON)
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload File</span>
               </button>
             </div>
           </div>
 
-          <textarea
-            value={rawInput}
-            onChange={(e) => setRawInput(e.target.value)}
-            rows={18}
-            spellCheck={false}
-            placeholder="Paste your YAML manifest, multi-document Kubernetes stream (---), Docker Compose, GitHub Actions workflow, or JSON/JSONC payload here..."
-            className="mt-3 w-full flex-1 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 font-mono text-xs leading-relaxed text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-100"
-          />
+          {/* Synchronized Line-Number Gutter + Input Textarea */}
+          <div className="flex flex-1 min-h-[380px] sm:min-h-[430px] max-h-[540px] bg-white dark:bg-slate-950/60 overflow-hidden">
+            <div
+              ref={inputGutterRef}
+              aria-hidden="true"
+              className="kt-yj-gutter w-11 shrink-0 py-3 pr-2 pl-1 text-right font-mono text-[11px] text-slate-400 dark:text-slate-600 bg-slate-50/70 dark:bg-slate-900/70 border-r border-slate-200/80 dark:border-slate-800 overflow-hidden"
+            >
+              {Array.from({ length: inputLineCount }, (_, idx) => {
+                const ln = idx + 1;
+                const isErrLine =
+                  !result.isValid && firstFatalError?.line === ln;
+                const isHiLine = highlightedLine === ln;
+                return (
+                  <div
+                    key={ln}
+                    className={`pr-1 rounded-xs ${isErrLine
+                        ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold'
+                        : isHiLine
+                          ? 'bg-blue-500/20 text-blue-700 dark:text-blue-300 font-bold'
+                          : ''
+                      }`}
+                  >
+                    {ln}
+                  </div>
+                );
+              })}
+            </div>
 
-          {/* Inline Error Line Banner if invalid */}
-          {!result.isValid && result.diagnostics.length > 0 && (
-            <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200 space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>
-                  Line {result.diagnostics[0].line}, Column{' '}
-                  {result.diagnostics[0].column}: {result.diagnostics[0].message}
-                </span>
+            <textarea
+              ref={inputTextareaRef}
+              value={rawInput}
+              onChange={(e) => {
+                setRawInput(e.target.value);
+                if (highlightedLine !== null) setHighlightedLine(null);
+              }}
+              onScroll={(e) => {
+                if (inputGutterRef.current) {
+                  inputGutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                }
+              }}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              aria-label={
+                result.resolvedDirection === 'yaml_to_json'
+                  ? 'YAML source input editor'
+                  : 'JSON or JSONC source input editor'
+              }
+              placeholder="Paste YAML, Kubernetes manifests, Docker Compose, GitHub Actions, or JSON/JSONC here — or drop a file..."
+              className="kt-yj-editor w-full flex-1 p-3 font-mono text-[15px] sm:text-xs bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none resize-none whitespace-pre overflow-auto"
+            />
+          </div>
+
+          {/* Inline Fatal Error Banner (Strictly targets first severity === 'error' diagnostic) */}
+          {!result.isValid && firstFatalError && (
+            <div className="px-3.5 py-2.5 bg-rose-50 dark:bg-rose-950/50 border-t border-rose-200 dark:border-rose-800 flex items-start justify-between gap-2.5 text-xs text-rose-800 dark:text-rose-200">
+              <div className="flex items-start gap-2 min-w-0">
+                <XCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <div className="min-w-0">
+                  <p className="font-bold">
+                    Line {firstFatalError.line}, Col {firstFatalError.column}:{' '}
+                    {firstFatalError.code}
+                  </p>
+                  <p className="text-[11px] mt-0.5 break-words">{firstFatalError.message}</p>
+                  <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-0.5">
+                    Fix: {firstFatalError.suggestion}
+                  </p>
+                </div>
               </div>
-              {result.diagnostics[0].snippet && (
-                <pre className="mt-1 rounded-lg bg-rose-950/90 p-2 font-mono text-[11px] text-rose-200 overflow-x-auto">
-                  {result.diagnostics[0].snippet}
-                </pre>
-              )}
-              <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
-                Fix: {result.diagnostics[0].suggestion}
-              </div>
+              <button
+                type="button"
+                onClick={() => jumpToInputLine(firstFatalError.line)}
+                className="min-h-[36px] sm:min-h-[28px] shrink-0 inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+              >
+                <Crosshair className="w-3 h-3" />
+                Line {firstFatalError.line}
+              </button>
             </div>
           )}
         </div>
 
-        {/* RIGHT PANE: MULTI-TAB CONVERTED OUTPUT, LINTER & NORWAY TRAP X-RAY */}
-        <div className="flex flex-col rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 min-w-0 space-y-3">
-          {/* Output Inspector Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setActiveTab('converted_output')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'converted_output'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                  }`}
-              >
-                Converted {result.resolvedDirection === 'yaml_to_json' ? 'JSON' : 'YAML'}
-              </button>
+        {/* RIGHT PANE: OUTPUT & DEVOPS INSPECTOR */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex flex-col overflow-hidden">
+          {/* WAI-ARIA Tablist Header */}
+          <div className="px-2.5 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-800/40">
+            <div
+              role="tablist"
+              aria-label="Output and inspector views"
+              className="flex flex-wrap items-center gap-1"
+            >
+              {availableTabs.map((tabId, idx) => {
+                const isSelected = activeTab === tabId;
+                let label = 'Output';
+                let badge: number | null = null;
+                let badgeTone = 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200';
+                let icon: React.ReactNode = <Sparkles className="w-3.5 h-3.5" />;
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('diagnostics_linter')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'diagnostics_linter'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                  }`}
-              >
-                Linter &amp; Diagnostics ({result.diagnostics.length})
-              </button>
+                if (tabId === 'converted_output') {
+                  label =
+                    result.resolvedDirection === 'yaml_to_json' ? 'JSON Output' : 'YAML Output';
+                } else if (tabId === 'diagnostics_linter') {
+                  label = 'Linter';
+                  icon = <AlertTriangle className="w-3.5 h-3.5" />;
+                  if (result.diagnostics.length > 0) {
+                    badge = result.diagnostics.length;
+                    badgeTone =
+                      result.metrics.errorsCount > 0
+                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-200'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200';
+                  }
+                } else if (tabId === 'norway_bigint_xray') {
+                  label = 'Norway & BigInt';
+                  icon = <Hash className="w-3.5 h-3.5" />;
+                  const count = result.norwayTraps.length + result.bigIntFindings.length;
+                  if (count > 0) {
+                    badge = count;
+                    badgeTone =
+                      'bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-200';
+                  }
+                } else if (tabId === 'comments_sidecar') {
+                  label = 'Comments';
+                  icon = <MessageSquareCode className="w-3.5 h-3.5" />;
+                  if (result.comments.length > 0) {
+                    badge = result.comments.length;
+                  }
+                } else if (tabId === 'multi_doc_explorer') {
+                  label = 'Multi-Doc';
+                  icon = <Layers className="w-3.5 h-3.5" />;
+                  badge = result.documents.length;
+                  badgeTone =
+                    'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200';
+                }
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('norway_bigint_xray')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'norway_bigint_xray'
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300'
-                  }`}
-              >
-                Norway &amp; BigInt X-Ray (
-                {result.norwayTraps.length + result.bigIntFindings.length})
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('comments_sidecar')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'comments_sidecar'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                  }`}
-              >
-                Comments ({result.comments.length})
-              </button>
-
-              {result.documents.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('multi_doc_explorer')}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${activeTab === 'multi_doc_explorer'
-                    ? 'bg-purple-600 text-white'
-                    : 'bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-950/50 dark:text-purple-300'
-                    }`}
-                >
-                  Stream Docs ({result.documents.length})
-                </button>
-              )}
+                return (
+                  <button
+                    key={tabId}
+                    ref={(el) => {
+                      tabRefs.current[tabId] = el;
+                    }}
+                    id={`kt-yj-tab-${tabId}`}
+                    role="tab"
+                    type="button"
+                    aria-selected={isSelected}
+                    aria-controls={`kt-yj-panel-${tabId}`}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => setActiveTab(tabId)}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                    className={`min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${isSelected
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
+                      }`}
+                  >
+                    {icon}
+                    <span>{label}</span>
+                    {badge !== null && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${isSelected ? 'bg-white/20 text-white' : badgeTone
+                          }`}
+                      >
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Copy & Export Buttons */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            {/* Output Primary Actions */}
+            <div className="flex items-center gap-1.5">
+              {activeTab === 'converted_output' && result.documents.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="Output view mode"
+                  className="inline-flex rounded-lg bg-slate-200/70 dark:bg-slate-800 p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={outputViewMode === 'code'}
+                    onClick={() => setOutputViewMode('code')}
+                    className={`min-h-[32px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold cursor-pointer ${outputViewMode === 'code'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                  >
+                    <Code2 className="w-3 h-3" />
+                    Code
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={outputViewMode === 'tree'}
+                    onClick={() => setOutputViewMode('tree')}
+                    className={`min-h-[32px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold cursor-pointer ${outputViewMode === 'tree'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                  >
+                    <Network className="w-3 h-3" />
+                    Tree
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
-                onClick={() => handleCopy(result.outputText, 'copy-main-output')}
-                className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                onClick={() => void handleCopyOutput()}
+                disabled={!result.outputText}
+                title="Copy Output (Ctrl/Cmd+Shift+C)"
+                className="min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40 cursor-pointer"
               >
-                {copiedKey === 'copy-main-output' ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Copied!</span>
-                  </>
+                {copiedId === 'main_output' ? (
+                  <Check className="w-3.5 h-3.5" />
                 ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copy Output</span>
-                  </>
+                  <Copy className="w-3.5 h-3.5" />
                 )}
+                <span>{copiedId === 'main_output' ? 'Copied' : 'Copy'}</span>
               </button>
 
               <button
                 type="button"
-                onClick={() =>
-                  triggerDownload(
-                    result.outputText,
-                    `kivarotools-converted.${outputExt}`,
-                    outputExt === 'yaml' ? 'text/yaml' : 'application/json'
-                  )
-                }
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                onClick={handleDownloadOutput}
+                disabled={!result.outputText}
+                className="min-h-[38px] sm:min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white disabled:opacity-40 cursor-pointer"
               >
-                <Download className="h-3.5 w-3.5" />
-                .{outputExt.toUpperCase()}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const csv = exportYamlJsonAuditCsv(result);
-                  triggerDownload(
-                    csv,
-                    'kivarotools-yaml-json-audit.csv',
-                    'text/csv'
-                  );
-                }}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Audit .CSV
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const xlsx = exportYamlJsonAuditXlsx(result);
-                  triggerDownload(
-                    xlsx,
-                    'kivarotools-yaml-json-audit.xlsx',
-                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-                  );
-                }}
-                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                Audit .XLSX
+                <Download className="w-3.5 h-3.5" />
+                <span>
+                  {result.resolvedDirection === 'yaml_to_json'
+                    ? options.multiDocMode === 'ndjson' && result.documents.length > 1
+                      ? '.NDJSON'
+                      : '.JSON'
+                    : '.YAML'}
+                </span>
               </button>
             </div>
           </div>
 
-          {/* TAB 1: CONVERTED OUTPUT */}
+          {/* TAB 1: CONVERTED OUTPUT (CODE OR INTERACTIVE TREE) */}
           {activeTab === 'converted_output' && (
-            <textarea
-              readOnly
-              value={
-                result.outputText ||
-                (result.isValid
-                  ? ''
-                  : '// Fix syntax errors in the source editor to generate output.')
-              }
-              rows={18}
-              spellCheck={false}
-              className="w-full flex-1 rounded-2xl border border-slate-200 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-emerald-300 focus:outline-none dark:border-slate-800"
-            />
+            <div
+              id="kt-yj-panel-converted_output"
+              role="tabpanel"
+              aria-labelledby="kt-yj-tab-converted_output"
+              className="flex-1 flex flex-col min-h-[380px] sm:min-h-[430px] max-h-[540px] overflow-hidden"
+            >
+              {!rawInput.trim() ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3 bg-slate-50/40 dark:bg-slate-950/40">
+                  <FileCode2 className="w-8 h-8 text-slate-300 dark:text-slate-700" />
+                  <div>
+                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                      Ready to convert YAML &amp; JSON
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      Paste your config on the left, drop a file, or try a DevOps sample below.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {YAML_JSON_SAMPLE_PRESETS.slice(0, 3).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleLoadSample(preset.id)}
+                        className="min-h-[36px] px-3 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 cursor-pointer"
+                      >
+                        Try {preset.badge}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : outputViewMode === 'code' ? (
+                <div className="flex flex-1 overflow-hidden bg-slate-50/40 dark:bg-slate-950/50">
+                  <div
+                    ref={outputGutterRef}
+                    aria-hidden="true"
+                    className="kt-yj-gutter w-11 shrink-0 py-3 pr-2 pl-1 text-right font-mono text-[11px] text-slate-400 dark:text-slate-600 bg-slate-100/70 dark:bg-slate-900/70 border-r border-slate-200/80 dark:border-slate-800 overflow-hidden"
+                  >
+                    {Array.from({ length: outputLineCount }, (_, idx) => (
+                      <div key={idx + 1} className="pr-1">
+                        {idx + 1}
+                      </div>
+                    ))}
+                  </div>
+                  <textarea
+                    ref={outputTextareaRef}
+                    readOnly
+                    value={
+                      result.isValid
+                        ? result.outputText
+                        : '// Fix the syntax error highlighted on the left to generate valid output.'
+                    }
+                    onScroll={(e) => {
+                      if (outputGutterRef.current) {
+                        outputGutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                      }
+                    }}
+                    spellCheck={false}
+                    aria-label={
+                      result.resolvedDirection === 'yaml_to_json'
+                        ? 'Converted JSON output'
+                        : 'Converted YAML output'
+                    }
+                    className="kt-yj-editor w-full flex-1 p-3 font-mono text-[15px] sm:text-xs bg-transparent text-slate-900 dark:text-emerald-100 focus:outline-none resize-none whitespace-pre overflow-auto"
+                  />
+                </div>
+              ) : (
+                <div className="flex-1 flex flex-col overflow-hidden bg-white dark:bg-slate-950/50">
+                  <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-900/60">
+                    <div className="relative flex-1 min-w-[160px]">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="search"
+                        value={treeSearch}
+                        onChange={(e) => setTreeSearch(e.target.value)}
+                        aria-label="Filter tree keys or values"
+                        placeholder="Filter keys, paths, or values..."
+                        className="w-full min-h-[34px] sm:min-h-[28px] pl-8 pr-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTreeDefaultExpanded(true);
+                          setTreeExpandGen((g) => g + 1);
+                        }}
+                        className="min-h-[32px] sm:min-h-[26px] px-2 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                      >
+                        Expand
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTreeDefaultExpanded(false);
+                          setTreeExpandGen((g) => g + 1);
+                        }}
+                        className="min-h-[32px] sm:min-h-[26px] px-2 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                      >
+                        Collapse
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-2.5">
+                    {treeRootValue !== null ? (
+                      <JsonTreeNode
+                        name={result.documents.length > 1 ? `Stream (${result.documents.length} docs)` : 'root'}
+                        value={treeRootValue}
+                        path="$"
+                        depth={0}
+                        searchQuery={treeSearch}
+                        defaultExpanded={treeDefaultExpanded}
+                        expandGeneration={treeExpandGen}
+                        onCopyPath={handleCopyTreePath}
+                        onCopyValue={handleCopyTreeValue}
+                      />
+                    ) : (
+                      <p className="text-xs text-slate-500 p-4 text-center">
+                        No parsed tree available.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
-          {/* TAB 2: DIAGNOSTICS & DEVOPS SCHEMA LINTER */}
+          {/* TAB 2: DIAGNOSTICS & DEVOPS LINTER */}
           {activeTab === 'diagnostics_linter' && (
-            <div className="flex-1 space-y-3 overflow-y-auto max-h-[430px] pr-1">
+            <div
+              id="kt-yj-panel-diagnostics_linter"
+              role="tabpanel"
+              aria-labelledby="kt-yj-tab-diagnostics_linter"
+              className="p-4 space-y-2.5 overflow-y-auto min-h-[380px] sm:min-h-[430px] max-h-[540px]"
+            >
               {result.diagnostics.length === 0 ? (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 text-center dark:border-emerald-900/50 dark:bg-emerald-950/30">
-                  <CheckCircle2 className="mx-auto h-7 w-7 text-emerald-600 dark:text-emerald-400" />
-                  <p className="mt-2 text-sm font-bold text-emerald-900 dark:text-emerald-200">
-                    Zero Syntax or DevOps Schema Issues Found
+                <div className="p-6 text-center rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/20">
+                  <CheckCircle2 className="w-7 h-7 text-emerald-500 mx-auto mb-2" />
+                  <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                    Zero Syntax or DevOps Linter Issues
                   </p>
-                  <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
-                    Detected Schema: <strong>{result.metrics.detectedSchema}</strong> •{' '}
-                    {result.metrics.documentCount} document(s) verified.
+                  <p className="text-xs text-emerald-700/80 dark:text-emerald-400/80 mt-1">
+                    Validated cleanly against{' '}
+                    {schemaLabelMap[result.metrics.detectedSchema]} schema rules.
                   </p>
                 </div>
               ) : (
                 result.diagnostics.map((d) => (
                   <div
                     key={d.id}
-                    className={`rounded-2xl border p-3.5 text-xs space-y-1.5 ${d.severity === 'error'
-                      ? 'border-rose-200 bg-rose-50/70 text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200'
-                      : d.severity === 'warning'
-                        ? 'border-amber-200 bg-amber-50/70 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200'
-                        : 'border-blue-200 bg-blue-50/70 text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-200'
+                    className={`p-3 rounded-xl border text-xs ${d.severity === 'error'
+                        ? 'border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30'
+                        : d.severity === 'warning'
+                          ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30'
+                          : 'border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/30'
                       }`}
                   >
-                    <div className="flex items-center justify-between gap-2 font-bold">
-                      <span>
-                        [{d.severity.toUpperCase()}] {d.code} — Line {d.line}, Col{' '}
-                        {d.column}
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="font-bold uppercase tracking-wide text-[11px] flex items-center gap-1.5 text-slate-900 dark:text-white">
+                        {d.severity === 'error' ? (
+                          <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                        ) : d.severity === 'warning' ? (
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                        ) : (
+                          <Info className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        )}
+                        {d.code}
                       </span>
-                      <span className="font-mono text-[11px] opacity-80">
-                        {d.keyPath}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => jumpToInputLine(d.line)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
+                      >
+                        <Crosshair className="w-3 h-3" />
+                        L{d.line}:C{d.column}
+                      </button>
                     </div>
-                    <p>{d.message}</p>
-                    <p className="font-semibold opacity-90">
-                      Recommendation: {d.suggestion}
+                    <p className="text-slate-800 dark:text-slate-200 font-medium">{d.message}</p>
+                    {d.keyPath && (
+                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
+                        Path: {d.keyPath}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                      <strong>Fix:</strong> {d.suggestion}
                     </p>
                   </div>
                 ))
@@ -841,17 +1760,51 @@ export default function YamlJsonConverter() {
             </div>
           )}
 
-          {/* TAB 3: NORWAY 1.1 VS 1.2 TRAPS & 64-BIT BIGINT X-RAY */}
+          {/* TAB 3: NORWAY 1.1 VS 1.2 DIFF X-RAY & 64-BIT BIGINT */}
           {activeTab === 'norway_bigint_xray' && (
-            <div className="flex-1 space-y-3 overflow-y-auto max-h-[430px] pr-1">
-              {result.norwayTraps.length === 0 &&
-                result.bigIntFindings.length === 0 ? (
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-6 text-center dark:border-slate-800 dark:bg-slate-800/30">
+            <div
+              id="kt-yj-panel-norway_bigint_xray"
+              role="tabpanel"
+              aria-labelledby="kt-yj-tab-norway_bigint_xray"
+              className="p-4 space-y-3 overflow-y-auto min-h-[380px] sm:min-h-[430px] max-h-[540px]"
+            >
+              {result.norwayTraps.length > 0 && result.resolvedDirection === 'yaml_to_json' && (
+                <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-amber-900 dark:text-amber-200">
+                    <strong>{result.norwayTraps.length} YAML 1.1 vs. 1.2 coercion difference(s)</strong>{' '}
+                    detected. Currently evaluating under{' '}
+                    <span className="font-mono font-bold">YAML {options.yamlSpec}</span>.
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateOption('yamlSpec', options.yamlSpec === '1.2' ? '1.1' : '1.2')
+                      }
+                      className="min-h-[34px] sm:min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 cursor-pointer"
+                    >
+                      Preview YAML {options.yamlSpec === '1.2' ? '1.1' : '1.2'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAutoQuoteNorwayTraps}
+                      className="min-h-[34px] sm:min-h-[28px] inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                    >
+                      <Wand2 className="w-3 h-3" />
+                      Auto-Quote All
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {result.norwayTraps.length === 0 && result.bigIntFindings.length === 0 ? (
+                <div className="p-6 text-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30">
+                  <ShieldCheck className="w-7 h-7 text-emerald-500 mx-auto mb-2" />
                   <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                    No YAML 1.1 Coercion Traps or Unsafe 64-Bit Integers Detected
+                    No YAML 1.1 Norway Traps or Unsafe 64-Bit Integers Found
                   </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Every scalar in your document evaluates identically across YAML 1.1, YAML 1.2, and IEEE-754 JSON.
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    All scalars behave identically across YAML 1.1 and YAML 1.2 parsers.
                   </p>
                 </div>
               ) : (
@@ -859,55 +1812,75 @@ export default function YamlJsonConverter() {
                   {result.norwayTraps.map((trap) => (
                     <div
                       key={trap.id}
-                      className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 text-xs space-y-1.5 dark:border-amber-900/50 dark:bg-amber-950/30"
+                      className="p-3 rounded-xl border border-amber-200 dark:border-amber-900/80 bg-white dark:bg-slate-900 text-xs space-y-2"
                     >
-                      <div className="flex items-center justify-between font-bold text-amber-900 dark:text-amber-200">
-                        <span>
-                          Line {trap.line} • Token: <code>{trap.rawToken}</code>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-amber-800 dark:text-amber-300 truncate">
+                          {trap.keyPath} = {trap.rawToken}
                         </span>
-                        <span className="font-mono text-[11px]">
-                          {trap.keyPath}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => jumpToInputLine(trap.line)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/60 cursor-pointer shrink-0"
+                        >
+                          <Crosshair className="w-3 h-3" />
+                          Line {trap.line}
+                        </button>
                       </div>
-                      <p className="text-slate-700 dark:text-slate-300">
+                      <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                        <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70">
+                          <div className="text-[10px] font-sans font-bold text-emerald-700 dark:text-emerald-400">
+                            YAML 1.2 ({trap.yaml12Type})
+                          </div>
+                          <div className="text-slate-900 dark:text-emerald-200 mt-0.5">
+                            {trap.yaml12Value}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70">
+                          <div className="text-[10px] font-sans font-bold text-rose-700 dark:text-rose-400">
+                            YAML 1.1 ({trap.yaml11Type})
+                          </div>
+                          <div className="text-slate-900 dark:text-rose-200 mt-0.5">
+                            {trap.yaml11Value}
+                          </div>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
                         {trap.reason}
                       </p>
-                      <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-[11px]">
-                        <div className="rounded-lg bg-white p-2 border border-slate-200 dark:bg-slate-900 dark:border-slate-700">
-                          <span className="text-blue-600 font-bold">YAML 1.2:</span>{' '}
-                          {trap.yaml12Value} ({trap.yaml12Type})
-                        </div>
-                        <div className="rounded-lg bg-white p-2 border border-slate-200 dark:bg-slate-900 dark:border-slate-700">
-                          <span className="text-amber-600 font-bold">YAML 1.1:</span>{' '}
-                          {trap.yaml11Value} ({trap.yaml11Type})
-                        </div>
-                      </div>
                     </div>
                   ))}
 
-                  {result.bigIntFindings.map((bi, idx) => (
+                  {result.bigIntFindings.map((b, bIdx) => (
                     <div
-                      key={`bi-${idx}`}
-                      className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs space-y-1.5 dark:border-emerald-900/50 dark:bg-emerald-950/30"
+                      key={`${b.line}-${b.keyPath}-${bIdx}`}
+                      className="p-3 rounded-xl border border-purple-200 dark:border-purple-900/80 bg-purple-50/40 dark:bg-purple-950/20 text-xs space-y-1.5"
                     >
-                      <div className="flex items-center justify-between font-bold text-emerald-900 dark:text-emerald-200">
-                        <span>
-                          Line {bi.line} • 64-Bit Integer Protected (&gt; 2^53 - 1)
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-purple-800 dark:text-purple-300 truncate">
+                          64-Bit BigInt: {b.keyPath}
                         </span>
-                        <span className="font-mono text-[11px]">{bi.keyPath}</span>
+                        <button
+                          type="button"
+                          onClick={() => jumpToInputLine(b.line)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-purple-200 dark:border-purple-800 cursor-pointer shrink-0"
+                        >
+                          <Crosshair className="w-3 h-3" />
+                          Line {b.line}
+                        </button>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-[11px]">
-                        <div className="rounded-lg bg-white p-2 border border-slate-200 dark:bg-slate-900 dark:border-slate-700">
-                          <span className="text-emerald-600 font-bold">
-                            Preserved:
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                        <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800">
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                            Exact:
                           </span>{' '}
-                          {bi.exactDigits}
+                          {b.exactDigits}
                         </div>
-                        <div className="rounded-lg bg-white p-2 border border-slate-200 dark:bg-slate-900 dark:border-slate-700">
-                          <span className="text-rose-600 font-bold">
-                            Standard JS Float64:
+                        <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800">
+                          <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                            JS Float Loss:
                           </span>{' '}
-                          {bi.truncatedFloat}
+                          {b.truncatedFloat}
                         </div>
                       </div>
                     </div>
@@ -917,94 +1890,228 @@ export default function YamlJsonConverter() {
             </div>
           )}
 
-          {/* TAB 4: COMMENTS SIDECAR MAP */}
+          {/* TAB 4: COMMENTS SIDECAR */}
           {activeTab === 'comments_sidecar' && (
-            <div className="flex-1 space-y-3 overflow-y-auto max-h-[430px] pr-1">
+            <div
+              id="kt-yj-panel-comments_sidecar"
+              role="tabpanel"
+              aria-labelledby="kt-yj-tab-comments_sidecar"
+              className="p-4 space-y-2 overflow-y-auto min-h-[380px] sm:min-h-[430px] max-h-[540px]"
+            >
               {result.comments.length === 0 ? (
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-6 text-center dark:border-slate-800 dark:bg-slate-800/30">
-                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                    No # or // Comments Found in Source
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Any YAML # comments or JSONC // comments in your input will be indexed here by line number.
-                  </p>
-                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-8">
+                  No <code>#</code> or <code>{'//'}</code> comments detected in the current input.
+                </p>
               ) : (
                 result.comments.map((c, idx) => (
                   <div
-                    key={`comment-${idx}`}
-                    className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1 dark:border-slate-800 dark:bg-slate-800/40"
+                    key={`${c.line}-${idx}`}
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-start justify-between gap-2.5 text-xs"
                   >
-                    <div className="flex items-center justify-between font-bold text-slate-700 dark:text-slate-300">
-                      <span>Line {c.line}</span>
-                      <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400">
-                        {c.keyPath}
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => jumpToInputLine(c.line)}
+                        className="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-mono text-[11px] font-bold shrink-0 hover:bg-blue-200 cursor-pointer"
+                      >
+                        L{c.line}
+                      </button>
+                      <span className="font-mono text-slate-700 dark:text-slate-200 break-words">
+                        {c.text}
                       </span>
                     </div>
-                    <p className="font-mono text-slate-900 dark:text-white break-words">
-                      # {c.text}
-                    </p>
                   </div>
                 ))
               )}
             </div>
           )}
 
-          {/* TAB 5: MULTI-DOCUMENT STREAM EXPLORER */}
-          {activeTab === 'multi_doc_explorer' && (
-            <div className="flex-1 space-y-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {result.documents.map((_doc, idx) => (
-                  <button
-                    key={`doc-tab-${idx}`}
-                    type="button"
-                    onClick={() => setSelectedDocIndex(idx)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${Math.min(selectedDocIndex, Math.max(0, result.documents.length - 1)) === idx
-                      ? 'bg-purple-600 text-white'
-                      : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                      }`}
+          {/* TAB 5: MULTI-DOC STREAM EXPLORER (P2-2: K8s Labels + Per-Doc Copy/Download) */}
+          {activeTab === 'multi_doc_explorer' && result.documents.length > 1 && (
+            <div
+              id="kt-yj-panel-multi_doc_explorer"
+              role="tabpanel"
+              aria-labelledby="kt-yj-tab-multi_doc_explorer"
+              className="p-4 space-y-3 overflow-y-auto min-h-[380px] sm:min-h-[430px] max-h-[540px]"
+            >
+              {result.documents.map((doc, idx) => {
+                const docLabel = getK8sDocLabel(doc, idx);
+                const formattedDoc = formatJsonOutput(
+                  [doc],
+                  { ...options, multiDocMode: 'first_document' },
+                  options.preserveCommentsAsJsonc && idx === 0 ? result.comments : []
+                );
+                const copyKey = `doc-${idx}`;
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
                   >
-                    Document #{idx + 1}
-                  </button>
-                ))}
-              </div>
-              <pre className="w-full overflow-x-auto rounded-2xl border border-slate-200 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-emerald-300 max-h-[380px]">
-                {formatJsonOutput(
-                  [
-                    result.documents[
-                    Math.min(selectedDocIndex, Math.max(0, result.documents.length - 1))
-                    ] ?? null,
-                  ],
-                  { ...options, multiDocMode: 'first_document', indentSpaces: 2 },
-                  []
-                )}
-              </pre>
+                    <div className="px-3 py-2 bg-slate-100 dark:bg-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                      <span className="truncate">{docLabel}</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyCustom(formattedDoc, copyKey, docLabel)}
+                          className="min-h-[32px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
+                        >
+                          {copiedId === copyKey ? (
+                            <Check className="w-3 h-3 text-emerald-500" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          Copy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSingleDoc(formattedDoc, idx, docLabel)}
+                          className="min-h-[32px] sm:min-h-[26px] inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold bg-slate-800 dark:bg-slate-700 text-white hover:bg-slate-900 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" />
+                          .JSON
+                        </button>
+                      </div>
+                    </div>
+                    <pre className="p-3 text-[11px] font-mono bg-slate-50/70 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 overflow-x-auto max-h-56">
+                      {formattedDoc}
+                    </pre>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
-      {/* Status / Error Toast */}
-      {(statusBanner || errorBanner) && (
-        <div
-          className={`flex items-center justify-between rounded-2xl p-3.5 text-xs font-semibold ${errorBanner
-            ? 'border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200'
-            : 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
-            }`}
-        >
-          <span>{errorBanner || statusBanner}</span>
+      {/* 3. Compact Telemetry & Enterprise Audit Bar (Below Editor — Zero Fold Clutter) */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+          {/* Status */}
+          <div className="flex items-center gap-1.5">
+            {result.isValid ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+            ) : (
+              <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
+            )}
+            <span
+              className={`font-bold ${result.isValid
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-rose-700 dark:text-rose-400'
+                }`}
+            >
+              {result.isValid ? 'Valid' : `${result.metrics.errorsCount} Error(s)`}
+            </span>
+            <span className="text-slate-400">·</span>
+            <span className="text-slate-600 dark:text-slate-300">
+              {schemaLabelMap[result.metrics.detectedSchema]}
+            </span>
+          </div>
+
+          {/* Docs & Keys */}
+          <div className="text-slate-600 dark:text-slate-300">
+            <strong className="text-slate-900 dark:text-white">
+              {result.metrics.documentCount}
+            </strong>{' '}
+            doc{result.metrics.documentCount === 1 ? '' : 's'} ·{' '}
+            <strong className="text-slate-900 dark:text-white">
+              {result.metrics.totalKeysCount}
+            </strong>{' '}
+            keys · depth {result.metrics.maxNestingDepth}
+          </div>
+
+          {/* Anchors & Merges */}
+          {(result.metrics.anchorsDefinedCount > 0 ||
+            result.metrics.mergeKeysResolvedCount > 0) && (
+              <div className="text-blue-700 dark:text-blue-400 font-medium">
+                {result.metrics.anchorsDefinedCount} &amp; ·{' '}
+                {result.metrics.mergeKeysResolvedCount} &lt;&lt; merged
+              </div>
+            )}
+
+          {/* BigInt */}
+          {result.metrics.bigIntCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('norway_bigint_xray')}
+              className="text-purple-700 dark:text-purple-400 font-semibold hover:underline cursor-pointer"
+            >
+              {result.metrics.bigIntCount} BigInt guarded
+            </button>
+          )}
+
+          {/* Parse Speed */}
+          <div className="text-slate-500 dark:text-slate-400 font-mono text-[11px]">
+            {result.metrics.executionTimeMs}ms · {formatBytes(result.metrics.outputBytes)} out
+          </div>
+        </div>
+
+        {/* Right Actions: Auto-Quote CTA + Audit Exports */}
+        <div className="flex flex-wrap items-center gap-2">
+          {result.metrics.norwayTrapsCount > 0 &&
+            result.resolvedDirection === 'yaml_to_json' && (
+              <button
+                type="button"
+                onClick={handleAutoQuoteNorwayTraps}
+                className="min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                Auto-Quote {result.metrics.norwayTrapsCount} Norway Trap
+                {result.metrics.norwayTrapsCount === 1 ? '' : 's'}
+              </button>
+            )}
+
           <button
             type="button"
-            onClick={() => {
-              setStatusBanner('');
-              setErrorBanner('');
-            }}
-            className="underline ml-3"
+            onClick={handleExportCsv}
+            title="Export CWE-1236 Safe Audit CSV"
+            className="min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
           >
-            Dismiss
+            <Download className="w-3.5 h-3.5" />
+            Audit .CSV
           </button>
+
+          <button
+            type="button"
+            onClick={handleExportXlsx}
+            title="Export 3-Sheet Excel Audit Workbook"
+            className="min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            Audit .XLSX
+          </button>
+        </div>
+      </div>
+
+      {/* 4. Status / Error Toast with Quick Undo */}
+      {(statusMessage || errorMessage) && (
+        <div
+          className={`px-4 py-2.5 rounded-xl border text-xs font-medium flex flex-wrap items-center justify-between gap-2 ${errorMessage
+              ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+            }`}
+        >
+          <div className="flex items-center gap-2">
+            {errorMessage ? (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
+            <span>{errorMessage || statusMessage}</span>
+          </div>
+          {undoStack.length > 0 && !errorMessage && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              className="inline-flex items-center gap-1 font-bold underline cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              Undo
+            </button>
+          )}
         </div>
       )}
     </div>
   );
 }
+
+// END OF FILE: YamlJsonConverter.tsx

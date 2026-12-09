@@ -368,22 +368,69 @@ export function parseJsonOrJsonc(
     sanitized += ch;
   }
 
-  // 2. Strip trailing commas before } or ] (JSONC tolerance with warning)
-  sanitized = sanitized.replace(/,(\s*[}\]])/g, (_match, closing: string, offset: number) => {
-    const lineNum = sanitized.slice(0, offset).split(/\r?\n/).length;
-    diagnosticsOut.push({
-      id: `jsonc-trailing-comma-${lineNum}`,
-      severity: 'warning',
-      code: 'JSONC_TRAILING_COMMA',
-      message: `Trailing comma before '${closing.trim()}' is valid in JSONC but invalid in strict RFC 8259 JSON.`,
-      line: lineNum,
-      column: 1,
-      keyPath: '$',
-      snippet: lines[lineNum - 1] || '',
-      suggestion: 'Remove the trailing comma for strict JSON parsers.',
-    });
-    return closing;
-  });
+  // 2. Strip trailing commas before } or ] (string-aware JSONC tolerance with warning)
+  {
+    let commaStripped = '';
+    let tcInString = false;
+    let tcEscape = false;
+    let tcLine = 1;
+    let tcCol = 1;
+    for (let idxTc = 0; idxTc < sanitized.length; idxTc++) {
+      const ch = sanitized[idxTc];
+      if (tcInString) {
+        commaStripped += ch;
+        if (tcEscape) {
+          tcEscape = false;
+        } else if (ch === '\\') {
+          tcEscape = true;
+        } else if (ch === '"') {
+          tcInString = false;
+        }
+        if (ch === '\n') {
+          tcLine++;
+          tcCol = 1;
+        } else {
+          tcCol++;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        tcInString = true;
+        commaStripped += ch;
+        tcCol++;
+        continue;
+      }
+      if (ch === ',') {
+        let look = idxTc + 1;
+        while (look < sanitized.length && /\s/.test(sanitized[look])) {
+          look++;
+        }
+        if (look < sanitized.length && (sanitized[look] === '}' || sanitized[look] === ']')) {
+          diagnosticsOut.push({
+            id: `jsonc-trailing-comma-${tcLine}-${tcCol}`,
+            severity: 'warning',
+            code: 'JSONC_TRAILING_COMMA',
+            message: `Trailing comma before '${sanitized[look]}' is valid in JSONC but invalid in strict RFC 8259 JSON.`,
+            line: tcLine,
+            column: tcCol,
+            keyPath: '$',
+            snippet: lines[tcLine - 1] || '',
+            suggestion: 'Remove the trailing comma for strict JSON parsers.',
+          });
+          tcCol++;
+          continue;
+        }
+      }
+      commaStripped += ch;
+      if (ch === '\n') {
+        tcLine++;
+        tcCol = 1;
+      } else {
+        tcCol++;
+      }
+    }
+    sanitized = commaStripped;
+  }
 
   if (detectDuplicates) {
     const dupes = scanJsonDuplicateKeys(sanitized, lines, diagnosticsOut);
@@ -1049,7 +1096,7 @@ export function parseYamlStream(
       }
     }
 
-    const spaceNormalized = rawLine.replace(/^\t+/, (m) => '  '.repeat(m.length));
+    const spaceNormalized = rawLine.replace(/^[ \t]+/, (m) => m.replace(/\t/g, '  '));
     const indent = spaceNormalized.match(/^ */)?.[0].length ?? 0;
     const trimmedRaw = spaceNormalized.trim();
 
@@ -1120,28 +1167,97 @@ export function parseYamlStream(
       });
     }
 
+    let effectiveRawLine = codePart;
+    let effectiveTrimmed = cleanTrimmed;
+
     if (
       (valPart.startsWith('[') && !valPart.endsWith(']')) ||
       (valPart.startsWith('{') && !valPart.endsWith('}'))
     ) {
-      diagnosticsOut.push({
-        id: `yaml-unclosed-flow-${lineNum}`,
-        severity: 'error',
-        code: 'YAML_UNCLOSED_FLOW_COLLECTION',
-        message: `Unclosed flow collection ('${valPart[0]}') on line ${lineNum}.`,
-        line: lineNum,
-        column: indent + 1,
-        keyPath: '$',
-        snippet: rawLine,
-        suggestion: `Add the closing '${valPart[0] === '[' ? ']' : '}'}' bracket.`,
-      });
+      const openChar = valPart[0];
+      const closeChar = openChar === '[' ? ']' : '}';
+      const countFlowBalance = (segment: string): number => {
+        let depth = 0;
+        let inS = false;
+        let inD = false;
+        let esc = false;
+        for (let k = 0; k < segment.length; k++) {
+          const c = segment[k];
+          if (esc) {
+            esc = false;
+            continue;
+          }
+          if (c === '\\' && inD) {
+            esc = true;
+            continue;
+          }
+          if (c === "'" && !inD) {
+            inS = !inS;
+            continue;
+          }
+          if (c === '"' && !inS) {
+            inD = !inD;
+            continue;
+          }
+          if (!inS && !inD) {
+            if (c === '[' || c === '{') depth++;
+            else if (c === ']' || c === '}') depth--;
+          }
+        }
+        return depth;
+      };
+
+      let flowDepth = countFlowBalance(valPart);
+      let combinedVal = valPart;
+      let lookIdx = idx;
+
+      while (flowDepth > 0 && lookIdx + 1 < allRawLines.length) {
+        lookIdx++;
+        const nextNorm = allRawLines[lookIdx].replace(/^[ \t]+/, (m: string) => m.replace(/\t/g, '  '));
+        const nextTrim = nextNorm.trim();
+        if (nextNorm.match(/^ */)?.[0].length === 0 && /^---(?:\s+#.*|\s*)$/.test(nextTrim)) {
+          lookIdx--;
+          break;
+        }
+        const { codePart: nextCode, commentText: nextComment } = stripInlineYamlComment(nextNorm);
+        if (nextComment) {
+          commentsOut.push({
+            line: lookIdx + 1,
+            keyPath: `line_${lookIdx + 1}`,
+            text: nextComment,
+          });
+        }
+        const nextClean = nextCode.trim();
+        if (!nextClean) continue;
+        combinedVal += ' ' + nextClean;
+        flowDepth += countFlowBalance(nextClean);
+      }
+
+      if (flowDepth === 0 && combinedVal.endsWith(closeChar)) {
+        const prefix = colonPos >= 0 ? cleanTrimmed.slice(0, colonPos + 1) + ' ' : '';
+        effectiveTrimmed = `${prefix}${combinedVal}`;
+        effectiveRawLine = ' '.repeat(indent) + effectiveTrimmed;
+        idx = lookIdx;
+      } else {
+        diagnosticsOut.push({
+          id: `yaml-unclosed-flow-${lineNum}`,
+          severity: 'error',
+          code: 'YAML_UNCLOSED_FLOW_COLLECTION',
+          message: `Unclosed flow collection ('${openChar}') on line ${lineNum}.`,
+          line: lineNum,
+          column: indent + 1,
+          keyPath: '$',
+          snippet: rawLine,
+          suggestion: `Add the closing '${closeChar}' bracket.`,
+        });
+      }
     }
 
     docLineGroups[docLineGroups.length - 1].push({
       lineNumber: lineNum,
-      rawLine: codePart,
+      rawLine: effectiveRawLine,
       indent,
-      trimmed: cleanTrimmed,
+      trimmed: effectiveTrimmed,
     });
   }
 
@@ -1488,10 +1604,21 @@ export function parseYamlStream(
         }
 
         const rawKey = line.trimmed.slice(0, colonIdx).trim();
-        const isQuotedKey =
-          (rawKey.startsWith('"') && rawKey.endsWith('"')) ||
-          (rawKey.startsWith("'") && rawKey.endsWith("'"));
-        const cleanKey = rawKey.replace(/^['"]|['"]$/g, '');
+        const isDoubleQuotedKey =
+          rawKey.length >= 2 && rawKey.startsWith('"') && rawKey.endsWith('"');
+        const isSingleQuotedKey =
+          rawKey.length >= 2 && rawKey.startsWith("'") && rawKey.endsWith("'");
+        const isQuotedKey = isDoubleQuotedKey || isSingleQuotedKey;
+        let cleanKey = rawKey;
+        if (isDoubleQuotedKey) {
+          try {
+            cleanKey = JSON.parse(rawKey);
+          } catch {
+            cleanKey = rawKey.slice(1, -1);
+          }
+        } else if (isSingleQuotedKey) {
+          cleanKey = rawKey.slice(1, -1).replace(/''/g, "'");
+        }
         let effectiveKey = cleanKey;
         let rawVal = line.trimmed.slice(colonIdx + 1).trim();
         const propPath = keyPath === '$' ? `$.${cleanKey}` : `${keyPath}.${cleanKey}`;
@@ -1686,11 +1813,13 @@ export function formatJsonOutput(
   }
 
   if (options.preserveCommentsAsJsonc && comments.length > 0) {
-    const headerComments = comments
+    const headerLines = comments
       .slice(0, 12)
-      .map((c) => `// [Line ${c.line}] ${c.text}`)
-      .join('\n');
-    output = `${headerComments}\n${output}`;
+      .map((c) => `// [Line ${c.line}] ${c.text}`);
+    if (comments.length > 12) {
+      headerLines.push(`// ... (+${comments.length - 12} more comments in Comments tab)`);
+    }
+    output = `${headerLines.join('\n')}\n${output}`;
   }
 
   return output;
@@ -1714,7 +1843,15 @@ function needsYamlQuotes(str: string, quoteStyle: YamlQuoteStyle): boolean {
   if (/^[0-9]{1,5}(?::[0-9]{1,5})+$/.test(str)) {
     return true;
   }
-  if (/[:#{}[\],&*!|>'"%@`\r\n\t]/.test(str) || /^\s|\s$/.test(str) || str.startsWith('-')) {
+  if (/^[+-]?\.(?:inf|Inf|INF|nan|NaN|NAN)$/.test(str)) {
+    return true;
+  }
+  if (
+    /[:#{}[\],&*!|>'"%@`\r\n\t]/.test(str) ||
+    /^\s|\s$/.test(str) ||
+    str.startsWith('-') ||
+    str.startsWith('?')
+  ) {
     return true;
   }
   return false;
@@ -1722,8 +1859,14 @@ function needsYamlQuotes(str: string, quoteStyle: YamlQuoteStyle): boolean {
 
 function formatYamlStringScalar(str: string, quoteStyle: YamlQuoteStyle, indentStr: string): string {
   if (str.includes('\n')) {
-    const lines = str.replace(/\n$/, '').split('\n');
-    return `|\n${lines.map((l) => `${indentStr}  ${l}`).join('\n')}`;
+    const chomp = !str.endsWith('\n') ? '-' : str.endsWith('\n\n') ? '+' : '';
+    const bodyStr = chomp === '-' ? str : str.slice(0, -1);
+    const lines = bodyStr.split('\n');
+    const indentIndicator = lines[0]?.startsWith(' ') ? '2' : '';
+    const rendered = lines
+      .map((l) => (l === '' ? '' : `${indentStr}  ${l}`))
+      .join('\n');
+    return `|${indentIndicator}${chomp}\n${rendered}`;
   }
   if (!needsYamlQuotes(str, quoteStyle)) {
     return str;
@@ -1765,21 +1908,34 @@ export function serializeToYaml(
             const firstKeyFormatted = needsYamlQuotes(firstK, 'minimal')
               ? JSON.stringify(firstK)
               : firstK;
-            const firstLine =
-              firstV !== null && typeof firstV === 'object'
-                ? `${pad}- ${firstKeyFormatted}:\n${renderNode(firstV, depth + 2)}`
-                : `${pad}- ${firstKeyFormatted}: ${renderNode(firstV, depth + 1)}`;
+            const itemPad = ' '.repeat(depth * step + 2);
+            const nestedChildDepth = step === 4 ? depth + 1 : depth + 2;
+
+            let firstLine: string;
+            if (firstV !== null && typeof firstV === 'object') {
+              const isEmptyArr = Array.isArray(firstV) && firstV.length === 0;
+              const isEmptyObj =
+                !Array.isArray(firstV) && Object.keys(firstV as Record<string, unknown>).length === 0;
+              if (isEmptyArr) {
+                firstLine = `${pad}- ${firstKeyFormatted}: []`;
+              } else if (isEmptyObj) {
+                firstLine = `${pad}- ${firstKeyFormatted}: {}`;
+              } else {
+                firstLine = `${pad}- ${firstKeyFormatted}:\n${renderNode(firstV, nestedChildDepth)}`;
+              }
+            } else {
+              firstLine = `${pad}- ${firstKeyFormatted}: ${renderNode(firstV, depth + 1)}`;
+            }
 
             const restLines = entries.slice(1).map(([k, v]) => {
               const kFmt = needsYamlQuotes(k, 'minimal') ? JSON.stringify(k) : k;
-              const itemPad = ' '.repeat((depth + 1) * step);
               if (v !== null && typeof v === 'object') {
                 const isEmptyArr = Array.isArray(v) && v.length === 0;
                 const isEmptyObj =
                   !Array.isArray(v) && Object.keys(v as Record<string, unknown>).length === 0;
                 if (isEmptyArr) return `${itemPad}${kFmt}: []`;
                 if (isEmptyObj) return `${itemPad}${kFmt}: {}`;
-                return `${itemPad}${kFmt}:\n${renderNode(v, depth + 2)}`;
+                return `${itemPad}${kFmt}:\n${renderNode(v, nestedChildDepth)}`;
               }
               return `${itemPad}${kFmt}: ${renderNode(v, depth + 1)}`;
             });
@@ -1814,11 +1970,13 @@ export function serializeToYaml(
 
   const body = renderNode(target, 0);
   if (comments.length > 0) {
-    const header = comments
+    const headerLines = comments
       .slice(0, 12)
-      .map((c) => `# ${c.text}`)
-      .join('\n');
-    return `${header}\n${body}`;
+      .map((c) => `# ${c.text}`);
+    if (comments.length > 12) {
+      headerLines.push(`# ... (+${comments.length - 12} more comments in Comments tab)`);
+    }
+    return `${headerLines.join('\n')}\n${body}`;
   }
   return body;
 }
@@ -1827,27 +1985,74 @@ export function serializeToYaml(
 // 9. DEVOPS MANIFEST AUTO-DETECTOR & STRUCTURAL LINTER (K8S, DOCKER, GHA, OPENAPI)
 // ============================================================================
 
+function computeDocLineRanges(rawInput?: string): Array<{ start: number; end: number }> {
+  if (!rawInput) return [{ start: 1, end: 1 }];
+  const lines = rawInput.split(/\r?\n/);
+  const ranges: Array<{ start: number; end: number }> = [];
+  let start = 1;
+  let hasContent = false;
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (/^---(?:\s+#.*|\s*)$/.test(lines[i])) {
+      if (hasContent) {
+        ranges.push({ start, end: i });
+        start = i + 2;
+        hasContent = false;
+      } else {
+        start = i + 2;
+      }
+      continue;
+    }
+    if (trimmed && !trimmed.startsWith('#')) {
+      hasContent = true;
+    }
+  }
+  ranges.push({ start: Math.min(start, lines.length || 1), end: lines.length || 1 });
+  return ranges;
+}
+
+function findPatternLineInDoc(
+  rawLines: string[],
+  range: { start: number; end: number },
+  pattern: RegExp
+): number {
+  const s = Math.max(1, range.start);
+  const e = Math.min(rawLines.length, range.end);
+  for (let ln = s; ln <= e; ln++) {
+    if (pattern.test(rawLines[ln - 1] || '')) {
+      return ln;
+    }
+  }
+  return s;
+}
+
 export function detectAndLintDevOpsSchema(
   documents: unknown[],
   requestedSchema: DevOpsSchemaType,
-  diagnosticsOut: SyntaxDiagnostic[]
+  diagnosticsOut: SyntaxDiagnostic[],
+  rawInput?: string
 ): DevOpsSchemaType {
-  const firstObj =
-    documents[0] && typeof documents[0] === 'object' && !Array.isArray(documents[0])
-      ? (documents[0] as Record<string, unknown>)
-      : null;
+  const objDocs = documents.filter(
+    (d): d is Record<string, unknown> => Boolean(d && typeof d === 'object' && !Array.isArray(d))
+  );
+  const firstObj = objDocs[0] ?? null;
 
   if (!firstObj || requestedSchema === 'none') return 'none';
 
+  const rawLines = rawInput ? rawInput.split(/\r?\n/) : [];
+  const docRanges = computeDocLineRanges(rawInput);
+  const getDocRange = (docIdx: number) =>
+    docRanges[docIdx] ?? docRanges[docRanges.length - 1] ?? { start: 1, end: rawLines.length || 1 };
+
   let detected: DevOpsSchemaType = requestedSchema;
   if (detected === 'auto') {
-    if ('apiVersion' in firstObj && 'kind' in firstObj) {
+    if (objDocs.some((d) => 'apiVersion' in d && 'kind' in d)) {
       detected = 'kubernetes';
-    } else if ('services' in firstObj && typeof firstObj.services === 'object') {
+    } else if (objDocs.some((d) => 'services' in d && typeof d.services === 'object')) {
       detected = 'docker_compose';
-    } else if (('on' in firstObj || 'true' in firstObj) && 'jobs' in firstObj) {
+    } else if (objDocs.some((d) => ('on' in d || 'true' in d) && 'jobs' in d)) {
       detected = 'github_actions';
-    } else if ('openapi' in firstObj || 'swagger' in firstObj) {
+    } else if (objDocs.some((d) => 'openapi' in d || 'swagger' in d)) {
       detected = 'openapi';
     } else {
       detected = 'none';
@@ -1860,6 +2065,7 @@ export function detectAndLintDevOpsSchema(
       if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return;
       const d = doc as Record<string, unknown>;
       const docLabel = documents.length > 1 ? `Document #${idx + 1}` : 'Root';
+      const docRange = getDocRange(idx);
 
       if (!d.apiVersion) {
         diagnosticsOut.push({
@@ -1867,7 +2073,7 @@ export function detectAndLintDevOpsSchema(
           severity: 'warning',
           code: 'K8S_MISSING_APIVERSION',
           message: `${docLabel}: Kubernetes manifest is missing required 'apiVersion' field.`,
-          line: 1,
+          line: docRange.start,
           column: 1,
           keyPath: '$.apiVersion',
           snippet: 'apiVersion: apps/v1',
@@ -1880,7 +2086,7 @@ export function detectAndLintDevOpsSchema(
           severity: 'warning',
           code: 'K8S_MISSING_KIND',
           message: `${docLabel}: Kubernetes manifest is missing required 'kind' field.`,
-          line: 1,
+          line: docRange.start,
           column: 1,
           keyPath: '$.kind',
           snippet: 'kind: Deployment',
@@ -1889,12 +2095,13 @@ export function detectAndLintDevOpsSchema(
       }
       const meta = d.metadata as Record<string, unknown> | undefined;
       if (!meta || !meta.name) {
+        const metaLine = findPatternLineInDoc(rawLines, docRange, /^\s*["']?metadata["']?\s*:/);
         diagnosticsOut.push({
           id: `k8s-missing-metadata-name-${idx}`,
           severity: 'warning',
           code: 'K8S_MISSING_METADATA_NAME',
           message: `${docLabel}: Kubernetes manifest requires 'metadata.name'.`,
-          line: 1,
+          line: metaLine,
           column: 1,
           keyPath: '$.metadata.name',
           snippet: 'metadata:\n  name: my-service',
@@ -1912,13 +2119,20 @@ export function detectAndLintDevOpsSchema(
         : [];
       containers.forEach((c, cIdx) => {
         const img = String(c.image || '');
+        const cNameEsc = String(c.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const imgEsc = img.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         if (img.endsWith(':latest') || (img && !img.includes(':'))) {
+          const imgLine = findPatternLineInDoc(
+            rawLines,
+            docRange,
+            imgEsc ? new RegExp(`["']?image["']?\s*:\s*["']?${imgEsc}`) : /["']?image["']?\s*:/
+          );
           diagnosticsOut.push({
             id: `k8s-latest-tag-${idx}-${cIdx}`,
             severity: 'warning',
             code: 'K8S_MUTABLE_IMAGE_TAG',
             message: `${docLabel}: Container '${c.name || cIdx}' uses mutable tag '${img || ':latest'}'.`,
-            line: 1,
+            line: imgLine,
             column: 1,
             keyPath: `$.spec.containers[${cIdx}].image`,
             snippet: `image: ${img}`,
@@ -1927,12 +2141,13 @@ export function detectAndLintDevOpsSchema(
         }
         const secCtx = c.securityContext as Record<string, unknown> | undefined;
         if (secCtx && secCtx.privileged === true) {
+          const privLine = findPatternLineInDoc(rawLines, docRange, /["']?privileged["']?\s*:\s*true/);
           diagnosticsOut.push({
             id: `k8s-privileged-container-${idx}-${cIdx}`,
             severity: 'warning',
             code: 'K8S_PRIVILEGED_CONTAINER',
             message: `${docLabel}: Container '${c.name || cIdx}' runs with 'securityContext.privileged: true'.`,
-            line: 1,
+            line: privLine,
             column: 1,
             keyPath: `$.spec.containers[${cIdx}].securityContext.privileged`,
             snippet: 'securityContext:\n  privileged: true',
@@ -1940,12 +2155,19 @@ export function detectAndLintDevOpsSchema(
           });
         }
         if (!c.resources) {
+          const cLine = findPatternLineInDoc(
+            rawLines,
+            docRange,
+            cNameEsc
+              ? new RegExp(`["']?name["']?\s*:\s*["']?${cNameEsc}`)
+              : /["']?containers["']?\s*:/
+          );
           diagnosticsOut.push({
             id: `k8s-missing-resources-${idx}-${cIdx}`,
             severity: 'info',
             code: 'K8S_MISSING_RESOURCE_LIMITS',
             message: `${docLabel}: Container '${c.name || cIdx}' has no CPU/Memory 'resources.limits' defined.`,
-            line: 1,
+            line: cLine,
             column: 1,
             keyPath: `$.spec.containers[${cIdx}].resources`,
             snippet: 'resources:\n  limits:\n    memory: "256Mi"\n    cpu: "500m"',
@@ -1956,15 +2178,18 @@ export function detectAndLintDevOpsSchema(
     });
   }
 
+  const doc0Range = getDocRange(0);
+
   // 2. Docker Compose Linter
   if (detected === 'docker_compose') {
     if ('version' in firstObj) {
+      const verLine = findPatternLineInDoc(rawLines, doc0Range, /^\s*["']?version["']?\s*:/);
       diagnosticsOut.push({
         id: 'compose-deprecated-version',
         severity: 'info',
         code: 'COMPOSE_VERSION_OBSOLETE',
         message: "Top-level 'version' key is obsolete in Docker Compose Specification v2+.",
-        line: 1,
+        line: verLine,
         column: 1,
         keyPath: '$.version',
         snippet: `version: "${firstObj.version}"`,
@@ -1976,12 +2201,14 @@ export function detectAndLintDevOpsSchema(
       for (const [svcName, svcDef] of Object.entries(services)) {
         if (!svcDef || typeof svcDef !== 'object') continue;
         if (!svcDef.image && !svcDef.build) {
+          const svcEsc = svcName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const svcLine = findPatternLineInDoc(rawLines, doc0Range, new RegExp(`^\s*["']?${svcEsc}["']?\s*:`));
           diagnosticsOut.push({
             id: `compose-missing-image-${svcName}`,
             severity: 'warning',
             code: 'COMPOSE_MISSING_IMAGE_OR_BUILD',
             message: `Docker Compose service '${svcName}' must specify either 'image' or 'build'.`,
-            line: 1,
+            line: svcLine,
             column: 1,
             keyPath: `$.services.${svcName}`,
             snippet: `${svcName}:\n  image: nginx:alpine`,
@@ -1995,12 +2222,13 @@ export function detectAndLintDevOpsSchema(
   // 3. GitHub Actions Workflow Linter
   if (detected === 'github_actions') {
     if ('true' in firstObj && !('on' in firstObj)) {
+      const onLine = findPatternLineInDoc(rawLines, doc0Range, /^\s*on\s*:/);
       diagnosticsOut.push({
         id: 'gha-on-boolean-trap',
         severity: 'warning',
         code: 'GHA_ON_COERCED_TO_BOOLEAN',
         message: "GitHub Actions trigger key 'on:' was coerced to boolean 'true' under YAML 1.1 rules.",
-        line: 1,
+        line: onLine,
         column: 1,
         keyPath: '$.on',
         snippet: 'on: [push, pull_request]',
@@ -2012,12 +2240,14 @@ export function detectAndLintDevOpsSchema(
       for (const [jobId, jobDef] of Object.entries(jobs)) {
         if (!jobDef || typeof jobDef !== 'object') continue;
         if (!jobDef['runs-on']) {
+          const jobEsc = jobId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const jobLine = findPatternLineInDoc(rawLines, doc0Range, new RegExp(`^\s*["']?${jobEsc}["']?\s*:`));
           diagnosticsOut.push({
             id: `gha-missing-runs-on-${jobId}`,
             severity: 'warning',
             code: 'GHA_MISSING_RUNS_ON',
             message: `GitHub Actions job '${jobId}' is missing required 'runs-on' runner specification.`,
-            line: 1,
+            line: jobLine,
             column: 1,
             keyPath: `$.jobs.${jobId}.runs-on`,
             snippet: 'runs-on: ubuntu-latest',
@@ -2032,12 +2262,13 @@ export function detectAndLintDevOpsSchema(
   if (detected === 'openapi') {
     const info = firstObj.info as Record<string, unknown> | undefined;
     if (!info || !info.title || !info.version) {
+      const infoLine = findPatternLineInDoc(rawLines, doc0Range, /^\s*["']?info["']?\s*:/);
       diagnosticsOut.push({
         id: 'openapi-missing-info',
         severity: 'warning',
         code: 'OPENAPI_MISSING_INFO',
         message: "OpenAPI specification requires 'info.title' and 'info.version'.",
-        line: 1,
+        line: infoLine,
         column: 1,
         keyPath: '$.info',
         snippet: 'info:\n  title: API\n  version: 1.0.0',
@@ -2050,7 +2281,7 @@ export function detectAndLintDevOpsSchema(
         severity: 'warning',
         code: 'OPENAPI_MISSING_PATHS',
         message: "OpenAPI document does not define a 'paths' or 'webhooks' object.",
-        line: 1,
+        line: doc0Range.start,
         column: 1,
         keyPath: '$.paths',
         snippet: 'paths: {}',
@@ -2102,10 +2333,36 @@ function isNorwayTrapScalar(val: string): boolean {
 
 export function quoteAmbiguousScalarsInYaml(rawYaml: string): string {
   const lines = rawYaml.split(/\r?\n/);
+  let inBlockScalar = false;
+  let blockScalarBaseIndent = -1;
+
   return lines
     .map((line) => {
+      const spaceNorm = line.replace(/^[ \t]+/, (m) => m.replace(/\t/g, '  '));
+      const lineIndent = spaceNorm.match(/^ */)?.[0].length ?? 0;
+      const lineTrimmed = spaceNorm.trim();
+
+      if (inBlockScalar) {
+        if (lineTrimmed !== '' && lineIndent <= blockScalarBaseIndent) {
+          inBlockScalar = false;
+          blockScalarBaseIndent = -1;
+        } else {
+          return line;
+        }
+      }
+
       const { codePart, commentText } = stripInlineYamlComment(line);
       const commentSuffix = commentText ? ` # ${commentText}` : '';
+      const cleanCode = codePart.trim();
+
+      if (
+        /:\s*[|>](?:[-+]?\d+|\d+[-+]?|[-+])?\s*$/.test(cleanCode) ||
+        /^-\s*[|>](?:[-+]?\d+|\d+[-+]?|[-+])?\s*$/.test(cleanCode)
+      ) {
+        inBlockScalar = true;
+        blockScalarBaseIndent = lineIndent;
+        return line;
+      }
 
       // Case 1: Sequence item (`  - 5432:5432` or `  - NO`)
       const seqMatch = codePart.match(/^(\s*-\s+)(.+)$/);
@@ -2279,14 +2536,27 @@ export function convertAndValidateYamlJson(
           options.preserveCommentsAsJsonc ? comments : []
         );
       }
-    } catch {
+    } catch (err) {
       outputText = '';
+      if (!diagnostics.some((d) => d.severity === 'error')) {
+        diagnostics.push({
+          id: 'json-conversion-unexpected',
+          severity: 'error',
+          code: 'CONVERSION_ERROR',
+          message: err instanceof Error ? err.message : 'Unexpected conversion error.',
+          line: 1,
+          column: 1,
+          keyPath: '$',
+          snippet: rawInput.split(/\r?\n/)[0] || '',
+          suggestion: 'Verify the input structure and syntax.',
+        });
+      }
     }
   }
 
   const detectedSchema =
     documents.length > 0
-      ? detectAndLintDevOpsSchema(documents, options.devOpsSchema, diagnostics)
+      ? detectAndLintDevOpsSchema(documents, options.devOpsSchema, diagnostics, rawInput)
       : 'none';
 
   let totalKeysCount = 0;
@@ -2816,3 +3086,5 @@ jobs:
 }`,
   },
 ];
+
+// END OF FILE: yamlJsonConverterEngine.ts
