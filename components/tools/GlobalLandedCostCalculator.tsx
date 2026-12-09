@@ -680,10 +680,10 @@ export default function GlobalLandedCostCalculator() {
                                 <input
                                     type="number"
                                     min={0}
-                                    max={50}
+                                    max={89}
                                     step="0.1"
                                     value={input.vatGstRatePct}
-                                    onChange={(e) => setInput((p) => ({ ...p, vatGstRatePct: Math.max(0, Number(e.target.value) || 0) }))}
+                                    onChange={(e) => setInput((p) => ({ ...p, vatGstRatePct: Math.min(89, Math.max(0, Number(e.target.value) || 0)) }))}
                                     className={`w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-2 min-h-[44px] sm:min-h-0 font-mono text-base sm:text-xs text-slate-900 dark:text-slate-100 ${FOCUS_RING}`}
                                 />
                             </label>
@@ -857,6 +857,7 @@ export default function GlobalLandedCostCalculator() {
                                         {input.skus.map((sku, idx) => {
                                             const r = report.skuResults[idx];
                                             const isExpanded = expandedSkuId === sku.id;
+                                            const skuLabel = sku.name.trim() || `SKU ${idx + 1}`;
                                             return (
                                                 <React.Fragment key={sku.id}>
                                                     <tr>
@@ -882,7 +883,7 @@ export default function GlobalLandedCostCalculator() {
                                                                 type="number"
                                                                 min={0}
                                                                 step="0.5"
-                                                                aria-label={`${sku.name} Unit FOB Cost`}
+                                                                aria-label={`${skuLabel} Unit FOB Cost`}
                                                                 value={sku.unitCost}
                                                                 onChange={(e) => handleUpdateSku(sku.id, { unitCost: Math.max(0, Number(e.target.value) || 0) })}
                                                                 className={`w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 min-h-[44px] sm:min-h-0 font-mono text-base sm:text-xs ${FOCUS_RING}`}
@@ -892,9 +893,9 @@ export default function GlobalLandedCostCalculator() {
                                                             <input
                                                                 type="number"
                                                                 min={1}
-                                                                aria-label={`${sku.name} Quantity`}
+                                                                aria-label={`${skuLabel} Quantity`}
                                                                 value={sku.quantity}
-                                                                onChange={(e) => handleUpdateSku(sku.id, { quantity: Math.max(1, Number(e.target.value) || 1) })}
+                                                                onChange={(e) => handleUpdateSku(sku.id, { quantity: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
                                                                 className={`w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 min-h-[44px] sm:min-h-0 font-mono text-base sm:text-xs ${FOCUS_RING}`}
                                                             />
                                                         </td>
@@ -903,7 +904,7 @@ export default function GlobalLandedCostCalculator() {
                                                                 type="number"
                                                                 min={0}
                                                                 step="0.1"
-                                                                aria-label={`${sku.name} Unit Weight kg`}
+                                                                aria-label={`${skuLabel} Unit Weight kg`}
                                                                 value={sku.weightKgPerUnit}
                                                                 onChange={(e) => handleUpdateSku(sku.id, { weightKgPerUnit: Math.max(0, Number(e.target.value) || 0) })}
                                                                 className={`w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 min-h-[44px] sm:min-h-0 font-mono text-base sm:text-xs ${FOCUS_RING}`}
@@ -915,7 +916,7 @@ export default function GlobalLandedCostCalculator() {
                                                                 min={0}
                                                                 max={150}
                                                                 step="0.5"
-                                                                aria-label={`${sku.name} Customs Duty Percent`}
+                                                                aria-label={`${skuLabel} Customs Duty Percent`}
                                                                 value={sku.dutyRatePct}
                                                                 onChange={(e) => handleUpdateSku(sku.id, { dutyRatePct: Math.max(0, Number(e.target.value) || 0) })}
                                                                 className={`w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 min-h-[44px] sm:min-h-0 font-mono text-base sm:text-xs ${FOCUS_RING}`}
@@ -926,7 +927,7 @@ export default function GlobalLandedCostCalculator() {
                                                                 type="number"
                                                                 min={0}
                                                                 step="0.5"
-                                                                aria-label={`${sku.name} Target Selling Price`}
+                                                                aria-label={`${skuLabel} Target Selling Price`}
                                                                 value={sku.targetSellingPrice}
                                                                 onChange={(e) => handleUpdateSku(sku.id, { targetSellingPrice: Math.max(0, Number(e.target.value) || 0) })}
                                                                 className={`w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 min-h-[44px] sm:min-h-0 font-mono text-base sm:text-xs ${FOCUS_RING}`}
@@ -954,7 +955,7 @@ export default function GlobalLandedCostCalculator() {
                                                                 <button
                                                                     type="button"
                                                                     aria-expanded={isExpanded}
-                                                                    aria-label={`${isExpanded ? 'Hide' : 'Show'} full breakdown for ${sku.name}`}
+                                                                    aria-label={`${isExpanded ? 'Hide' : 'Show'} full breakdown for ${skuLabel}`}
                                                                     onClick={() => setExpandedSkuId(isExpanded ? null : sku.id)}
                                                                     className={`inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] text-slate-700 dark:text-slate-300 hover:border-blue-500 transition motion-reduce:transition-none ${FOCUS_RING}`}
                                                                 >
@@ -967,7 +968,7 @@ export default function GlobalLandedCostCalculator() {
                                                                 {input.skus.length > 1 && (
                                                                     <button
                                                                         type="button"
-                                                                        aria-label={`Remove ${sku.name}`}
+                                                                        aria-label={`Remove ${skuLabel}`}
                                                                         onClick={() => handleRemoveSku(sku.id)}
                                                                         className={`inline-flex items-center justify-center rounded-lg min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition motion-reduce:transition-none ${FOCUS_RING}`}
                                                                     >
@@ -1003,7 +1004,7 @@ export default function GlobalLandedCostCalculator() {
                                                                         </strong>
                                                                     </div>
                                                                     <div>
-                                                                        <span className="text-slate-600 dark:text-slate-400 block">Surcharges &amp; VAT</span>
+                                                                        <span className="text-slate-600 dark:text-slate-400 block">Fees, Surcharges &amp; VAT</span>
                                                                         <strong className="font-mono text-amber-700 dark:text-amber-400">
                                                                             {fmtMoney(r.surchargesAndFees + r.importVatGst, sym)}
                                                                         </strong>
@@ -1054,7 +1055,7 @@ export default function GlobalLandedCostCalculator() {
                                         type="number"
                                         min={1}
                                         value={input.parcelCount}
-                                        onChange={(e) => setInput((p) => ({ ...p, parcelCount: Math.max(1, Number(e.target.value) || 1) }))}
+                                        onChange={(e) => setInput((p) => ({ ...p, parcelCount: Math.max(1, Math.round(Number(e.target.value) || 1)) }))}
                                         className={`w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 min-h-[44px] sm:min-h-0 font-mono text-base sm:text-xs ${FOCUS_RING}`}
                                     />
                                 </label>

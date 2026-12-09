@@ -585,10 +585,19 @@ export function parseLandedCostScenarioJson(rawJson: string): LandedCostInput | 
         const rawSkus = Array.isArray(candidate.skus) ? candidate.skus.slice(0, MAX_LANDED_COST_SKUS) : [];
         if (rawSkus.length === 0) return null;
 
+        const seenSkuIds = new Set<string>();
         const skus: ShipmentSkuInput[] = rawSkus.map((item, idx) => {
             const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+            const rawId = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 64) : `sku-imp-${idx + 1}`;
+            let uniqueId = rawId;
+            let suffix = idx + 1;
+            while (seenSkuIds.has(uniqueId)) {
+                uniqueId = `${rawId.slice(0, 56)}-${suffix}`;
+                suffix += 1;
+            }
+            seenSkuIds.add(uniqueId);
             return {
-                id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 64) : `sku-imp-${idx + 1}`,
+                id: uniqueId,
                 name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 120) : `Imported SKU #${idx + 1}`,
                 hsCode: typeof obj.hsCode === 'string' ? obj.hsCode.trim().slice(0, 24) : '',
                 unitCost: finiteNonNeg(obj.unitCost, 0),
