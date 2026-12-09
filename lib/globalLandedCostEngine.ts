@@ -5,7 +5,7 @@
  * - 14 Official Destination Regimes + Custom Country (US, EU, UK, CA, AU, AE, SA, IN, PK, JP, SG, CH, ZA, BR)
  * - Automatic Legal Valuation Basis: FOB (US, CA, AU, ZA) vs. CIF (EU, UK, AE, SA, IN, PK, JP, SG, CH, BR)
  * - Late-2026 Regulatory Accuracy:
- *   * US: $800 de minimis suspended (Aug 2025), Section 301/Reciprocal tariff, FY 2026 MPF (0.3464%, $33.58–$651.50), Ocean HMF (0.125%)
+ *   * US: $800 de minimis suspended (Aug 2025), Section 301/Reciprocal tariff, FY 2027 MPF (0.3464%, $34.58–$670.86; $2.77 informal), Ocean HMF (0.125%)
  *   * EU: July 1, 2026 rule — €3/item flat customs duty on B2C consignments <= €150 intrinsic value + IOSS VAT; > €150 or B2B standard CIF duty
  *   * UK: £135 duty-free threshold (20% POS VAT <= £135; CIF duty + 20% Import VAT > £135)
  *   * India: BCD + 10% Social Welfare Surcharge (SWS on BCD) + cascaded IGST
@@ -21,7 +21,7 @@
  * Zero server uploads. Zero React dependencies. Deterministic math.
  */
 
-import * as XLSX from 'xlsx';
+// SheetJS (xlsx) is dynamically imported inside exportLandedCostReport() to keep initial bundle lean.
 
 // ============================================================================
 // 1. TYPES & INTERFACES
@@ -180,6 +180,26 @@ export interface LandedCostReport {
 
 export type LandedCostPresetId = 'cn_to_us_fba' | 'cn_to_eu_parcel_2026' | 'us_to_uk_d2c' | 'cn_to_pk_commercial';
 
+export const MAX_LANDED_COST_SKUS = 50;
+export const MAX_SCENARIO_JSON_BYTES = 256 * 1024; // 256 KB scenario import cap
+
+export interface QuickHsCategory {
+    id: string;
+    label: string;
+    hsCode: string;
+    indicativeDutyPct: number;
+    defaultWeightKg: number;
+}
+
+export const QUICK_HS_CATEGORIES: ReadonlyArray<QuickHsCategory> = [
+    { id: 'electronics', label: 'Consumer Electronics', hsCode: '8518.30', indicativeDutyPct: 4.5, defaultWeightKg: 0.35 },
+    { id: 'apparel', label: 'Apparel & Textiles', hsCode: '6110.20', indicativeDutyPct: 12.0, defaultWeightKg: 0.45 },
+    { id: 'footwear', label: 'Footwear', hsCode: '6404.11', indicativeDutyPct: 14.0, defaultWeightKg: 0.9 },
+    { id: 'home_kitchen', label: 'Home & Kitchen', hsCode: '7323.93', indicativeDutyPct: 6.5, defaultWeightKg: 0.8 },
+    { id: 'beauty', label: 'Beauty & Personal Care', hsCode: '3304.99', indicativeDutyPct: 5.0, defaultWeightKg: 0.25 },
+    { id: 'solar_battery', label: 'Solar & Batteries', hsCode: '8504.40', indicativeDutyPct: 8.0, defaultWeightKg: 12.0 },
+];
+
 // ============================================================================
 // 2. 2026 GLOBAL DESTINATION RULES REGISTRY (14 MARKETS + CUSTOM)
 // ============================================================================
@@ -215,7 +235,7 @@ export const DESTINATION_RULES: Record<DestinationCountryId, DestinationRuleSpec
         defaultDutyPct: 7.5,
         dutyDeMinimisLocal: 0, // Suspended Aug 29, 2025
         taxDeMinimisLocal: 0,
-        regulatoryNote2026: 'US $800 de minimis was suspended globally from Aug 29, 2025. Duty applies on FOB value + Section 301/reciprocal tariffs + FY 2026 MPF (0.3464%, $33.58–$651.50) & Ocean HMF (0.125%).',
+        regulatoryNote2026: 'US $800 de minimis was suspended globally from Aug 29, 2025. Duty applies on FOB value + Section 301/reciprocal tariffs + FY 2027 CBP MPF (0.3464%, $34.58–$670.86; $2.77 informal) & Ocean HMF (0.125%).',
     },
     EU: {
         id: 'EU',
@@ -533,6 +553,89 @@ export function sanitizeCsvCell(val: string | number | null | undefined): string
     return s;
 }
 
+export function sanitizeDownloadFilename(rawName: string, fallback = 'landed_cost_report'): string {
+    const base = (rawName || '')
+        .replace(/[\\/]+/g, '_')
+        .replace(/[\x00-\x1f\x7f<>:"|?*]+/g, '_')
+        .replace(/^\.+/, '')
+        .trim();
+    return base ? base.slice(0, 120) : fallback;
+}
+
+function finiteNonNeg(val: unknown, fallback: number, max = 1e12): number {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return fallback;
+    return Math.min(max, n);
+}
+
+export function parseLandedCostScenarioJson(rawJson: string): LandedCostInput | null {
+    if (!rawJson || rawJson.length > MAX_SCENARIO_JSON_BYTES) return null;
+    try {
+        const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+        const candidate = (parsed && typeof parsed === 'object' && 'input' in parsed && parsed.input && typeof parsed.input === 'object'
+            ? parsed.input
+            : parsed) as Record<string, unknown>;
+
+        if (!candidate || typeof candidate !== 'object') return null;
+
+        const destKey = String(candidate.destination || '') as DestinationCountryId;
+        if (!(destKey in DESTINATION_RULES)) return null;
+
+        const rule = DESTINATION_RULES[destKey];
+        const rawSkus = Array.isArray(candidate.skus) ? candidate.skus.slice(0, MAX_LANDED_COST_SKUS) : [];
+        if (rawSkus.length === 0) return null;
+
+        const skus: ShipmentSkuInput[] = rawSkus.map((item, idx) => {
+            const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+            return {
+                id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 64) : `sku-imp-${idx + 1}`,
+                name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 120) : `Imported SKU #${idx + 1}`,
+                hsCode: typeof obj.hsCode === 'string' ? obj.hsCode.trim().slice(0, 24) : '',
+                unitCost: finiteNonNeg(obj.unitCost, 0),
+                quantity: Math.max(1, Math.round(finiteNonNeg(obj.quantity, 1, 10_000_000))),
+                weightKgPerUnit: finiteNonNeg(obj.weightKgPerUnit, 0, 100_000),
+                dutyRatePct: finiteNonNeg(obj.dutyRatePct, rule.defaultDutyPct, 200),
+                targetSellingPrice: finiteNonNeg(obj.targetSellingPrice, 0),
+            };
+        });
+
+        const channel: ShipmentChannel = candidate.channel === 'b2c_parcel' ? 'b2c_parcel' : 'b2b_commercial';
+        const shippingMode: ShippingMode =
+            candidate.shippingMode === 'air' || candidate.shippingMode === 'express_courier'
+                ? candidate.shippingMode
+                : 'ocean';
+        const allocationMethod: AllocationMethod = candidate.allocationMethod === 'weight' ? 'weight' : 'value';
+        const rawFx = Number(candidate.supplierFxToDest);
+
+        return {
+            destination: destKey,
+            channel,
+            shippingMode,
+            allocationMethod,
+            isVatRegisteredBusiness: Boolean(candidate.isVatRegisteredBusiness),
+            supplierFxToDest: Number.isFinite(rawFx) && rawFx >= 0.0001 && rawFx <= 100_000 ? rawFx : 1,
+            freightCost: finiteNonNeg(candidate.freightCost, 0),
+            insuranceCost: finiteNonNeg(candidate.insuranceCost, 0),
+            customsBrokerageFee: finiteNonNeg(candidate.customsBrokerageFee, 0),
+            portTerminalFee: finiteNonNeg(candidate.portTerminalFee, 0),
+            lastMileDrayageFee: finiteNonNeg(candidate.lastMileDrayageFee, 0),
+            vatGstRatePct: finiteNonNeg(candidate.vatGstRatePct, rule.defaultVatGstPct, 89),
+            additionalTariffPct: finiteNonNeg(candidate.additionalTariffPct, 0, 300),
+            tariffShockPct: finiteNonNeg(candidate.tariffShockPct, 0, 100),
+            includeUsMpfHmf: typeof candidate.includeUsMpfHmf === 'boolean' ? candidate.includeUsMpfHmf : destKey === 'US',
+            pakistanLandingPct: finiteNonNeg(candidate.pakistanLandingPct, 1, 20),
+            pakistanIncomeTaxPct: finiteNonNeg(candidate.pakistanIncomeTaxPct, 5.5, 50),
+            ddpHandlingFee: finiteNonNeg(candidate.ddpHandlingFee, 0),
+            dduRefusalRatePct: finiteNonNeg(candidate.dduRefusalRatePct, 0, 100),
+            dduReturnLossPerParcel: finiteNonNeg(candidate.dduReturnLossPerParcel, 0),
+            parcelCount: Math.max(1, Math.round(finiteNonNeg(candidate.parcelCount, 1, 1_000_000))),
+            skus,
+        };
+    } catch {
+        return null;
+    }
+}
+
 function evaluateDestinationShipment(
     input: LandedCostInput,
     overrideDest?: DestinationCountryId
@@ -569,11 +672,11 @@ function evaluateDestinationShipment(
     let shipmentUsHmf = 0;
     if (destId === 'US' && (isOverride || input.includeUsMpfHmf) && totalFobValue > 0) {
         if (perParcelFob > 2500) {
-            // FY 2026 CBP Merchandise Processing Fee (0.3464%, min $33.58, max $651.50 per formal entry)
-            shipmentUsMpf = Math.min(651.5, Math.max(33.58, perParcelFob * 0.003464)) * consignmentCount;
+            // FY 2027 CBP Merchandise Processing Fee effective Oct 1, 2026 (0.3464%, min $34.58, max $670.86 per formal entry)
+            shipmentUsMpf = Math.min(670.86, Math.max(34.58, perParcelFob * 0.003464)) * consignmentCount;
         } else {
-            // FY 2026 Informal automated entry MPF ($2.69 per parcel/entry)
-            shipmentUsMpf = 2.69 * consignmentCount;
+            // FY 2027 Informal automated entry MPF effective Oct 1, 2026 ($2.77 per parcel/entry)
+            shipmentUsMpf = 2.77 * consignmentCount;
         }
         if (input.shippingMode === 'ocean') {
             shipmentUsHmf = totalFobValue * 0.00125;
@@ -821,7 +924,11 @@ export function calculateLandedCost(input: LandedCostInput): LandedCostReport {
     const primary = evaluateDestinationShipment(input);
     const primaryFxPerUsd = REFERENCE_FX_PER_USD[input.destination] || 1;
 
-    const marketComparison: MarketComparisonRow[] = BENCHMARK_MARKETS.map((dest) => {
+    const targetMarkets: DestinationCountryId[] = BENCHMARK_MARKETS.includes(input.destination)
+        ? BENCHMARK_MARKETS
+        : [input.destination, ...BENCHMARK_MARKETS];
+
+    const marketComparison: MarketComparisonRow[] = targetMarkets.map((dest) => {
         if (dest === input.destination) {
             return {
                 destination: dest,
@@ -892,11 +999,11 @@ function formatCsvRow(cells: Array<string | number | null | undefined>): string 
         .join(',');
 }
 
-export function exportLandedCostReport(
+export async function exportLandedCostReport(
     input: LandedCostInput,
     report: LandedCostReport,
     format: 'xlsx' | 'csv' | 'json'
-): { fileName: string; mimeType: string; textContent?: string; binaryContent?: Uint8Array } {
+): Promise<{ fileName: string; mimeType: string; textContent?: string; binaryContent?: Uint8Array }> {
     if (format === 'json') {
         return {
             fileName: `landed_cost_${input.destination.toLowerCase()}.json`,
@@ -931,7 +1038,8 @@ export function exportLandedCostReport(
         };
     }
 
-    // 3-Sheet Importer Excel (.xlsx)
+    // 3-Sheet Importer Excel (.xlsx) — dynamically imported on demand (B-01)
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
 
     const wsSku = XLSX.utils.aoa_to_sheet([
@@ -969,9 +1077,9 @@ export function exportLandedCostReport(
 
     const wsExec = XLSX.utils.aoa_to_sheet([
         ['Customs & Landed Cost Summary', 'Value'],
-        ['Destination', report.destinationSpec.name],
-        ['Currency', report.destinationSpec.currency],
-        ['Legal Valuation Basis', report.destinationSpec.valuationBasis],
+        ['Destination', sanitizeCsvCell(report.destinationSpec.name)],
+        ['Currency', sanitizeCsvCell(report.destinationSpec.currency)],
+        ['Legal Valuation Basis', sanitizeCsvCell(report.destinationSpec.valuationBasis)],
         ['Total Units', report.totalUnits],
         ['Total FOB Product Value', report.totalFobValue],
         ['Total Freight & Insurance', report.totalFreightAndInsurance],
@@ -994,3 +1102,5 @@ export function exportLandedCostReport(
         binaryContent: new Uint8Array(rawOut),
     };
 }
+
+// END OF FILE: lib/globalLandedCostEngine.ts
