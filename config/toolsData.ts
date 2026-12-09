@@ -2030,12 +2030,12 @@ export const tools: Tool[] = [
     slug: 'batch-pdf-invoice-receipt-extractor',
     categoryId: 'document',
     description:
-      'Extract vendor, invoice number, dates, currency, subtotal, VAT/GST tax, tip, line items, and expense categories from unlimited digital PDFs and scanned receipt images (JPG/PNG) locally in your browser. Includes automatic math cross-checks, duplicate detection, inline cell editing, and 6 accounting exports (3-Sheet Excel, QuickBooks Online, Xero, Expensify, CSV, JSON).',
+      'Extract vendor, invoice number, issue & due dates, 26 currencies, subtotal, discounts, VAT/GST tax, tip, line items, and expense categories from digital PDFs and scanned receipt photos (JPG, PNG, WebP) locally in your browser. Includes math reconciliation, credit-note normalization, duplicate detection, inline header & line-item editing, custom Xero GL codes, 25-step undo, JSON batch resume, and 6 accounting exports (3-Sheet Excel, QuickBooks Online, Xero, Expensify, CSV, JSON).',
     isPopular: true,
     status: 'draft', // Flip to 'published' after AdSense review completes
-    seoTitle: 'Batch PDF Invoice & Receipt Extractor to Excel / CSV (Free)',
+    seoTitle: 'Batch PDF Invoice Extractor to Excel, QuickBooks & Xero',
     seoDescription:
-      'Free browser-local batch PDF invoice & receipt OCR extractor. Auto-extract totals, VAT/GST, line items, detect duplicates & export to Excel, QuickBooks or Xero.',
+      'Extract vendor, VAT/GST, discounts & line items from PDF invoices and receipts locally in your browser. Check math, edit cells & export Excel, QBO, or Xero.',
     keywords: [
       'batch pdf invoice to excel extractor free',
       'extract receipt data to csv excel ocr',
@@ -2044,20 +2044,21 @@ export const tools: Tool[] = [
       'pdf invoice line items to excel spreadsheet',
       'european comma decimal invoice extractor',
       'duplicate invoice detector batch excel',
-      'thermal receipt scanner to expensify csv',
+      'xero bills csv gl account code mapper',
     ],
     featureList: [
-      '100% Browser-Local Dual Extraction: Coordinate-Aware Digital PDF Parser (pdfjs-dist) + Local WASM OCR (tesseract.js) for Scanned PDFs & Receipt Photos',
-      '14 Global Fields + Line Items + 10 Expense Categories across 15 Currencies with European Comma-Decimal (1.234,56 €) & DD/MM vs. MM/DD Date Control',
-      'CFO Audit Layer: Automatic Subtotal + Tax + Tip === Total Math Check, 0–100% Confidence Score, Duplicate Invoice Detector & Inline Cell Editor',
-      '6 CWE-1236-Safe Accounting Exports: 3-Sheet Accountant Excel (.xlsx), QuickBooks Online CSV, Xero Bills CSV, Expensify/Concur CSV, Clean CSV & JSON',
+      '100% Browser-Local Dual Extraction: Coordinate-Aware Digital PDF Parser (pdfjs-dist, up to 20 pages/doc) + Streaming Local WASM OCR (tesseract.js, up to 4 pages/doc, 25 MB/file) with Progress Bar & Cancel',
+      '26 Global Currencies, 10 Expense Categories & Multi-Locale Parsing: European Comma-Decimals (1.234,56 €), Space Thousands (1 000,00 EUR), Indian Lakhs, Dual-Date Headers & DD/MM vs. MM/DD Control',
+      'Reconciliation & Editing Workbench: Subtotal - Discount + Tax + Tip = Total Audit (±0.03), Credit Note Normalization, Duplicate Guard, Inline Header & Line-Item Editor, Bulk Actions, 25-Step Undo & JSON Import',
+      '6 CWE-1236-Safe Accounting Exports: Lazy-Loaded 3-Sheet Excel (.xlsx), QuickBooks Online CSV, Xero Bills CSV (with Custom GL Account Codes), Expensify/Concur CSV, Clean CSV & JSON',
     ],
     relatedToolSlugs: [
       'bank-statement-converter',
       'e-invoice-viewer-validator',
       'global-iban-swift-vat-routing-validator',
-      'invoice-generator',
+      'pdf-scrubber',
       'pdf-to-excel',
+      'invoice-generator',
     ],
     applicationCategory: 'BusinessApplication',
   },
