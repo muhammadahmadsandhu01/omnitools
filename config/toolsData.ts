@@ -2109,17 +2109,18 @@ export const tools: Tool[] = [
     slug: 'e-invoice-viewer-validator',
     categoryId: 'document',
     description:
-      'Open, validate, print, and batch-export UBL 2.1 (Peppol BIS 3.0, XRechnung, Saudi ZATCA Phase 2), UN/CEFACT CII (ZUGFeRD, Factur-X), and hybrid PDF/A-3 e-invoices 100% locally in your browser with integer-cent math reconciliation, IBAN Mod-97 verification, and 3-sheet Excel (.xlsx) export.',
+      'Open, paste, validate, print, and batch-export UBL 2.1 (Peppol BIS 3.0, XRechnung, Saudi ZATCA Phase 2), UN/CEFACT CII (ZUGFeRD, Factur-X), and hybrid PDF/A-3 e-invoices 100% locally in your browser with 25-rule math reconciliation, IBAN Mod-97 checks, 1-click XML extraction, and 3-sheet Excel (.xlsx) export.',
     isPopular: true,
     status: 'draft', // Flip to 'published' after AdSense review completes
-    seoTitle: 'E-Invoice Viewer & Validator — XRechnung, Peppol, Factur-X & ZATCA',
+    seoTitle: 'E-Invoice Viewer & Validator: XRechnung, Factur-X, ZATCA',
     seoDescription:
-      'Free browser-local e-invoice viewer & validator for XRechnung, Peppol BIS 3.0, ZUGFeRD, Factur-X PDF/A-3 & ZATCA Phase 2 QR. Zero uploads + batch Excel export.',
+      'View, validate & batch-export XRechnung, Peppol, Factur-X, ZUGFeRD & ZATCA e-invoices locally in your browser. Zero uploads, 25-rule audit & 3-sheet Excel.',
     keywords: [
       'e-invoice viewer online free',
       'xrechnung viewer online no upload',
       'peppol bis 3.0 ubl xml viewer validator',
       'zugferd factur-x pdf viewer online',
+      'extract xml from factur-x zugferd pdf',
       'zatca phase 2 xml qr validator viewer',
       'ubl 2.1 invoice to excel csv converter',
       'en 16931 e-invoice math validator',
@@ -2128,11 +2129,11 @@ export const tools: Tool[] = [
       'zatca tlv base64 qr decoder online',
     ],
     featureList: [
-      '100% Browser-Local Parser for OASIS UBL 2.1 (Peppol, XRechnung, ZATCA), UN/CEFACT CII (ZUGFeRD/Factur-X) & Hybrid PDF/A-3',
-      '25-Rule EN 16931 / Peppol / XRechnung / ZATCA Auditor with Exact Integer-Cent Math Tie-Out & ISO 13616 IBAN Mod-97 Check',
-      'Built-In ZATCA Phase 1 & Phase 2 Base64 TLV QR Decoder (Tags 1–9) + Embedded XML Attachment Extractor',
-      'Plain-English UN/ECE Rec 20 Unit & UNCL5305 VAT Code Translator + Print/Save-as-PDF Paper Invoice Layout',
-      'Free Multi-Invoice Batch Mode (Up to 50 Files) -> 3-Sheet Enterprise Excel (.xlsx), RFC-4180 CSV & JSON Export',
+      '100% Browser-Local Parser for OASIS UBL 2.1 (Peppol, XRechnung, ZATCA), UN/CEFACT CII (ZUGFeRD/Factur-X), Hybrid PDF/A-3 & Raw XML Paste',
+      '25-Rule EN 16931 / Peppol / XRechnung / ZATCA Auditor with Integer-Cent Math (±0.01), Severity Filters, Audit Summary Copy & ISO 13616 IBAN Mod-97 Check',
+      'Built-In ZATCA Phase 1 & Phase 2 Base64 TLV QR Decoder (Tags 1–9), 1-Click Extracted XML Download & Embedded Attachment Saver',
+      'Plain-English UN/ECE Rec 20 Unit & UNCL5305 VAT Code Translator + Always-Invoice Print / Save-as-PDF Layout',
+      'Multi-Invoice Batch Triage (Up to 50 Files) with Valid/Errors/Warnings Filters & CWE-1236 Formula-Safe 3-Sheet Excel (.xlsx), CSV & JSON Export',
     ],
     relatedToolSlugs: [
       'invoice-generator',
