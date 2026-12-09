@@ -398,6 +398,15 @@ export default function YamlJsonConverter() {
   const outputGutterRef = useRef<HTMLDivElement | null>(null);
   const dragCounterRef = useRef<number>(0);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const toastTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const deferredInput = useDeferredValue(rawInput);
   const isComputing = deferredInput !== rawInput;
@@ -462,14 +471,23 @@ export default function YamlJsonConverter() {
   }, [activeTab, result.documents.length]);
 
   const showToast = useCallback((msg: string, isError = false) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     if (isError) {
       setErrorMessage(msg);
       setStatusMessage(null);
-      window.setTimeout(() => setErrorMessage(null), 5000);
+      toastTimerRef.current = window.setTimeout(() => {
+        setErrorMessage(null);
+        toastTimerRef.current = null;
+      }, 5000);
     } else {
       setStatusMessage(msg);
       setErrorMessage(null);
-      window.setTimeout(() => setStatusMessage(null), 4000);
+      toastTimerRef.current = window.setTimeout(() => {
+        setStatusMessage(null);
+        toastTimerRef.current = null;
+      }, 4000);
     }
   }, []);
 
@@ -567,7 +585,11 @@ export default function YamlJsonConverter() {
     if (ok) {
       setCopiedId('main_output');
       showToast('Copied converted output to clipboard.');
-      window.setTimeout(() => setCopiedId(null), 1800);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedId(null);
+        copiedTimerRef.current = null;
+      }, 1800);
     } else {
       showToast('Clipboard access was blocked by the browser. Select text and press Ctrl/Cmd+C.', true);
     }
@@ -579,7 +601,11 @@ export default function YamlJsonConverter() {
       if (ok) {
         setCopiedId(id);
         showToast(`Copied ${label}.`);
-        window.setTimeout(() => setCopiedId(null), 1600);
+        if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => {
+          setCopiedId(null);
+          copiedTimerRef.current = null;
+        }, 1600);
       } else {
         showToast('Clipboard access was blocked by the browser.', true);
       }
@@ -602,7 +628,7 @@ export default function YamlJsonConverter() {
     a.href = url;
     a.download = `kivarotools-converted.${ext}`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [result.outputText, result.resolvedDirection, result.documents.length, options.multiDocMode]);
 
   const handleDownloadSingleDoc = useCallback((docText: string, idx: number, label: string) => {
@@ -616,7 +642,7 @@ export default function YamlJsonConverter() {
     a.href = url;
     a.download = `kivarotools-${safeSlug || `doc-${idx + 1}`}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, []);
 
   const handleFileRead = useCallback(
@@ -658,7 +684,7 @@ export default function YamlJsonConverter() {
     a.href = url;
     a.download = 'kivarotools-yaml-json-audit.csv';
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast('Exported CWE-1236 safe audit report (.CSV).');
   }, [result, showToast]);
 
@@ -672,7 +698,7 @@ export default function YamlJsonConverter() {
     a.href = url;
     a.download = 'kivarotools-yaml-json-audit.xlsx';
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast('Exported 3-sheet Excel audit workbook (.XLSX).');
   }, [result, showToast]);
 
@@ -1005,7 +1031,7 @@ export default function YamlJsonConverter() {
           </div>
 
           {/* Active Spec Summary Pills (Quick glance when Options drawer is collapsed) */}
-          <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-500 dark:text-slate-400">
+          <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
             <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono">
               YAML {options.yamlSpec}
             </span>
@@ -1371,7 +1397,7 @@ export default function YamlJsonConverter() {
                   ? 'YAML Input'
                   : 'JSON / JSONC Input'}
               </span>
-              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-500 dark:text-slate-400">
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 {inputLineCount}L · {formatBytes(result.metrics.inputBytes)}
               </span>
               {isComputing && (
@@ -1852,7 +1878,7 @@ export default function YamlJsonConverter() {
                       <button
                         type="button"
                         onClick={() => jumpToInputLine(d.line)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[24px] inline-flex items-center gap-1 px-2.5 sm:px-2 py-0.5 rounded-md font-mono text-xs sm:text-[11px] bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
                       >
                         <Crosshair className="w-3 h-3" />
                         L{d.line}:C{d.column}
@@ -1934,7 +1960,7 @@ export default function YamlJsonConverter() {
                         <button
                           type="button"
                           onClick={() => jumpToInputLine(trap.line)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/60 cursor-pointer shrink-0"
+                          className="min-h-[44px] sm:min-h-[24px] inline-flex items-center gap-1 px-2.5 sm:px-2 py-0.5 rounded-md font-mono text-xs sm:text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/60 cursor-pointer shrink-0"
                         >
                           <Crosshair className="w-3 h-3" />
                           Line {trap.line}
@@ -1958,7 +1984,7 @@ export default function YamlJsonConverter() {
                           </div>
                         </div>
                       </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
                         {trap.reason}
                       </p>
                     </div>
@@ -1976,7 +2002,7 @@ export default function YamlJsonConverter() {
                         <button
                           type="button"
                           onClick={() => jumpToInputLine(b.line)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-purple-200 dark:border-purple-800 cursor-pointer shrink-0"
+                          className="min-h-[44px] sm:min-h-[24px] inline-flex items-center gap-1 px-2.5 sm:px-2 py-0.5 rounded-md font-mono text-xs sm:text-[11px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-purple-200 dark:border-purple-800 cursor-pointer shrink-0"
                         >
                           <Crosshair className="w-3 h-3" />
                           Line {b.line}
@@ -2025,7 +2051,7 @@ export default function YamlJsonConverter() {
                       <button
                         type="button"
                         onClick={() => jumpToInputLine(c.line)}
-                        className="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-mono text-[11px] font-bold shrink-0 hover:bg-blue-200 cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[24px] inline-flex items-center px-2.5 sm:px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-mono text-xs sm:text-[11px] font-bold shrink-0 hover:bg-blue-200 cursor-pointer"
                       >
                         L{c.line}
                       </button>

@@ -1408,7 +1408,11 @@ export function parseYamlStream(
 
       if (isStrip) {
         joined = joined.replace(/\n+$/, '');
-      } else if (!isKeep) {
+      } else if (isKeep) {
+        if (scalarLines.length > 0) {
+          joined = `${joined}\n`;
+        }
+      } else {
         joined = `${joined.replace(/\n+$/, '')}\n`;
       }
       return joined;
