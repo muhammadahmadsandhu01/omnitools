@@ -9,7 +9,6 @@
  * Zero server uploads. Zero React dependencies. Deterministic integer-cent math.
  */
 
-import * as XLSX from 'xlsx';
 import {
     extractPdfPagesFallback,
     groupSpansIntoLines,
@@ -36,6 +35,15 @@ export type ExportPresetId =
     | 'csv_wave'
     | 'ofx_qbo'
     | 'json_structured';
+
+export type SyncExportPresetId = Exclude<ExportPresetId, 'xlsx_enterprise'>;
+
+export interface ExportBankStatementResult {
+    fileName: string;
+    mimeType: string;
+    textContent?: string;
+    binaryContent?: Uint8Array;
+}
 
 export type TransactionCategory =
     | 'Income & Payroll'
@@ -160,6 +168,7 @@ export interface BankStatementParseOptions {
     ocrLanguage?: string;
     maxOcrPages?: number;
     onOcrProgress?: (info: { page: number; totalPages: number; status: string; progress: number }) => void;
+    shouldAbort?: () => boolean;
 }
 
 export interface OcrWordBox {
@@ -194,6 +203,7 @@ export const MAX_PDF_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per PDF
 export const MAX_BATCH_FILES = 24; // Up to 2 years of monthly statements
 export const MAX_PAGES_PER_PDF = 500;
 export const MAX_OCR_PAGES = 25;
+export const MAX_OCR_CANVAS_DIMENSION = 2400;
 const TESSERACT_CDN_SCRIPT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 
 const MONTH_MAP: Record<string, number> = {
@@ -915,6 +925,7 @@ export async function runLocalWasmOcrOnScannedPages(
         ocrLanguage?: string;
         maxOcrPages?: number;
         onOcrProgress?: (info: { page: number; totalPages: number; status: string; progress: number }) => void;
+        shouldAbort?: () => boolean;
     } = {}
 ): Promise<{ pages: PdfPageExtraction[]; ocrPageCount: number }> {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -971,18 +982,22 @@ export async function runLocalWasmOcrOnScannedPages(
     });
 
     let doc: Awaited<typeof loadingTask.promise> | null = null;
+    const canvas = document.createElement('canvas');
     try {
         doc = await loadingTask.promise;
-        const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return { pages: existingPages, ocrPageCount: 0 };
 
         for (let i = 0; i < targetIndices.length; i++) {
+            if (options.shouldAbort?.()) break;
             currentPageIdx = i;
             const pageArrayIdx = targetIndices[i];
             const basePage = existingPages[pageArrayIdx];
             const pdfPage = await doc.getPage(basePage.pageNumber);
-            const viewport = pdfPage.getViewport({ scale: 2.2 });
+            const baseViewport = pdfPage.getViewport({ scale: 1.0 });
+            const maxSide = Math.max(baseViewport.width, baseViewport.height, 1);
+            const safeScale = Math.min(2.2, MAX_OCR_CANVAS_DIMENSION / maxSide);
+            const viewport = pdfPage.getViewport({ scale: safeScale });
 
             canvas.width = Math.max(1, Math.floor(viewport.width));
             canvas.height = Math.max(1, Math.floor(viewport.height));
@@ -990,6 +1005,7 @@ export async function runLocalWasmOcrOnScannedPages(
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
             await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+            if (options.shouldAbort?.()) break;
             const ocrResult = await worker.recognize(canvas);
             const words = ocrResult?.data?.words || [];
             const spans = convertOcrWordsToPdfSpans(
@@ -1014,6 +1030,8 @@ export async function runLocalWasmOcrOnScannedPages(
             }
         }
     } finally {
+        canvas.width = 0;
+        canvas.height = 0;
         await worker.terminate();
         if (doc && typeof doc.destroy === 'function') {
             doc.destroy();
@@ -1604,6 +1622,13 @@ export function reconcileTransactions(
     reconciliation: ReconciliationSummary;
 } {
     const txs = inputTransactions.map((t) => ({ ...t }));
+    for (const t of txs) {
+        if (t.excluded || t.isDuplicate) {
+            t.reconciliationStatus = 'unverified';
+            t.expectedBalance = null;
+            t.balanceDelta = null;
+        }
+    }
     const active = txs.filter((t) => !t.excluded && !t.isDuplicate);
 
     // Detect ascending vs descending order by testing balance continuity
@@ -1823,7 +1848,7 @@ export function mergeParsedStatements(results: BankStatementParseResult[]): Bank
     if (results.length === 1) return results[0];
 
     const allTxs: BankTransaction[] = [];
-    const seenKeys = new Set<string>();
+    const seenFirstSource = new Map<string, string>();
 
     // Sort results by earliest transaction date
     const sortedResults = [...results].sort((a, b) => {
@@ -1837,8 +1862,12 @@ export function mergeParsedStatements(results: BankStatementParseResult[]): Bank
             res.metadata.statementOrder === 'descending' ? [...res.transactions].reverse() : res.transactions;
         for (const tx of ordered) {
             const dedupeKey = `${tx.date}|${tx.description.toLowerCase().slice(0, 48)}|${toCents(tx.amount)}|${tx.balance !== null ? toCents(tx.balance) : 'NB'}`;
-            const isDuplicate = seenKeys.has(dedupeKey);
-            seenKeys.add(dedupeKey);
+            const firstSource = seenFirstSource.get(dedupeKey);
+            // B-05 fix: Only flag duplicates across different statement files so legitimate identical same-day purchases in one PDF are preserved
+            const isDuplicate = firstSource !== undefined && firstSource !== tx.sourceFile;
+            if (firstSource === undefined) {
+                seenFirstSource.set(dedupeKey, tx.sourceFile);
+            }
             allTxs.push({
                 ...tx,
                 isDuplicate,
@@ -1895,12 +1924,13 @@ export async function convertBankStatementPdf(
     let pages = await extractPdfPagesForBankStatement(pdfBytes, options.password);
     let ocrPageCount = 0;
 
-    if (options.enableOcrFallback !== false && pages.some((p) => isPageLikelyScanned(p))) {
+    if (options.enableOcrFallback !== false && !options.shouldAbort?.() && pages.some((p) => isPageLikelyScanned(p))) {
         const ocrOut = await runLocalWasmOcrOnScannedPages(pdfBytes, pages, {
             password: options.password,
             ocrLanguage: options.ocrLanguage,
             maxOcrPages: options.maxOcrPages,
             onOcrProgress: options.onOcrProgress,
+            shouldAbort: options.shouldAbort,
         });
         pages = ocrOut.pages;
         ocrPageCount = ocrOut.ocrPageCount;
@@ -1947,13 +1977,8 @@ function escapeXml(str: string): string {
 
 export function exportBankStatement(
     result: BankStatementParseResult,
-    options: ExportOptions
-): {
-    fileName: string;
-    mimeType: string;
-    textContent?: string;
-    binaryContent?: Uint8Array;
-} {
+    options: Omit<ExportOptions, 'preset'> & { preset: SyncExportPresetId }
+): ExportBankStatementResult {
     const sanitize = options.sanitizeFormulas ?? true;
     const mask = options.maskPii ?? false;
     const dateFmt = options.dateFormatOutput ?? 'YYYY-MM-DD';
@@ -2015,7 +2040,7 @@ export function exportBankStatement(
             ...rows.map((tx) =>
                 formatCsvRow(
                     [
-                        formatOutputDate(tx.date, dateFmt === 'YYYY-MM-DD' ? 'MM/DD/YYYY' : dateFmt),
+                        formatOutputDate(tx.date, dateFmt),
                         cleanText(tx.description),
                         tx.amount.toFixed(2),
                     ],
@@ -2036,7 +2061,7 @@ export function exportBankStatement(
             ...rows.map((tx) =>
                 formatCsvRow(
                     [
-                        formatOutputDate(tx.date, dateFmt === 'YYYY-MM-DD' ? 'MM/DD/YYYY' : dateFmt),
+                        formatOutputDate(tx.date, dateFmt),
                         cleanText(tx.description),
                         tx.credit !== null ? tx.credit.toFixed(2) : '',
                         tx.debit !== null ? tx.debit.toFixed(2) : '',
@@ -2203,10 +2228,41 @@ export function exportBankStatement(
         };
     }
 
-    // Default: Enterprise 3-Sheet Excel (.xlsx)
+    throw new Error('Use exportBankStatementAsync for Excel (.xlsx) exports.');
+}
+
+/**
+ * Async exporter that lazy-loads SheetJS (xlsx) only when exporting Enterprise 3-Sheet Excel (.xlsx),
+ * keeping ~400 KB of spreadsheet code out of the initial route bundle.
+ */
+export async function exportBankStatementAsync(
+    result: BankStatementParseResult,
+    options: ExportOptions
+): Promise<ExportBankStatementResult> {
+    if (options.preset !== 'xlsx_enterprise') {
+        return exportBankStatement(result, {
+            ...options,
+            preset: options.preset,
+        });
+    }
+
+    const XLSX = await import('xlsx');
+    const sanitize = options.sanitizeFormulas ?? true;
+    const mask = options.maskPii ?? false;
+    const dateFmt = options.dateFormatOutput ?? 'YYYY-MM-DD';
+    const baseName = result.metadata.fileName.replace(/\.pdf$/i, '') || 'bank_statement';
+
+    const rows = result.transactions.filter((tx) => {
+        if (!options.includeExcluded && tx.excluded) return false;
+        if (!options.includeDuplicates && tx.isDuplicate) return false;
+        return true;
+    });
+
+    const cleanText = (s: string) => (mask ? maskSensitiveFinancialText(s) : s);
+
     const wb = XLSX.utils.book_new();
 
-    // Sheet 1: Transactions (typed numbers)
+    // Sheet 1: Transactions (typed numbers + CWE-1236 formula protection on all text cells including Date)
     const txAoa: Array<Array<string | number | null>> = [
         [
             'Date',
@@ -2221,10 +2277,10 @@ export function exportBankStatement(
             'Audit Status',
         ],
         ...rows.map((tx) => [
-            formatOutputDate(tx.date, dateFmt),
+            sanitizeSpreadsheetCell(formatOutputDate(tx.date, dateFmt), sanitize),
             sanitizeSpreadsheetCell(cleanText(tx.description), sanitize),
             sanitizeSpreadsheetCell(cleanText(tx.payee), sanitize),
-            tx.category,
+            sanitizeSpreadsheetCell(tx.category, sanitize),
             sanitizeSpreadsheetCell(cleanText(tx.reference), sanitize),
             tx.debit,
             tx.credit,
@@ -2264,8 +2320,8 @@ export function exportBankStatement(
         ['Source File', sanitizeSpreadsheetCell(result.metadata.fileName, sanitize)],
         ['Detected Bank', sanitizeSpreadsheetCell(result.metadata.bankNameGuess, sanitize)],
         ['Masked Account', sanitizeSpreadsheetCell(result.metadata.accountNumberMasked, sanitize)],
-        ['Currency', `${result.metadata.currencyCode} (${result.metadata.currencySymbol})`],
-        ['Statement Period', `${result.metadata.statementPeriodStart || 'N/A'} to ${result.metadata.statementPeriodEnd || 'N/A'}`],
+        ['Currency', sanitizeSpreadsheetCell(`${result.metadata.currencyCode} (${result.metadata.currencySymbol})`, sanitize)],
+        ['Statement Period', sanitizeSpreadsheetCell(`${result.metadata.statementPeriodStart || 'N/A'} to ${result.metadata.statementPeriodEnd || 'N/A'}`, sanitize)],
         ['Pages Processed', result.metadata.pageCount],
         ['Local WASM OCR Used', result.metadata.ocrUsed ? `YES (${result.metadata.ocrPageCount} scanned page(s))` : 'No (Native Digital PDF)'],
         ['Transactions Exported', rows.length],
@@ -2289,6 +2345,194 @@ export function exportBankStatement(
         mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         binaryContent: new Uint8Array(rawOut),
     };
+}
+
+// ============================================================================
+// 9B. MANUAL TRANSACTION FACTORY & SAVED JSON SESSION RESUME (P1-3)
+// ============================================================================
+
+const VALID_TRANSACTION_CATEGORIES = new Set<TransactionCategory>([
+    'Income & Payroll',
+    'Software & SaaS',
+    'Utilities & Telecom',
+    'Travel & Transport',
+    'Dining & Groceries',
+    'Rent & Facilities',
+    'Bank Fees & Interest',
+    'Taxes & Government',
+    'Transfers & Wires',
+    'Marketing & Ads',
+    'Healthcare',
+    'Insurance',
+    'Shopping & Supplies',
+    'Uncategorized',
+]);
+
+export function createManualBankTransaction(sourceFile = 'Manual_Entry.pdf'): BankTransaction {
+    const today = new Date().toISOString().slice(0, 10);
+    const id = `manual_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    return {
+        id,
+        sourceFile,
+        pageNumber: 1,
+        rawDate: today,
+        date: today,
+        description: 'Manual Transaction',
+        payee: 'Manual Transaction',
+        reference: '',
+        debit: null,
+        credit: null,
+        amount: 0,
+        balance: null,
+        category: 'Uncategorized',
+        wrappedLineCount: 0,
+        confidence: 100,
+        reconciliationStatus: 'unverified',
+        expectedBalance: null,
+        balanceDelta: null,
+        isDuplicate: false,
+        excluded: false,
+        fitId: computeDeterministicHashHex(`${id}|${today}`).slice(0, 24).toUpperCase(),
+    };
+}
+
+export function parseImportedBankStatementJson(rawText: string): {
+    result: BankStatementParseResult | null;
+    error?: string;
+} {
+    try {
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.transactions)) {
+            return { result: null, error: 'JSON file must contain a "transactions" array exported from this tool.' };
+        }
+        const rawTxs = parsed.transactions;
+        if (rawTxs.length === 0) {
+            return { result: null, error: 'The imported JSON file contains zero transactions.' };
+        }
+        if (rawTxs.length > 5000) {
+            return { result: null, error: 'Imported JSON exceeds the 5,000-transaction browser safety limit.' };
+        }
+
+        const safeStr = (v: unknown, maxLen: number): string =>
+            typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen) : '';
+        const safeNullableNum = (v: unknown): number | null => {
+            if (v === null || v === undefined || v === '') return null;
+            const n = Number(v);
+            return Number.isFinite(n) ? Number(n.toFixed(2)) : null;
+        };
+        const currentYear = new Date().getFullYear();
+        const safeIsoDate = (v: unknown): string => {
+            const s = safeStr(v, 24);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+            const norm = normalizeDateString(s, 'DMY', currentYear);
+            return norm || new Date().toISOString().slice(0, 10);
+        };
+
+        const rawMeta = (parsed.metadata && typeof parsed.metadata === 'object'
+            ? parsed.metadata
+            : {}) as Record<string, unknown>;
+        const fileName = safeStr(rawMeta.fileName, 160) || 'Imported_Session.json';
+        const currencyCode = safeStr(rawMeta.currencyCode, 8).toUpperCase() || 'USD';
+        const currencySymbol = safeStr(rawMeta.currencySymbol, 6) || '$';
+
+        const importedTxs: BankTransaction[] = rawTxs.map((item, idx) => {
+            const o = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+            const date = safeIsoDate(o.date);
+            const description = safeStr(o.description, 320) || 'Imported Transaction';
+            const payee = safeStr(o.payee, 120) || extractPayeeFromDescription(description);
+            const rawCat = safeStr(o.category, 40) as TransactionCategory;
+            const category: TransactionCategory = VALID_TRANSACTION_CATEGORIES.has(rawCat)
+                ? rawCat
+                : categorizeTransaction(description, safeNullableNum(o.amount) ?? 0);
+            const debit = safeNullableNum(o.debit);
+            const credit = safeNullableNum(o.credit);
+            const rawAmt = safeNullableNum(o.amount);
+            const amount =
+                rawAmt !== null
+                    ? rawAmt
+                    : Number(((credit ?? 0) - (debit ?? 0)).toFixed(2));
+            const finalDebit = debit !== null ? Math.abs(debit) : amount < 0 ? Math.abs(amount) : null;
+            const finalCredit = credit !== null ? Math.abs(credit) : amount > 0 ? amount : null;
+            const balance = safeNullableNum(o.balance);
+            const fitId =
+                safeStr(o.fitId, 32) ||
+                computeDeterministicHashHex(`${fileName}|${idx}|${date}|${description}|${amount}`)
+                    .slice(0, 24)
+                    .toUpperCase();
+
+            return {
+                id: `imp_${Date.now()}_${idx}`,
+                sourceFile: fileName,
+                pageNumber: 1,
+                rawDate: date,
+                date,
+                description,
+                payee,
+                reference: safeStr(o.reference, 80),
+                debit: finalDebit,
+                credit: finalCredit,
+                amount,
+                balance,
+                category,
+                wrappedLineCount: 0,
+                confidence: 95,
+                reconciliationStatus: 'unverified',
+                expectedBalance: null,
+                balanceDelta: null,
+                isDuplicate: false,
+                excluded: false,
+                fitId,
+            };
+        });
+
+        const openBal = safeNullableNum(rawMeta.detectedOpeningBalance);
+        const closeBal = safeNullableNum(rawMeta.detectedClosingBalance);
+        const { transactions, statementOrder, reconciliation } = reconcileTransactions(
+            importedTxs,
+            openBal,
+            closeBal,
+            false
+        );
+
+        const dates = transactions.map((t) => t.date).filter(Boolean).sort();
+        const inferredYear = dates[0] ? Number(dates[0].slice(0, 4)) || currentYear : currentYear;
+        const metadata: StatementMetadata = {
+            fileName,
+            bankNameGuess: safeStr(rawMeta.bankNameGuess, 100) || 'Imported JSON Session',
+            accountNumberMasked: safeStr(rawMeta.accountNumberMasked, 32) || '****',
+            currencyCode,
+            currencySymbol,
+            statementPeriodStart: safeStr(rawMeta.statementPeriodStart, 20) || dates[0] || null,
+            statementPeriodEnd: safeStr(rawMeta.statementPeriodEnd, 20) || dates[dates.length - 1] || null,
+            inferredYear,
+            detectedDateOrder: 'ISO',
+            detectedNumberLocale: 'US_UK',
+            statementOrder,
+            pageCount: Math.max(1, Number(rawMeta.pageCount) || 1),
+            isLikelyScanned: false,
+            ocrUsed: Boolean(rawMeta.ocrUsed),
+            ocrPageCount: Math.max(0, Number(rawMeta.ocrPageCount) || 0),
+            detectedOpeningBalance: openBal,
+            detectedClosingBalance: closeBal,
+            sha256Fingerprint:
+                safeStr(rawMeta.sha256Fingerprint, 80) ||
+                computeDeterministicHashHex(rawText.slice(0, 4096)),
+        };
+
+        return {
+            result: {
+                metadata,
+                transactions,
+                reconciliation,
+                monthlySummary: buildMonthlySummary(transactions),
+                categorySummary: buildCategorySummary(transactions),
+                strippedNoiseLineCount: 0,
+                warnings: [],
+            },
+        };
+    } catch {
+        return { result: null, error: 'Could not parse JSON file. Ensure it is valid UTF-8 JSON.' };
+    }
 }
 
 // ============================================================================
@@ -2404,3 +2648,4 @@ export function buildSampleStatementPages(sampleId: SampleStatementId): {
         pages: [{ pageNumber: 1, width: 612, height: 792, spans: lines.flatMap((l) => l.items), lines, rawText: lines.map((l) => l.text).join('\n') }],
     };
 }
+// END OF FILE: bankStatementConverterEngine.ts
