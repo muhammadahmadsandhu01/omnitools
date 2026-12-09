@@ -359,12 +359,12 @@ export const tools: Tool[] = [
     slug: 'saas-pricing-ltv-cac-modeler',
     categoryId: 'finance',
     description:
-      'Model 4-tier SaaS pricing (Free, Starter, Pro, Enterprise), bottom-up AI token COGS with prompt caching & hybrid model routing, P50 vs. P90 heavy-user break-even caps, LTV:CAC ratio, CAC payback months, NRR, and 24-month cohort cash flow locally in your browser with 3-sheet Excel (.xlsx) export.',
+      'Model 4-tier SaaS pricing, bottom-up AI token COGS (prompt caching, hybrid routing, +200% API shock), P50 vs. P90 whale break-even caps, churn-adjusted annual prepay payback, LTV:CAC, 5-lever CFO ranker, and Scenario A/B deltas 100% locally in your browser with 3-sheet Excel (.xlsx), CSV, JSON import/export, and shareable URL links.',
     isPopular: true,
     status: 'draft', // Flip to 'published' after AdSense review completes
-    seoTitle: 'SaaS Pricing, AI COGS Margin & LTV:CAC Payback Modeler',
+    seoTitle: 'SaaS Pricing, AI COGS & LTV:CAC Payback Calculator (Free)',
     seoDescription:
-      'Free CFO-grade SaaS pricing tier & AI token COGS calculator. Model P50 vs. P90 whale margins, prompt caching, LTV:CAC, payback months & export 3-sheet Excel.',
+      'Model 4-tier SaaS pricing, AI token COGS, P90 whale caps, LTV:CAC, and annual prepay payback 100% locally in your browser. Export Excel, CSV, or JSON.',
     keywords: [
       'saas pricing tier calculator',
       'ai saas gross margin cogs calculator',
@@ -376,13 +376,18 @@ export const tools: Tool[] = [
       'saas annual prepay cac payback calculator',
       'hybrid llm model routing margin calculator',
       'net revenue retention nrr cohort modeler',
+      'ai saas scenario comparison calculator',
+      'max affordable cac 3 to 1 ltv calculator',
+      'saas ltv horizon cap calculator',
+      'client side saas financial modeler json import',
     ],
     featureList: [
-      '4-Tier Hybrid Pricing (Free, Starter, Pro, Enterprise) with Automatic Free-Tier Subsidy Allocation & 10 Currencies',
-      'Bottom-Up AI Inference COGS: Input/Output Tokens, Prompt Cache Hit Rate %, Hybrid Model Routing & +200% API Price-Shock Stress Test',
-      'P50 Median vs. P90 Whale Underwater Alerts, Exact Break-Even Request Caps & Target-Margin Price Solver',
-      'CFO Unit Economics: Blended Gross Margin, True LTV, LTV:CAC, CAC Payback, Annual Prepay Cash Boost, NRR & 24-Month Cohort Charts',
-      'Investor-Ready 3-Sheet Excel (.xlsx), RFC-4180 CSV & JSON Export (CWE-1236 Safe, 100% Browser-Local)',
+      '4-Tier Hybrid Pricing (Free, Starter, Pro, Enterprise) with Free-Tier Subsidy Allocation, 10 Currencies & Opt-In FX Scaling',
+      'Bottom-Up AI Inference COGS: Input/Output Tokens, Prompt Cache Hit Rate & Discount %, Editable Fast-Model Routing & +200% API Price-Shock Stress Test',
+      'P50 vs. P90 Whale Underwater Alerts with 1-Click Break-Even Whale Capping & 1-Click Target-Margin Price Solver',
+      'CFO Unit Economics: Blended vs. Paid-Only GM, Organic $0 CAC Grading, Optional LTV Horizon Cap (36/60/120 mo), Churn-Adjusted Annual Prepay Payback & 24-Month Cohort Charts',
+      'Scenario A vs. B Baseline Comparator, 5-Lever CFO Impact Ranker & Max Affordable CAC (3:1) Calculator',
+      '3-Sheet Investor Excel (.xlsx), RFC-4180 CSV, JSON Import/Export (CWE-1236 Safe), Undo (Ctrl/⌘+Z) & Client-Side URL Hash Sharing',
     ],
     relatedToolSlugs: [
       'saas-burn-rate-calculator',
