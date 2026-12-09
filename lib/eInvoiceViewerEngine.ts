@@ -12,8 +12,9 @@
  * Zero server uploads. Zero React dependencies. Works identically in Browser & Node.js.
  */
 
-import { PDFDocument, PDFName, PDFDict, PDFStream, PDFRawStream, PDFArray, PDFHexString, PDFString } from 'pdf-lib';
-import * as XLSX from 'xlsx';
+import type { PDFDict } from 'pdf-lib';
+
+type PdfLibModule = typeof import('pdf-lib');
 
 // ============================================================================
 // 1. TYPES & INTERFACES
@@ -168,6 +169,8 @@ export type SampleEInvoiceId = 'de_xrechnung_ubl' | 'eu_facturx_cii' | 'sa_zatca
 
 export const MAX_EINVOICE_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_EINVOICE_BATCH = 50;
+export const MAX_XML_CHARS = 15_000_000; // 15M chars guardrail
+export const MAX_XML_NODES = 100_000; // XML node bomb guardrail
 
 const UNIT_CODE_LABELS: Record<string, string> = {
     C62: 'Unit / Piece',
@@ -253,6 +256,38 @@ export function sanitizeSpreadsheetCell(val: string): string {
     return trimmed;
 }
 
+export function sanitizeDownloadFilename(rawName: string, fallback = 'e_invoice_attachment.bin'): string {
+    const base = (rawName || '')
+        .replace(/[\\/]+/g, '_')
+        .replace(/[\x00-\x1f\x7f<>:"|?*]+/g, '_')
+        .replace(/^\.+/, '')
+        .trim();
+    if (!base) return fallback;
+    return base.slice(0, 120);
+}
+
+export function buildAuditSummaryText(inv: ParsedEInvoice): string {
+    const errors = inv.findings.filter((f) => f.severity === 'error');
+    const warnings = inv.findings.filter((f) => f.severity === 'warning');
+    const infos = inv.findings.filter((f) => f.severity === 'info');
+    const lines: string[] = [
+        `E-Invoice Compliance Audit Summary`,
+        `Invoice: ${inv.invoiceNumber || '(Untitled)'} (${inv.documentTypeLabel})`,
+        `Standard: ${inv.standardLabel}`,
+        `Status: ${inv.isValid ? 'VALID' : 'ERRORS FOUND'} | Score: ${inv.complianceScore}/100`,
+        `Totals: Net ${inv.currencyCode} ${inv.mathAudit.taxExclusiveAmount.toFixed(2)} | VAT ${inv.currencyCode} ${inv.mathAudit.taxTotalAmount.toFixed(2)} | Gross ${inv.currencyCode} ${inv.mathAudit.taxInclusiveAmount.toFixed(2)} | Payable ${inv.currencyCode} ${inv.mathAudit.payableAmount.toFixed(2)}`,
+        `Findings: ${errors.length} error(s), ${warnings.length} warning(s), ${infos.length} info`,
+    ];
+    if (inv.findings.length === 0) {
+        lines.push('All EN 16931, arithmetic, VAT, IBAN, and regional profile checks passed.');
+    } else {
+        for (const f of inv.findings) {
+            lines.push(`- [${f.severity.toUpperCase()}] ${f.ruleId} (${f.field}): ${f.message}`);
+        }
+    }
+    return lines.join('\n');
+}
+
 /**
  * ISO 13616 IBAN Mod-97 Checksum Validator (89 countries).
  */
@@ -320,14 +355,23 @@ export interface XmlNode {
     children: XmlNode[];
 }
 
+function safeFromCodePoint(cp: number, fallback: string): string {
+    if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff) return fallback;
+    try {
+        return String.fromCodePoint(cp);
+    } catch {
+        return fallback;
+    }
+}
+
 function decodeXmlEntities(s: string): string {
     return s
         .replace(/&lt;/g, '<')
         .replace(/&gt;/g, '>')
         .replace(/&quot;/g, '"')
         .replace(/&apos;/g, "'")
-        .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(parseInt(d, 10)))
-        .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+        .replace(/&#(\d+);/g, (m, d) => safeFromCodePoint(parseInt(d, 10), m))
+        .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => safeFromCodePoint(parseInt(h, 16), m))
         .replace(/&amp;/g, '&');
 }
 
@@ -337,7 +381,7 @@ function localName(rawTag: string): string {
 }
 
 export function parseXmlTree(xmlInput: string): XmlNode | null {
-    if (!xmlInput || !xmlInput.trim()) return null;
+    if (!xmlInput || !xmlInput.trim() || xmlInput.length > MAX_XML_CHARS) return null;
     const cleaned = xmlInput
         .replace(/^\uFEFF/, '')
         .replace(/<\?[\s\S]*?\?>/g, '')
@@ -346,6 +390,7 @@ export function parseXmlTree(xmlInput: string): XmlNode | null {
 
     const stack: XmlNode[] = [];
     let root: XmlNode | null = null;
+    let nodeCount = 0;
     const tokenRegex = /<!\[CDATA\[([\s\S]*?)\]\]>|<(\/?)([A-Za-z_][\w:.-]*)([^>]*?)(\/?)>|([^<]+)/g;
     let match: RegExpExecArray | null;
 
@@ -372,6 +417,11 @@ export function parseXmlTree(xmlInput: string): XmlNode | null {
                 }
             }
             continue;
+        }
+
+        nodeCount += 1;
+        if (nodeCount > MAX_XML_NODES) {
+            return null;
         }
 
         const attrs: Record<string, string> = {};
@@ -544,11 +594,13 @@ export function encodeZatcaQrBase64(fields: Array<{ tag: number; value: string }
 // ============================================================================
 
 async function tryDecodeFileSpec(
+    pdfLib: PdfLibModule,
     specObj: PDFDict | undefined,
     fallbackName: string,
     decoder: TextDecoder
 ): Promise<{ xml: string; embeddedFileName: string } | null> {
     if (!specObj) return null;
+    const { PDFName, PDFDict, PDFStream, PDFRawStream, PDFHexString, PDFString } = pdfLib;
     let fileName = fallbackName;
     const ufObj = specObj.get(PDFName.of('UF')) || specObj.get(PDFName.of('F'));
     if (ufObj instanceof PDFString || ufObj instanceof PDFHexString) {
@@ -594,11 +646,13 @@ async function tryDecodeFileSpec(
 }
 
 async function walkNameTree(
+    pdfLib: PdfLibModule,
     treeDict: PDFDict,
     decoder: TextDecoder,
     depth = 0
 ): Promise<{ xml: string; embeddedFileName: string } | null> {
     if (depth > 8) return null;
+    const { PDFName, PDFDict, PDFArray, PDFHexString, PDFString } = pdfLib;
 
     // 1. Flat /Names leaf array
     const namesArray = treeDict.lookupMaybe(PDFName.of('Names'), PDFArray);
@@ -610,7 +664,7 @@ async function walkNameTree(
             if (nameObj instanceof PDFString || nameObj instanceof PDFHexString) {
                 fileName = nameObj.decodeText();
             }
-            const found = await tryDecodeFileSpec(specObj, fileName, decoder);
+            const found = await tryDecodeFileSpec(pdfLib, specObj, fileName, decoder);
             if (found) return found;
         }
     }
@@ -621,7 +675,7 @@ async function walkNameTree(
         for (let i = 0; i < kidsArray.size(); i++) {
             const kidDict = kidsArray.lookupMaybe(i, PDFDict);
             if (kidDict) {
-                const found = await walkNameTree(kidDict, decoder, depth + 1);
+                const found = await walkNameTree(pdfLib, kidDict, decoder, depth + 1);
                 if (found) return found;
             }
         }
@@ -633,9 +687,11 @@ export async function extractEmbeddedXmlFromPdf(pdfBytes: Uint8Array): Promise<{
     xml: string;
     embeddedFileName: string;
 } | null> {
-    const decoder = new TextDecoder('utf-8');
+    const decoder = new TextDecoder('utf-8', { fatal: false });
 
     try {
+        const pdfLib = await import('pdf-lib');
+        const { PDFDocument, PDFName, PDFDict, PDFArray } = pdfLib;
         const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
 
         // Path A: PDF/A-3 Catalog /AF (Associated Files — mandatory in ZUGFeRD / Factur-X)
@@ -643,7 +699,7 @@ export async function extractEmbeddedXmlFromPdf(pdfBytes: Uint8Array): Promise<{
         if (afArray) {
             for (let i = 0; i < afArray.size(); i++) {
                 const specObj = afArray.lookupMaybe(i, PDFDict);
-                const found = await tryDecodeFileSpec(specObj, 'factur-x.xml', decoder);
+                const found = await tryDecodeFileSpec(pdfLib, specObj, 'factur-x.xml', decoder);
                 if (found) return found;
             }
         }
@@ -653,7 +709,7 @@ export async function extractEmbeddedXmlFromPdf(pdfBytes: Uint8Array): Promise<{
         if (names) {
             const embeddedFiles = names.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
             if (embeddedFiles) {
-                const found = await walkNameTree(embeddedFiles, decoder);
+                const found = await walkNameTree(pdfLib, embeddedFiles, decoder);
                 if (found) return found;
             }
         }
@@ -661,16 +717,19 @@ export async function extractEmbeddedXmlFromPdf(pdfBytes: Uint8Array): Promise<{
         // Fall through to raw byte scan
     }
 
-    // Path C: Fallback scan of raw PDF bytes for uncompressed embedded XML block
+    // Path C: Fallback scan of raw PDF bytes using 1:1 Latin-1 offsets, decoded as UTF-8
     try {
         const latin = new TextDecoder('latin1').decode(pdfBytes);
         const startMatch = latin.match(/<\?xml[\s\S]*?<(?:[a-z0-9]+:)?(?:Invoice|CreditNote|CrossIndustryInvoice)\b/i);
         if (startMatch && startMatch.index !== undefined) {
-            const sub = latin.slice(startMatch.index);
+            const startOffset = startMatch.index;
+            const sub = latin.slice(startOffset);
             const endMatch = sub.match(/<\/(?:[a-z0-9]+:)?(?:Invoice|CreditNote|CrossIndustryInvoice)>/i);
             if (endMatch && endMatch.index !== undefined) {
+                const endOffset = startOffset + endMatch.index + endMatch[0].length;
+                const xmlSlice = decoder.decode(pdfBytes.subarray(startOffset, endOffset));
                 return {
-                    xml: sub.slice(0, endMatch.index + endMatch[0].length),
+                    xml: xmlSlice,
                     embeddedFileName: 'factur-x.xml',
                 };
             }
@@ -881,7 +940,8 @@ export function parseEInvoiceXml(
         const lmt = findChild(root, 'LegalMonetaryTotal');
         allowanceTotalAmount = numAt(lmt, ['AllowanceTotalAmount']);
         chargeTotalAmount = numAt(lmt, ['ChargeTotalAmount']);
-        taxExclusiveAmount = numAt(lmt, ['TaxExclusiveAmount']) || numAt(lmt, ['LineExtensionAmount']);
+        const rawTaxExclusive = textAt(lmt, ['TaxExclusiveAmount']);
+        taxExclusiveAmount = rawTaxExclusive !== '' ? numAt(lmt, ['TaxExclusiveAmount']) : numAt(lmt, ['LineExtensionAmount']);
         taxInclusiveAmount = numAt(lmt, ['TaxInclusiveAmount']);
         prepaidAmount = numAt(lmt, ['PrepaidAmount']);
         payableAmount = numAt(lmt, ['PayableAmount']);
@@ -1018,7 +1078,8 @@ export function parseEInvoiceXml(
         const sum = findChild(sett, 'SpecifiedTradeSettlementHeaderMonetarySummation');
         allowanceTotalAmount = numAt(sum, ['AllowanceTotalAmount']);
         chargeTotalAmount = numAt(sum, ['ChargeTotalAmount']);
-        taxExclusiveAmount = numAt(sum, ['TaxBasisTotalAmount']) || numAt(sum, ['LineTotalAmount']);
+        const rawTaxBasis = textAt(sum, ['TaxBasisTotalAmount']);
+        taxExclusiveAmount = rawTaxBasis !== '' ? numAt(sum, ['TaxBasisTotalAmount']) : numAt(sum, ['LineTotalAmount']);
         taxTotalAmount = numAt(sum, ['TaxTotalAmount']);
         taxInclusiveAmount = numAt(sum, ['GrandTotalAmount']);
         prepaidAmount = numAt(sum, ['TotalPrepaidAmount']);
@@ -1343,10 +1404,10 @@ function formatCsvRow(cells: Array<string | number | null | undefined>): string 
         .join(',');
 }
 
-export function exportEInvoicesBatch(
+export async function exportEInvoicesBatch(
     invoices: ParsedEInvoice[],
     format: 'xlsx' | 'csv' | 'json'
-): { fileName: string; mimeType: string; textContent?: string; binaryContent?: Uint8Array } {
+): Promise<{ fileName: string; mimeType: string; textContent?: string; binaryContent?: Uint8Array }> {
     const baseName =
         invoices.length === 1
             ? invoices[0].invoiceNumber.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'e_invoice'
@@ -1386,6 +1447,19 @@ export function exportEInvoicesBatch(
         ];
         const rows: string[] = [formatCsvRow(header)];
         for (const inv of invoices) {
+            if (inv.lines.length === 0) {
+                rows.push(
+                    formatCsvRow([
+                        inv.invoiceNumber, inv.standardLabel, inv.issueDate, inv.dueDate,
+                        inv.seller.name, inv.seller.vatId, inv.buyer.name, inv.currencyCode,
+                        '', '', '', '', '',
+                        '', '', '',
+                        inv.mathAudit.taxInclusiveAmount.toFixed(2), inv.payment.iban,
+                        inv.isValid ? 'VALID' : 'ERRORS',
+                    ])
+                );
+                continue;
+            }
             for (const ln of inv.lines) {
                 rows.push(
                     formatCsvRow([
@@ -1406,7 +1480,8 @@ export function exportEInvoicesBatch(
         };
     }
 
-    // Enterprise 3-Sheet Excel (.xlsx)
+    // Enterprise 3-Sheet Excel (.xlsx) — dynamically imported on demand (B-01)
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
 
     const regAoa: Array<Array<string | number>> = [
@@ -1418,14 +1493,14 @@ export function exportEInvoicesBatch(
         ],
         ...invoices.map((inv) => [
             sanitizeSpreadsheetCell(inv.invoiceNumber),
-            inv.standardLabel,
-            inv.documentTypeLabel,
-            inv.issueDate,
-            inv.dueDate,
+            sanitizeSpreadsheetCell(inv.standardLabel),
+            sanitizeSpreadsheetCell(inv.documentTypeLabel),
+            sanitizeSpreadsheetCell(inv.issueDate),
+            sanitizeSpreadsheetCell(inv.dueDate),
             sanitizeSpreadsheetCell(inv.seller.name),
             sanitizeSpreadsheetCell(inv.seller.vatId),
             sanitizeSpreadsheetCell(inv.buyer.name),
-            inv.currencyCode,
+            sanitizeSpreadsheetCell(inv.currencyCode),
             inv.mathAudit.taxExclusiveAmount,
             inv.mathAudit.allowanceTotalAmount,
             inv.mathAudit.chargeTotalAmount,
@@ -1452,15 +1527,15 @@ export function exportEInvoicesBatch(
         ...invoices.flatMap((inv) =>
             inv.lines.map((ln) => [
                 sanitizeSpreadsheetCell(inv.invoiceNumber),
-                ln.id,
+                sanitizeSpreadsheetCell(ln.id),
                 sanitizeSpreadsheetCell(ln.name),
                 ln.quantity,
-                ln.unitLabel,
+                sanitizeSpreadsheetCell(ln.unitLabel),
                 ln.unitPrice,
                 ln.lineNetAmount,
-                ln.vatCategoryLabel,
+                sanitizeSpreadsheetCell(ln.vatCategoryLabel),
                 ln.vatRate,
-                inv.currencyCode,
+                sanitizeSpreadsheetCell(inv.currencyCode),
             ])
         ),
     ];
@@ -1475,7 +1550,13 @@ export function exportEInvoicesBatch(
         ['Invoice Number', 'Rule ID', 'Severity', 'Field', 'Message'],
         ...invoices.flatMap((inv) =>
             inv.findings.length > 0
-                ? inv.findings.map((f) => [sanitizeSpreadsheetCell(inv.invoiceNumber), f.ruleId, f.severity.toUpperCase(), sanitizeSpreadsheetCell(f.field), sanitizeSpreadsheetCell(f.message)])
+                ? inv.findings.map((f) => [
+                    sanitizeSpreadsheetCell(inv.invoiceNumber),
+                    sanitizeSpreadsheetCell(f.ruleId),
+                    sanitizeSpreadsheetCell(f.severity.toUpperCase()),
+                    sanitizeSpreadsheetCell(f.field),
+                    sanitizeSpreadsheetCell(f.message),
+                ])
                 : [[sanitizeSpreadsheetCell(inv.invoiceNumber), 'PASS', 'INFO', 'ALL', '100% EN 16931 / Math & IBAN checks passed']]
         ),
     ];
@@ -1718,3 +1799,5 @@ export function buildSampleEInvoiceXml(sampleId: SampleEInvoiceId): { fileName: 
 </Invoice>`,
     };
 }
+
+// END OF FILE: lib/eInvoiceViewerEngine.ts
