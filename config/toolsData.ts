@@ -1378,34 +1378,36 @@ export const tools: Tool[] = [
 
   {
     id: 'csp-security-headers-builder',
-    name: 'CSP & HTTP Security Headers Builder — OWASP A+ Linter & 10-Target Exporter',
+    name: 'CSP & HTTP Security Headers Builder — OWASP A+ Linter & 12-Target Exporter',
     slug: 'csp-security-headers-builder',
     categoryId: 'developer',
     description:
-      'Build, reverse-parse, and audit Content-Security-Policy (CSP Level 3), HSTS, Permissions-Policy, and COOP/COEP/CORP headers locally in your browser. Generate SHA-256/384/512 inline hashes, 128-bit CSPRNG nonces, and export configs for Next.js, Cloudflare, Nginx, Apache, Vercel, Netlify, Express Helmet, and AWS CloudFront.',
+      'Build, reverse-parse, and audit Content-Security-Policy (CSP Level 3), HSTS, Permissions-Policy, and COOP/COEP/CORP headers locally in your browser. Includes 18 OWASP checks with 1-click per-finding fixes, SHA-256/384/512 hashing, 128-bit nonces, URL simulation, violation JSON debugging, and 12 production exporters.',
     isPopular: true,
     status: 'draft', // Flip to 'published' after AdSense review completes
-    seoTitle: 'CSP & HTTP Security Headers Builder (OWASP A+)',
+    seoTitle: 'CSP & HTTP Security Headers Builder & OWASP Linter (Free)',
     seoDescription:
-      'Free client-side Content-Security-Policy (CSP) & HTTP security headers builder, 18-rule OWASP linter, SHA-256 hash/nonce studio, and Next.js/Nginx/Cloudflare exporter.',
+      'Build, audit, and export A+ CSP Level 3 and OWASP HTTP security headers locally in your browser. 18-rule linter, SHA/nonce studio, URL simulator & 12 exports.',
     keywords: [
       'csp generator online',
       'content security policy builder',
       'http security headers generator',
       'csp evaluator online free',
       'nextjs security headers config generator',
+      'nextjs csp nonce middleware generator',
       'cloudflare workers security headers generator',
       'nginx security headers generator',
       'csp sha256 inline script hash generator',
+      'csp violation report debugger',
       'permissions policy header generator',
       'owasp security headers linter',
     ],
     featureList: [
-      'Visual CSP Level 3 Builder & Reverse HTTP Header Parser (Paste curl -I or Raw CSP to Audit)',
-      '18-Rule OWASP & Google CSP Evaluator Vulnerability Linter (A+ to F Grade, 0–100 Score, 1-Click Auto-Harden)',
-      '12 Merge-Safe Service Presets (Strict Zero-Trust, Next.js, GA4, AdSense, Google Fonts, Stripe, Cloudflare, YouTube, Sentry, Supabase, PostHog, Auth0)',
-      'Client-Side Web Crypto SHA-256 / SHA-384 / SHA-512 Inline Script Hasher & 128-Bit CSPRNG Nonce Generator',
-      '10 Production Exporters: Next.js, Cloudflare Pages _headers, Cloudflare Workers, Nginx, Apache .htaccess, Vercel, Netlify, Express Helmet v8, AWS CloudFront & Raw HTTP',
+      'Visual CSP Level 3 Builder & Reverse HTTP Header Parser (Paste curl -I, Single Header, or Raw CSP) with 25-Step Undo & JSON Backup',
+      '18-Rule OWASP & CSP Vulnerability Linter (A+ to F Grade, 0–100 Score, Per-Finding Fix This Finding & 1-Click Auto-Harden Diff)',
+      '16 Category-Filtered, Merge-Safe Service Presets (Strict Zero-Trust, Next.js, GA4, AdSense, Google Fonts, Stripe, Cloudflare, YouTube, Sentry, Supabase, PostHog, Auth0, Clerk, Firebase, GTM, Intercom)',
+      'Client-Side Web Crypto SHA-256 / SHA-384 / SHA-512 Inline Hasher, 128-Bit CSPRNG Nonce Generator & Live W3C CSP Level 3 URL Simulator + Violation JSON Debugger',
+      '12 Production Exporters (Next.js Config, Edge-Safe Next.js Nonce Middleware, Cloudflare Pages _headers, Cloudflare Worker, Nginx, Apache .htaccess, Vercel, Netlify, Express Helmet v8, AWS CloudFront, HTML <meta> & Raw HTTP) + 4 KB / 8 KB Header Budget Meter',
     ],
     relatedToolSlugs: [
       'jwt-debugger',
