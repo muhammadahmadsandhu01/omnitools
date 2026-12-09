@@ -2333,7 +2333,7 @@ export async function exportBankStatementAsync(
         ['Statement Closing Balance', result.reconciliation.closingBalance ?? 'N/A'],
         ['Tie-Out Discrepancy', result.reconciliation.tieOutDelta ?? 0],
         ['Reconciliation Verdict', result.reconciliation.isFullyReconciled ? '100% RECONCILED' : 'REVIEW REQUIRED'],
-        ['Input File SHA-256', result.metadata.sha256Fingerprint],
+        ['Input File SHA-256', sanitizeSpreadsheetCell(result.metadata.sha256Fingerprint, sanitize)],
     ];
     const wsAudit = XLSX.utils.aoa_to_sheet(auditAoa);
     wsAudit['!cols'] = [{ wch: 28 }, { wch: 68 }];
@@ -2420,20 +2420,27 @@ export function parseImportedBankStatementJson(rawText: string): {
             const n = Number(v);
             return Number.isFinite(n) ? Number(n.toFixed(2)) : null;
         };
-        const currentYear = new Date().getFullYear();
-        const safeIsoDate = (v: unknown): string => {
-            const s = safeStr(v, 24);
-            if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-            const norm = normalizeDateString(s, 'DMY', currentYear);
-            return norm || new Date().toISOString().slice(0, 10);
-        };
-
         const rawMeta = (parsed.metadata && typeof parsed.metadata === 'object'
             ? parsed.metadata
             : {}) as Record<string, unknown>;
         const fileName = safeStr(rawMeta.fileName, 160) || 'Imported_Session.json';
         const currencyCode = safeStr(rawMeta.currencyCode, 8).toUpperCase() || 'USD';
         const currencySymbol = safeStr(rawMeta.currencySymbol, 6) || '$';
+        const rawDateOrder = safeStr(rawMeta.detectedDateOrder, 8).toUpperCase();
+        const fallbackDateOrder: 'DMY' | 'MDY' | 'ISO' =
+            rawDateOrder === 'MDY' || rawDateOrder === 'DMY' || rawDateOrder === 'ISO'
+                ? rawDateOrder
+                : currencyCode === 'USD'
+                    ? 'MDY'
+                    : 'DMY';
+
+        const currentYear = new Date().getFullYear();
+        const safeIsoDate = (v: unknown): string => {
+            const s = safeStr(v, 24);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+            const norm = normalizeDateString(s, fallbackDateOrder, currentYear);
+            return norm || new Date().toISOString().slice(0, 10);
+        };
 
         const importedTxs: BankTransaction[] = rawTxs.map((item, idx) => {
             const o = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
@@ -2515,7 +2522,7 @@ export function parseImportedBankStatementJson(rawText: string): {
             detectedOpeningBalance: openBal,
             detectedClosingBalance: closeBal,
             sha256Fingerprint:
-                safeStr(rawMeta.sha256Fingerprint, 80) ||
+                safeStr(rawMeta.sha256Fingerprint, 80).replace(/[^A-Za-z0-9_-]/g, '') ||
                 computeDeterministicHashHex(rawText.slice(0, 4096)),
         };
 

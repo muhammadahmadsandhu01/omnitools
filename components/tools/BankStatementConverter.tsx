@@ -361,10 +361,7 @@ function canFixRowBySignFlip(tx: BankTransaction): boolean {
     if (tx.balanceDelta === null || !Number.isFinite(tx.balanceDelta)) return false;
     if (!Number.isFinite(tx.amount) || Math.abs(tx.amount) < 0.005) return false;
     const doubleAmount = 2 * tx.amount;
-    return (
-        Math.abs(tx.balanceDelta + doubleAmount) < 0.02 ||
-        Math.abs(tx.balanceDelta - doubleAmount) < 0.02
-    );
+    return Math.abs(tx.balanceDelta + doubleAmount) < 0.02;
 }
 
 export default function BankStatementConverter() {
@@ -372,7 +369,7 @@ export default function BankStatementConverter() {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const jsonImportInputRef = useRef<HTMLInputElement>(null);
     const dragDepthRef = useRef<number>(0);
-    const abortRef = useRef<boolean>(false);
+    const runIdRef = useRef<number>(0);
     const timersRef = useRef<number[]>([]);
     const tabButtonRefs = useRef<Record<'ledger' | 'analytics' | 'rules', HTMLButtonElement | null>>({
         ledger: null,
@@ -381,8 +378,9 @@ export default function BankStatementConverter() {
     });
 
     // StrictMode-safe Undo refs (synced only inside useEffect, never during render)
-    const undoStackRef = useRef<BankStatementParseResult[]>([]);
+    const undoStackRef = useRef<Array<{ result: BankStatementParseResult; flipSigns: boolean }>>([]);
     const resultRef = useRef<BankStatementParseResult | null>(null);
+    const flipSignsRef = useRef<boolean>(false);
     const [undoCount, setUndoCount] = useState<number>(0);
 
     // Uploaded files & parsing controls
@@ -435,15 +433,19 @@ export default function BankStatementConverter() {
     const [newRuleKeyword, setNewRuleKeyword] = useState<string>('');
     const [newRuleCategory, setNewRuleCategory] = useState<TransactionCategory>('Software & SaaS');
 
-    // Sync resultRef cleanly inside useEffect
+    // Sync resultRef and flipSignsRef cleanly inside useEffect
     useEffect(() => {
         resultRef.current = result;
     }, [result]);
 
-    // Cleanup all timers on unmount
+    useEffect(() => {
+        flipSignsRef.current = flipSigns;
+    }, [flipSigns]);
+
+    // Cleanup all timers and cancel any in-flight run on unmount
     useEffect(() => {
         return () => {
-            abortRef.current = true;
+            runIdRef.current += 1;
             for (const tid of timersRef.current) {
                 window.clearTimeout(tid);
             }
@@ -462,7 +464,9 @@ export default function BankStatementConverter() {
 
     const notify = useCallback(
         (message: string, kind: ToastKind = 'info') => {
-            setStatusMessage(message);
+            if (kind !== 'error') {
+                setStatusMessage(message);
+            }
             const id = Date.now() + Math.floor(Math.random() * 1000);
             setToast({ id, kind, message });
             if (kind !== 'error') {
@@ -474,25 +478,31 @@ export default function BankStatementConverter() {
         [scheduleTimer]
     );
 
-    const pushUndoSnapshot = useCallback((snapshotOverride?: BankStatementParseResult | null) => {
-        const source = snapshotOverride ?? resultRef.current;
-        if (!source) return;
-        const cloned: BankStatementParseResult = {
-            ...source,
-            metadata: { ...source.metadata },
-            reconciliation: { ...source.reconciliation },
-            transactions: source.transactions.map((t) => ({ ...t })),
-            monthlySummary: source.monthlySummary.map((m) => ({ ...m })),
-            categorySummary: source.categorySummary.map((c) => ({ ...c })),
-            warnings: [...source.warnings],
-        };
-        const nextStack = [...undoStackRef.current, cloned];
-        if (nextStack.length > MAX_UNDO_STEPS) {
-            nextStack.shift();
-        }
-        undoStackRef.current = nextStack;
-        setUndoCount(nextStack.length);
-    }, []);
+    const pushUndoSnapshot = useCallback(
+        (snapshotOverride?: BankStatementParseResult | null, flipSignsOverride?: boolean) => {
+            const source = snapshotOverride ?? resultRef.current;
+            if (!source) return;
+            const cloned: BankStatementParseResult = {
+                ...source,
+                metadata: { ...source.metadata },
+                reconciliation: { ...source.reconciliation },
+                transactions: source.transactions.map((t) => ({ ...t })),
+                monthlySummary: source.monthlySummary.map((m) => ({ ...m })),
+                categorySummary: source.categorySummary.map((c) => ({ ...c })),
+                warnings: [...source.warnings],
+            };
+            const nextStack = [
+                ...undoStackRef.current,
+                { result: cloned, flipSigns: flipSignsOverride ?? flipSignsRef.current },
+            ];
+            if (nextStack.length > MAX_UNDO_STEPS) {
+                nextStack.shift();
+            }
+            undoStackRef.current = nextStack;
+            setUndoCount(nextStack.length);
+        },
+        []
+    );
 
     const clearUndoHistory = useCallback(() => {
         undoStackRef.current = [];
@@ -506,7 +516,8 @@ export default function BankStatementConverter() {
         if (!previous) return;
         undoStackRef.current = nextStack;
         setUndoCount(nextStack.length);
-        setResult(previous);
+        setResult(previous.result);
+        setFlipSigns(previous.flipSigns);
         notify('Undid last ledger change.', 'info');
     }, [notify]);
 
@@ -535,7 +546,7 @@ export default function BankStatementConverter() {
     );
 
     const handleCancelProcessing = useCallback(() => {
-        abortRef.current = true;
+        runIdRef.current += 1;
         setIsProcessing(false);
         setProcessingLabel('');
         setOcrProgress(null);
@@ -552,7 +563,7 @@ export default function BankStatementConverter() {
             } = {}
         ) => {
             if (targetFiles.length === 0) return;
-            abortRef.current = false;
+            const myRunId = ++runIdRef.current;
             setIsProcessing(true);
             setProcessingLabel(`Parsing 1 of ${targetFiles.length} PDF statement(s)...`);
             setError(null);
@@ -561,7 +572,7 @@ export default function BankStatementConverter() {
             try {
                 const parsedBatch: BankStatementParseResult[] = [];
                 for (let idx = 0; idx < targetFiles.length; idx++) {
-                    if (abortRef.current) return;
+                    if (runIdRef.current !== myRunId) return;
                     const f = targetFiles[idx];
                     setProcessingLabel(
                         `Parsing ${idx + 1} of ${targetFiles.length}: ${f.name}`
@@ -572,7 +583,7 @@ export default function BankStatementConverter() {
                         );
                     }
                     const ab = await f.arrayBuffer();
-                    if (abortRef.current) return;
+                    if (runIdRef.current !== myRunId) return;
                     try {
                         const parsed = await convertBankStatementPdf(new Uint8Array(ab), f.name, {
                             dateFormat: overrides.dateFormat ?? dateFormat,
@@ -583,14 +594,14 @@ export default function BankStatementConverter() {
                             password: overrides.password || pdfPassword || undefined,
                             enableOcrFallback,
                             onOcrProgress: (info) => {
-                                if (!abortRef.current) setOcrProgress(info);
+                                if (runIdRef.current === myRunId) setOcrProgress(info);
                             },
-                            shouldAbort: () => abortRef.current,
+                            shouldAbort: () => runIdRef.current !== myRunId,
                         });
-                        if (abortRef.current) return;
+                        if (runIdRef.current !== myRunId) return;
                         parsedBatch.push(parsed);
                     } catch (err) {
-                        if (abortRef.current) return;
+                        if (runIdRef.current !== myRunId) return;
                         if (err instanceof PdfPasswordRequiredError) {
                             setPasswordPromptFile(f);
                             setPasswordError(err.message);
@@ -602,7 +613,7 @@ export default function BankStatementConverter() {
                     }
                 }
 
-                if (abortRef.current) return;
+                if (runIdRef.current !== myRunId) return;
                 setPasswordPromptFile(null);
                 setPasswordError(null);
                 setActiveSampleId(null);
@@ -615,15 +626,16 @@ export default function BankStatementConverter() {
                     'success'
                 );
             } catch (err) {
-                if (abortRef.current) return;
+                if (runIdRef.current !== myRunId) return;
                 const msg =
                     err instanceof Error ? err.message : 'Failed to parse PDF bank statement.';
                 setError(msg);
-                notify(msg, 'error');
             } finally {
-                setIsProcessing(false);
-                setProcessingLabel('');
-                setOcrProgress(null);
+                if (runIdRef.current === myRunId) {
+                    setIsProcessing(false);
+                    setProcessingLabel('');
+                    setOcrProgress(null);
+                }
             }
         },
         [
@@ -644,9 +656,7 @@ export default function BankStatementConverter() {
             (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf'
         );
         if (valid.length === 0) {
-            const msg = 'Please select valid PDF bank statement file(s) (.pdf).';
-            setError(msg);
-            notify(msg, 'error');
+            setError('Please select valid PDF bank statement file(s) (.pdf).');
             return;
         }
         if (valid.length > MAX_BATCH_FILES) {
@@ -704,18 +714,14 @@ export default function BankStatementConverter() {
     const handleImportJsonFile = async (file: File) => {
         setError(null);
         if (file.size > MAX_JSON_IMPORT_BYTES) {
-            const msg = `${file.name} exceeds the 5 MB JSON import limit.`;
-            setError(msg);
-            notify(msg, 'error');
+            setError(`${file.name} exceeds the 5 MB JSON import limit.`);
             return;
         }
         try {
             const rawText = await file.text();
             const imported = parseImportedBankStatementJson(rawText);
             if (!imported.result) {
-                const msg = imported.error || 'Could not parse the selected JSON file.';
-                setError(msg);
-                notify(msg, 'error');
+                setError(imported.error || 'Could not parse the selected JSON file.');
                 return;
             }
             if (resultRef.current) {
@@ -733,15 +739,14 @@ export default function BankStatementConverter() {
                 'success'
             );
         } catch (err) {
-            const msg =
-                err instanceof Error ? err.message : 'Failed to read the selected JSON file.';
-            setError(msg);
-            notify(msg, 'error');
+            setError(
+                err instanceof Error ? err.message : 'Failed to read the selected JSON file.'
+            );
         }
     };
 
     const handleReset = () => {
-        abortRef.current = true;
+        runIdRef.current += 1;
         setIsProcessing(false);
         setProcessingLabel('');
         setOcrProgress(null);
@@ -762,10 +767,11 @@ export default function BankStatementConverter() {
     };
 
     const handleFlipSignsLive = () => {
-        const nextFlip = !flipSigns;
+        const prevFlip = flipSigns;
+        const nextFlip = !prevFlip;
         setFlipSigns(nextFlip);
         if (!result) return;
-        pushUndoSnapshot(result);
+        pushUndoSnapshot(result, prevFlip);
         const flipped = result.transactions.map((tx) => {
             const nextDebit = tx.credit;
             const nextCredit = tx.debit;
@@ -1493,7 +1499,7 @@ export default function BankStatementConverter() {
                             type="button"
                             onClick={() => setError(null)}
                             aria-label="Dismiss error"
-                            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-xl hover:bg-red-200/50 dark:hover:bg-red-900/50 transition motion-reduce:transition-none shrink-0"
+                            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-xl hover:bg-red-200/50 dark:hover:bg-red-900/50 transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 shrink-0"
                         >
                             <X className="w-4 h-4" />
                         </button>
@@ -2047,7 +2053,7 @@ export default function BankStatementConverter() {
                                                                         false
                                                                     )
                                                                 }
-                                                                className="w-28 bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs font-mono text-slate-700 dark:text-slate-300"
+                                                                className="w-28 min-h-[44px] sm:min-h-0 bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs font-mono text-slate-700 dark:text-slate-300"
                                                             />
                                                         </td>
                                                         <td className="py-2 px-3">
@@ -2064,9 +2070,9 @@ export default function BankStatementConverter() {
                                                                         false
                                                                     )
                                                                 }
-                                                                className="w-full bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs text-slate-900 dark:text-slate-100"
+                                                                className="w-full min-h-[44px] sm:min-h-0 bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs text-slate-900 dark:text-slate-100"
                                                             />
-                                                            <div className="flex items-center gap-2 mt-0.5 px-1.5 text-[10px] text-slate-400">
+                                                            <div className="flex items-center gap-2 mt-0.5 px-1.5 text-[10px] text-slate-600 dark:text-slate-400">
                                                                 <span>P.{tx.pageNumber}</span>
                                                                 {tx.wrappedLineCount > 0 && (
                                                                     <span className="text-blue-600 dark:text-blue-400">
@@ -2075,7 +2081,7 @@ export default function BankStatementConverter() {
                                                                     </span>
                                                                 )}
                                                                 {tx.isDuplicate && (
-                                                                    <span className="text-amber-600 font-semibold">
+                                                                    <span className="text-amber-700 dark:text-amber-400 font-semibold">
                                                                         DUPLICATE
                                                                     </span>
                                                                 )}
@@ -2114,7 +2120,7 @@ export default function BankStatementConverter() {
                                                                         false
                                                                     )
                                                                 }
-                                                                className="w-24 text-right bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs text-rose-600 dark:text-rose-400"
+                                                                className="w-24 min-h-[44px] sm:min-h-0 text-right bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs text-rose-600 dark:text-rose-400"
                                                             />
                                                         </td>
                                                         <td className="py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap">
@@ -2131,7 +2137,7 @@ export default function BankStatementConverter() {
                                                                         false
                                                                     )
                                                                 }
-                                                                className="w-24 text-right bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs text-emerald-600 dark:text-emerald-400"
+                                                                className="w-24 min-h-[44px] sm:min-h-0 text-right bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs text-emerald-600 dark:text-emerald-400"
                                                             />
                                                         </td>
                                                         <td className="py-2 px-2 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
@@ -2149,7 +2155,7 @@ export default function BankStatementConverter() {
                                                                         false
                                                                     )
                                                                 }
-                                                                className="w-28 text-right bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs font-semibold text-slate-900 dark:text-white"
+                                                                className="w-28 min-h-[44px] sm:min-h-0 text-right bg-transparent border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 rounded px-1.5 py-1 text-base sm:text-xs font-semibold text-slate-900 dark:text-white"
                                                             />
                                                         </td>
                                                         <td className="py-2 px-3 text-center whitespace-nowrap">
@@ -2472,7 +2478,7 @@ export default function BankStatementConverter() {
                             </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-3">
-                            <span className="hidden sm:inline text-slate-400 dark:text-slate-500">
+                            <span className="hidden sm:inline text-slate-600 dark:text-slate-400">
                                 Shortcuts: Ctrl/⌘+Z Undo · Ctrl/⌘+Alt+C Copy CSV · Esc Dismiss
                             </span>
                             <div
