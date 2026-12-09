@@ -1099,8 +1099,11 @@ export default function SaasPricingLtvCacModeler() {
                     <div className="mt-1 text-xl font-black tabular-nums text-slate-900 dark:text-white">
                         {report.paidUsers > 0 ? `${report.blendedNrrAnnualPct.toFixed(1)}%` : '—'}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                        Churn: {report.blendedMonthlyChurnPct.toFixed(1)}%/mo · Target ≥ 100%
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                        <span>Churn: {report.blendedMonthlyChurnPct.toFixed(1)}%/mo</span>
+                        <span className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+                            Target ≥ 100%
+                        </span>
                     </div>
                 </div>
 
