@@ -21,7 +21,10 @@
  * Zero server uploads. Zero React dependencies. Deterministic math.
  */
 
-import * as XLSX from 'xlsx';
+// SheetJS ('xlsx') is loaded dynamically inside exportBatchValidation when format === 'xlsx'.
+
+export const MAX_BATCH_FILE_BYTES = 25 * 1024 * 1024; // 25 MB pre-read safety cap
+export const MAX_BATCH_ROWS = 50_000; // Hard row cap for browser memory safety
 
 // ============================================================================
 // 1. TYPES & INTERFACES
@@ -98,11 +101,23 @@ export interface BatchValidationSummary {
     rows: BatchRowResult[];
 }
 
+export interface IbanMod97Trace {
+    electronic: string;
+    rearranged: string;
+    numericExpanded: string;
+    remainder: number;
+    isValid: boolean;
+}
+
 export interface SepaPain001ParseResult {
     messageId?: string;
     creationDateTime?: string;
     initiatingParty?: string;
     controlSum?: string;
+    declaredTransactionCount?: number;
+    computedControlSum?: number;
+    controlSumStatus?: 'match' | 'mismatch' | 'unavailable';
+    transactionCountMatches?: boolean;
     transactionCount: number;
     rows: BatchRowInput[];
 }
@@ -371,6 +386,32 @@ export function computeIbanMod97(electronicIban: string): number {
         }
     }
     return mod97NumericString(numericStr);
+}
+
+/** Step-by-step ISO 7064 Mod-97-10 trace for transparency & audit inspection */
+export function explainIbanMod97(rawOrElectronic: string): IbanMod97Trace | null {
+    const electronic = normalizeRawCode(rawOrElectronic);
+    if (electronic.length < 5 || !/^[A-Z0-9]+$/.test(electronic)) return null;
+    const rearranged = electronic.slice(4) + electronic.slice(0, 4);
+    let numericExpanded = '';
+    for (let i = 0; i < rearranged.length; i++) {
+        const code = rearranged.charCodeAt(i);
+        if (code >= 65 && code <= 90) {
+            numericExpanded += String(code - 55);
+        } else if (code >= 48 && code <= 57) {
+            numericExpanded += rearranged[i];
+        } else {
+            return null;
+        }
+    }
+    const remainder = mod97NumericString(numericExpanded);
+    return {
+        electronic,
+        rearranged,
+        numericExpanded,
+        remainder,
+        isValid: remainder === 1,
+    };
 }
 
 /**
@@ -1471,8 +1512,18 @@ export function detectIdentifierKind(raw: string): ResolvedIdentifierKind {
     // 7. US EIN (explicit hyphenated XX-XXXXXXX)
     if (/^(?:EIN[\s:-]*)?\d{2}-\d{7}$/i.test(trimmed)) return 'vat_tax_id';
 
-    // 8. EU/UK/ZA VAT IDs (2-letter prefix in EU_UK_VAT_RULES or GR/ZA)
+    // 8. EU/UK/ZA VAT IDs vs. short-typo IBAN disambiguation
     const p2 = c.slice(0, 2);
+    const vatRuleForP2 = EU_UK_VAT_RULES[p2 === 'GR' ? 'EL' : p2];
+    if (
+        c.length >= 12 &&
+        c.length < 15 &&
+        /^[A-Z]{2}\d{2}[A-Z0-9]{8,10}$/.test(c) &&
+        IBAN_COUNTRIES[p2] &&
+        !(vatRuleForP2 && vatRuleForP2.regex.test(c.slice(2)))
+    ) {
+        return 'iban';
+    }
     if ((EU_UK_VAT_RULES[p2] || p2 === 'GR' || p2 === 'ZA') && c.length >= 4 && c.length <= 15) {
         if (!(/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(c) && ISO_COUNTRY_NAMES[c.slice(4, 6)])) {
             return 'vat_tax_id';
@@ -1580,19 +1631,25 @@ function extractXmlTag(block: string, tagName: string): string | undefined {
  * SEPA Credit Transfer XML file (pain.001.001.03 through pain.001.001.09).
  */
 export function parseSepaPain001Xml(xmlText: string): SepaPain001ParseResult {
-    const grpHdr = extractXmlTag(xmlText, 'GrpHdr') || '';
+    // Strip XML comments so commented-out transactions are never audited as live payments
+    const cleanXml = xmlText.replace(/<!--[\s\S]*?-->/g, '');
+    const grpHdr = extractXmlTag(cleanXml, 'GrpHdr') || '';
     const messageId = extractXmlTag(grpHdr, 'MsgId');
     const creationDateTime = extractXmlTag(grpHdr, 'CreDtTm');
     const initgPtyBlock = extractXmlTag(grpHdr, 'InitgPty') || '';
     const initiatingParty = extractXmlTag(initgPtyBlock, 'Nm');
     const controlSum = extractXmlTag(grpHdr, 'CtrlSum');
+    const nbOfTxsRaw = extractXmlTag(grpHdr, 'NbOfTxs');
+    const declaredTransactionCount = nbOfTxsRaw && /^\d+$/.test(nbOfTxsRaw.trim()) ? Number(nbOfTxsRaw.trim()) : undefined;
 
     const txRegex = /<(?:[a-zA-Z0-9_-]+:)?CdtTrfTxInf(?:\s[^>]*)?>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?CdtTrfTxInf>/gi;
     const rows: BatchRowInput[] = [];
     let match: RegExpExecArray | null;
     let idx = 0;
+    let computedCents = 0;
+    let numericAmountCount = 0;
 
-    while ((match = txRegex.exec(xmlText)) !== null) {
+    while ((match = txRegex.exec(cleanXml)) !== null) {
         idx++;
         const tx = match[1];
         const cdtrBlock = extractXmlTag(tx, 'Cdtr') || '';
@@ -1603,7 +1660,16 @@ export function parseSepaPain001Xml(xmlText: string): SepaPain001ParseResult {
         const bic = extractXmlTag(cdtrAgtBlock, 'BICFI') || extractXmlTag(cdtrAgtBlock, 'BIC') || '';
 
         const amtMatch = tx.match(/<(?:[a-zA-Z0-9_-]+:)?InstdAmt[^>]*Ccy=["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?InstdAmt>/i);
-        const amount = amtMatch ? `${amtMatch[1]} ${amtMatch[2].trim()}` : extractXmlTag(tx, 'InstdAmt');
+        const rawAmtNumStr = amtMatch ? amtMatch[2].trim() : extractXmlTag(tx, 'InstdAmt');
+        const amount = amtMatch ? `${amtMatch[1]} ${amtMatch[2].trim()}` : rawAmtNumStr;
+
+        if (rawAmtNumStr) {
+            const parsedAmt = Number(rawAmtNumStr.replace(/,/g, ''));
+            if (Number.isFinite(parsedAmt)) {
+                computedCents += Math.round(parsedAmt * 100);
+                numericAmountCount++;
+            }
+        }
 
         if (iban || bic) {
             rows.push({
@@ -1616,11 +1682,27 @@ export function parseSepaPain001Xml(xmlText: string): SepaPain001ParseResult {
         }
     }
 
+    const computedControlSum = numericAmountCount > 0 ? Math.round(computedCents) / 100 : undefined;
+    let controlSumStatus: SepaPain001ParseResult['controlSumStatus'] = 'unavailable';
+    if (controlSum && computedControlSum !== undefined) {
+        const declaredNum = Number(controlSum.replace(/,/g, '').trim());
+        if (Number.isFinite(declaredNum)) {
+            const declaredCents = Math.round(declaredNum * 100);
+            controlSumStatus = declaredCents === computedCents ? 'match' : 'mismatch';
+        }
+    }
+    const transactionCountMatches =
+        declaredTransactionCount !== undefined ? declaredTransactionCount === rows.length : undefined;
+
     return {
         messageId,
         creationDateTime,
         initiatingParty,
         controlSum,
+        declaredTransactionCount,
+        computedControlSum,
+        controlSumStatus,
+        transactionCountMatches,
         transactionCount: rows.length,
         rows,
     };
@@ -1652,95 +1734,112 @@ export function looksLikeHeaderRow(firstRow: string[], totalRows: number): boole
 // 11. ENTERPRISE BATCH CLEANER + IBAN/SWIFT CROSS-CHECK + 4 EXPORTERS
 // ============================================================================
 
+interface BatchAccumulator {
+    seen: Map<string, number>;
+    byKind: Record<string, number>;
+    validCount: number;
+    invalidCount: number;
+    warningCount: number;
+    duplicateCount: number;
+    crossCheckMismatchCount: number;
+}
+
+function evaluateBatchRow(
+    item: BatchRowInput,
+    mode: IdentifierKind,
+    acc: BatchAccumulator
+): BatchRowResult {
+    const res = validateIdentifier(item.rawValue, mode);
+    const dedupKey = res.cleaned ? `${res.kind}:${res.cleaned}` : '';
+    let isDuplicate = false;
+    let duplicateOfRow: number | undefined;
+
+    if (dedupKey) {
+        const firstRow = acc.seen.get(dedupKey);
+        if (firstRow !== undefined) {
+            isDuplicate = true;
+            duplicateOfRow = firstRow;
+            acc.duplicateCount++;
+        } else {
+            acc.seen.set(dedupKey, item.rowNumber);
+        }
+    }
+
+    let crossCheckStatus: BatchRowResult['crossCheckStatus'] = 'none';
+    let crossCheckNote: string | undefined;
+    if (item.secondarySwiftOrIban && item.secondarySwiftOrIban.trim()) {
+        const sec = validateIdentifier(item.secondarySwiftOrIban, 'auto');
+        if (!sec.isValid) {
+            crossCheckStatus = 'mismatch';
+            crossCheckNote = `Secondary code "${item.secondarySwiftOrIban.trim()}" is invalid: ${sec.errors[0] || 'unrecognized format'}`;
+            res.warnings.push(crossCheckNote);
+        } else {
+            if (sec.warnings.length > 0) {
+                res.warnings.push(`Secondary ${sec.kindLabel}: ${sec.warnings[0]}`);
+            }
+            if (res.countryCode && sec.countryCode) {
+                if (res.countryCode === sec.countryCode) {
+                    crossCheckStatus = 'match';
+                    crossCheckNote = `Country match (${res.countryCode})`;
+                } else {
+                    crossCheckStatus = 'mismatch';
+                    crossCheckNote = `COUNTRY MISMATCH: Primary is ${res.countryCode} (${res.countryName}) vs. Secondary ${sec.kindLabel} is ${sec.countryCode} (${sec.countryName})`;
+                    res.warnings.push(crossCheckNote);
+                    acc.crossCheckMismatchCount++;
+                }
+            }
+        }
+    }
+
+    if (res.isValid) acc.validCount++;
+    else acc.invalidCount++;
+    if (res.warnings.length > 0) acc.warningCount++;
+    acc.byKind[res.kindLabel] = (acc.byKind[res.kindLabel] || 0) + 1;
+
+    return {
+        ...res,
+        rowNumber: item.rowNumber,
+        label: item.label,
+        amount: item.amount,
+        isDuplicate,
+        duplicateOfRow,
+        crossCheckStatus,
+        crossCheckNote,
+    };
+}
+
 export function runBatchValidation(
     inputs: BatchRowInput[],
     mode: IdentifierKind = 'auto'
 ): BatchValidationSummary {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const seen = new Map<string, number>();
-    const byKind: Record<string, number> = {};
-    let validCount = 0;
-    let invalidCount = 0;
-    let warningCount = 0;
-    let duplicateCount = 0;
-    let crossCheckMismatchCount = 0;
+    const acc: BatchAccumulator = {
+        seen: new Map<string, number>(),
+        byKind: {},
+        validCount: 0,
+        invalidCount: 0,
+        warningCount: 0,
+        duplicateCount: 0,
+        crossCheckMismatchCount: 0,
+    };
 
-    const rows: BatchRowResult[] = inputs.map((item) => {
-        const res = validateIdentifier(item.rawValue, mode);
-        const dedupKey = res.cleaned ? `${res.kind}:${res.cleaned}` : '';
-        let isDuplicate = false;
-        let duplicateOfRow: number | undefined;
-
-        if (dedupKey) {
-            const firstRow = seen.get(dedupKey);
-            if (firstRow !== undefined) {
-                isDuplicate = true;
-                duplicateOfRow = firstRow;
-                duplicateCount++;
-            } else {
-                seen.set(dedupKey, item.rowNumber);
-            }
-        }
-
-        let crossCheckStatus: BatchRowResult['crossCheckStatus'] = 'none';
-        let crossCheckNote: string | undefined;
-        if (item.secondarySwiftOrIban && item.secondarySwiftOrIban.trim()) {
-            const sec = validateIdentifier(item.secondarySwiftOrIban, 'auto');
-            if (!sec.isValid) {
-                crossCheckStatus = 'mismatch';
-                crossCheckNote = `Secondary code "${item.secondarySwiftOrIban.trim()}" is invalid: ${sec.errors[0] || 'unrecognized format'}`;
-                res.warnings.push(crossCheckNote);
-            } else {
-                if (sec.warnings.length > 0) {
-                    res.warnings.push(`Secondary ${sec.kindLabel}: ${sec.warnings[0]}`);
-                }
-                if (res.countryCode && sec.countryCode) {
-                    if (res.countryCode === sec.countryCode) {
-                        crossCheckStatus = 'match';
-                        crossCheckNote = `Country match (${res.countryCode})`;
-                    } else {
-                        crossCheckStatus = 'mismatch';
-                        crossCheckNote = `COUNTRY MISMATCH: Primary is ${res.countryCode} (${res.countryName}) vs. Secondary ${sec.kindLabel} is ${sec.countryCode} (${sec.countryName})`;
-                        res.warnings.push(crossCheckNote);
-                        crossCheckMismatchCount++;
-                    }
-                }
-            }
-        }
-
-        if (res.isValid) validCount++;
-        else invalidCount++;
-        if (res.warnings.length > 0) warningCount++;
-        byKind[res.kindLabel] = (byKind[res.kindLabel] || 0) + 1;
-
-        return {
-            ...res,
-            rowNumber: item.rowNumber,
-            label: item.label,
-            amount: item.amount,
-            isDuplicate,
-            duplicateOfRow,
-            crossCheckStatus,
-            crossCheckNote,
-        };
-    });
-
+    const rows: BatchRowResult[] = inputs.map((item) => evaluateBatchRow(item, mode, acc));
     const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return {
         totalRows: rows.length,
-        validCount,
-        invalidCount,
-        warningCount,
-        duplicateCount,
-        crossCheckMismatchCount,
-        byKind,
+        validCount: acc.validCount,
+        invalidCount: acc.invalidCount,
+        warningCount: acc.warningCount,
+        duplicateCount: acc.duplicateCount,
+        crossCheckMismatchCount: acc.crossCheckMismatchCount,
+        byKind: acc.byKind,
         elapsedMs: Math.round((t1 - t0) * 100) / 100,
         rows,
     };
 }
 
 /**
- * Non-blocking chunked batch runner for large spreadsheets (500–25,000+ rows)
+ * Non-blocking chunked batch runner for large spreadsheets (500–50,000 rows)
  * so the browser UI stays responsive with live progress feedback.
  */
 export async function runBatchValidationChunked(
@@ -1756,92 +1855,35 @@ export async function runBatchValidationChunked(
     }
 
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const seen = new Map<string, number>();
-    const byKind: Record<string, number> = {};
+    const acc: BatchAccumulator = {
+        seen: new Map<string, number>(),
+        byKind: {},
+        validCount: 0,
+        invalidCount: 0,
+        warningCount: 0,
+        duplicateCount: 0,
+        crossCheckMismatchCount: 0,
+    };
     const rows: BatchRowResult[] = new Array(inputs.length);
-    let validCount = 0;
-    let invalidCount = 0;
-    let warningCount = 0;
-    let duplicateCount = 0;
-    let crossCheckMismatchCount = 0;
 
     for (let start = 0; start < inputs.length; start += chunkSize) {
         const end = Math.min(start + chunkSize, inputs.length);
         for (let i = start; i < end; i++) {
-            const item = inputs[i];
-            const res = validateIdentifier(item.rawValue, mode);
-            const dedupKey = res.cleaned ? `${res.kind}:${res.cleaned}` : '';
-            let isDuplicate = false;
-            let duplicateOfRow: number | undefined;
-
-            if (dedupKey) {
-                const firstRow = seen.get(dedupKey);
-                if (firstRow !== undefined) {
-                    isDuplicate = true;
-                    duplicateOfRow = firstRow;
-                    duplicateCount++;
-                } else {
-                    seen.set(dedupKey, item.rowNumber);
-                }
-            }
-
-            let crossCheckStatus: BatchRowResult['crossCheckStatus'] = 'none';
-            let crossCheckNote: string | undefined;
-            if (item.secondarySwiftOrIban && item.secondarySwiftOrIban.trim()) {
-                const sec = validateIdentifier(item.secondarySwiftOrIban, 'auto');
-                if (!sec.isValid) {
-                    crossCheckStatus = 'mismatch';
-                    crossCheckNote = `Secondary code "${item.secondarySwiftOrIban.trim()}" is invalid: ${sec.errors[0] || 'unrecognized format'}`;
-                    res.warnings.push(crossCheckNote);
-                } else {
-                    if (sec.warnings.length > 0) {
-                        res.warnings.push(`Secondary ${sec.kindLabel}: ${sec.warnings[0]}`);
-                    }
-                    if (res.countryCode && sec.countryCode) {
-                        if (res.countryCode === sec.countryCode) {
-                            crossCheckStatus = 'match';
-                            crossCheckNote = `Country match (${res.countryCode})`;
-                        } else {
-                            crossCheckStatus = 'mismatch';
-                            crossCheckNote = `COUNTRY MISMATCH: Primary is ${res.countryCode} (${res.countryName}) vs. Secondary ${sec.kindLabel} is ${sec.countryCode} (${sec.countryName})`;
-                            res.warnings.push(crossCheckNote);
-                            crossCheckMismatchCount++;
-                        }
-                    }
-                }
-            }
-
-            if (res.isValid) validCount++;
-            else invalidCount++;
-            if (res.warnings.length > 0) warningCount++;
-            byKind[res.kindLabel] = (byKind[res.kindLabel] || 0) + 1;
-
-            rows[i] = {
-                ...res,
-                rowNumber: item.rowNumber,
-                label: item.label,
-                amount: item.amount,
-                isDuplicate,
-                duplicateOfRow,
-                crossCheckStatus,
-                crossCheckNote,
-            };
+            rows[i] = evaluateBatchRow(inputs[i], mode, acc);
         }
-
         onProgress?.(end, inputs.length);
-        // Yield to browser paint loop between chunks
         await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
     const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return {
         totalRows: rows.length,
-        validCount,
-        invalidCount,
-        warningCount,
-        duplicateCount,
-        crossCheckMismatchCount,
-        byKind,
+        validCount: acc.validCount,
+        invalidCount: acc.invalidCount,
+        warningCount: acc.warningCount,
+        duplicateCount: acc.duplicateCount,
+        crossCheckMismatchCount: acc.crossCheckMismatchCount,
+        byKind: acc.byKind,
         elapsedMs: Math.round((t1 - t0) * 100) / 100,
         rows,
     };
@@ -1857,10 +1899,10 @@ function formatCsvRow(cells: Array<string | number | boolean | null | undefined>
         .join(',');
 }
 
-export function exportBatchValidation(
+export async function exportBatchValidation(
     summary: BatchValidationSummary,
     format: 'xlsx' | 'clean_csv' | 'audit_csv' | 'json'
-): { fileName: string; mimeType: string; textContent?: string; binaryContent?: Uint8Array } {
+): Promise<{ fileName: string; mimeType: string; textContent?: string; binaryContent?: Uint8Array }> {
     if (format === 'json') {
         return {
             fileName: 'global_payment_validation_audit.json',
@@ -1932,7 +1974,8 @@ export function exportBatchValidation(
         };
     }
 
-    // 3-Sheet Enterprise Excel (.xlsx)
+    // 3-Sheet Enterprise Excel (.xlsx) — dynamically imported on demand
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
 
     const cleanRows = summary.rows.filter((r) => r.isValid && !r.isDuplicate);
@@ -2018,6 +2061,18 @@ export const GLOBAL_VAT_REFERENCE: ReadonlyArray<VatReferenceEntry> = [
     { prefix: 'PT', country: 'Portugal', pattern: 'PT + 9-digit NIF', checksumAlgo: 'Weighted Mod-11', example: 'PT501964843' },
     { prefix: 'SE', country: 'Sweden', pattern: 'SE + 10 digits + 01', checksumAlgo: 'Luhn Mod-10', example: 'SE556016068001' },
     { prefix: 'SK', country: 'Slovakia', pattern: 'SK + 10 digits', checksumAlgo: 'Mod-11', example: 'SK2022749619' },
+    { prefix: 'BG', country: 'Bulgaria', pattern: 'BG + 9 or 10 digits', checksumAlgo: 'EU Format Verified', example: 'BG175074752' },
+    { prefix: 'CY', country: 'Cyprus', pattern: 'CY + 8 digits + 1 letter', checksumAlgo: 'EU Format Verified', example: 'CY10259033P' },
+    { prefix: 'CZ', country: 'Czechia', pattern: 'CZ + 8, 9 or 10 digits', checksumAlgo: 'EU Format Verified', example: 'CZ25123891' },
+    { prefix: 'EE', country: 'Estonia', pattern: 'EE + 9 digits', checksumAlgo: 'EU Format Verified', example: 'EE100247019' },
+    { prefix: 'HR', country: 'Croatia', pattern: 'HR + 11 digits', checksumAlgo: 'EU Format Verified', example: 'HR33392005961' },
+    { prefix: 'HU', country: 'Hungary', pattern: 'HU + 8 digits', checksumAlgo: 'EU Format Verified', example: 'HU12892312' },
+    { prefix: 'IE', country: 'Ireland', pattern: 'IE + 8 or 9 chars', checksumAlgo: 'EU Format Verified', example: 'IE6388047V' },
+    { prefix: 'LT', country: 'Lithuania', pattern: 'LT + 9 or 12 digits', checksumAlgo: 'EU Format Verified', example: 'LT119511515' },
+    { prefix: 'LV', country: 'Latvia', pattern: 'LV + 11 digits', checksumAlgo: 'EU Format Verified', example: 'LV40003009497' },
+    { prefix: 'MT', country: 'Malta', pattern: 'MT + 8 digits', checksumAlgo: 'EU Format Verified', example: 'MT11679112' },
+    { prefix: 'RO', country: 'Romania', pattern: 'RO + 2 to 10 digits', checksumAlgo: 'EU Format Verified', example: 'RO18547290' },
+    { prefix: 'SI', country: 'Slovenia', pattern: 'SI + 8 digits', checksumAlgo: 'EU Format Verified', example: 'SI50223054' },
     { prefix: 'IN', country: 'India GSTIN', pattern: '15-char State+PAN+Z+C', checksumAlgo: 'Luhn Mod-36', example: '27AAPFU0939F1ZV' },
     { prefix: 'AU', country: 'Australia ABN', pattern: '11 digits', checksumAlgo: 'ATO Weighted Mod-89', example: '51 824 753 556' },
     { prefix: 'CH', country: 'Switzerland UID', pattern: 'CHE-XXX.XXX.XXX MWST', checksumAlgo: 'Mod-11', example: 'CHE-105.805.649 MWST' },
@@ -2111,3 +2166,5 @@ export const SAMPLE_SEPA_PAIN001_XML = `<?xml version="1.0" encoding="UTF-8"?>
     </PmtInf>
   </CstmrCdtTrfInitn>
 </Document>`;
+
+// END OF FILE: lib/globalPaymentValidatorEngine.ts
