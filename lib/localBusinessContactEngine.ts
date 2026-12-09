@@ -174,6 +174,7 @@ export interface ExtractionMetrics {
   recordsWithCoordinates: number;
   recordsWithWebsite: number;
   sectorBreakdown: Record<IndustrySectorId, number>;
+  filteredSectorBreakdown: Record<IndustrySectorId, number>;
   executionTimeMs: number;
 }
 
@@ -2180,22 +2181,27 @@ export function normalizePhoneNumber(
     const national =
       normalizedDigits.length === 11 ? normalizedDigits.slice(1) : normalizedDigits;
     const e164 = `+1${national}`;
+    const isTollFree = /^(?:800|888|877|866|855|844|833)\d{7}$/.test(national);
     return {
       raw: rawCandidate.trim(),
       e164,
       localDisplay: `(${national.slice(0, 3)}) ${national.slice(3, 6)}-${national.slice(6)}`,
       countryCode: defaultCountry === 'CA' ? 'CA' : 'US',
-      lineType: 'mobile',
+      lineType: isTollFree ? 'tollfree_or_uan' : 'mobile',
       whatsappUrl: `https://wa.me/1${national}`,
     };
   }
 
-  // Case 6: Other Supported Preset Countries (QA, OM, KW, DE, NL, TR, AU, SG, MY)
+  // Case 6: Other Supported Preset Countries (QA, OM, KW, DE, NL, TR, AU, SG, MY, IT, etc.)
   const meta = COUNTRY_DIAL_META[defaultCountry];
   if (meta) {
+    const keepLeadingZero = defaultCountry === 'IT';
     if (hasPlus && normalizedDigits.startsWith(meta.dial)) {
-      const national = normalizedDigits.slice(meta.dial.length).replace(/^0+/, '');
-      if (national.length >= meta.minNational && national.length <= meta.maxNational) {
+      const rawNat = normalizedDigits.slice(meta.dial.length);
+      const national = keepLeadingZero ? rawNat : rawNat.replace(/^0+/, '');
+      const minLen = keepLeadingZero && national.startsWith('0') ? 8 : meta.minNational;
+      const maxLen = keepLeadingZero && national.startsWith('0') ? 11 : meta.maxNational;
+      if (national.length >= minLen && national.length <= maxLen) {
         const isMob = meta.mobilePrefixes.test(national);
         return {
           raw: rawCandidate.trim(),
@@ -2207,17 +2213,23 @@ export function normalizePhoneNumber(
         };
       }
     } else if (!hasPlus) {
-      const national = normalizedDigits.startsWith('0')
-        ? normalizedDigits.slice(1)
-        : normalizedDigits;
-      if (national.length >= meta.minNational && national.length <= meta.maxNational) {
+      const national =
+        !keepLeadingZero && normalizedDigits.startsWith('0')
+          ? normalizedDigits.slice(1)
+          : normalizedDigits;
+      const minLen = keepLeadingZero && national.startsWith('0') ? 8 : meta.minNational;
+      const maxLen = keepLeadingZero && national.startsWith('0') ? 11 : meta.maxNational;
+      if (national.length >= minLen && national.length <= maxLen) {
         const isMob = meta.mobilePrefixes.test(national);
         return {
           raw: rawCandidate.trim(),
           e164: `+${meta.dial}${national}`,
-          localDisplay: normalizedDigits.startsWith('0')
-            ? `0${national}`
-            : `+${meta.dial} ${national}`,
+          localDisplay:
+            keepLeadingZero && national.startsWith('0')
+              ? national
+              : normalizedDigits.startsWith('0')
+                ? `0${national}`
+                : `+${meta.dial} ${national}`,
           countryCode: defaultCountry,
           lineType: isMob ? 'mobile' : 'landline',
           whatsappUrl: `https://wa.me/${meta.dial}${national}`,
@@ -2233,8 +2245,12 @@ export function normalizePhoneNumber(
       [SupportedCountryCode, (typeof COUNTRY_DIAL_META)['PK']]
     >) {
       if (normalizedDigits.startsWith(info.dial)) {
-        const nat = normalizedDigits.slice(info.dial.length).replace(/^0+/, '');
-        if (nat.length >= info.minNational && nat.length <= info.maxNational) {
+        const rawNat = normalizedDigits.slice(info.dial.length);
+        const keepZero = code === 'IT';
+        const nat = keepZero ? rawNat : rawNat.replace(/^0+/, '');
+        const minLen = keepZero && nat.startsWith('0') ? 8 : info.minNational;
+        const maxLen = keepZero && nat.startsWith('0') ? 11 : info.maxNational;
+        if (nat.length >= minLen && nat.length <= maxLen) {
           return {
             raw: rawCandidate.trim(),
             e164: `+${info.dial}${nat}`,
@@ -2576,9 +2592,7 @@ export function parseOverpassElementsToRecords(
     const businessName = name || `${prof.shortLabel} (${streetAddress})`;
     const googleMapsUrl =
       lat !== null && lon !== null
-        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-          `${businessName} ${city} @${lat},${lon}`
-        )}`
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lon}`)}`
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
           `${businessName} ${streetAddress} ${city}`
         )}`;
@@ -2637,7 +2651,7 @@ export async function resolveCityCoordinatesViaNominatim(
   const cleanCity = cityName.trim();
   if (!cleanCity) return null;
 
-  // 1. Check built-in 36 CITY_PRESETS first (instant 0ms match)
+  // 1. Check built-in 60 CITY_PRESETS first (instant 0ms match)
   const presetMatch = CITY_PRESETS.find(
     (c) => c.name.toLowerCase() === cleanCity.toLowerCase()
   );
@@ -2800,6 +2814,39 @@ export function splitCsvRow(line: string, delimiter = ','): string[] {
   return cells;
 }
 
+export function splitCsvRecords(rawText: string): string[] {
+  const rows: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < rawText.length; i++) {
+    const ch = rawText[i];
+    if (ch === '"') {
+      if (inQuotes && rawText[i + 1] === '"') {
+        current += '""';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+        current += ch;
+      }
+    } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (ch === '\r' && rawText[i + 1] === '\n') {
+        i++;
+      }
+      if (current.trim()) {
+        rows.push(current.trim());
+      }
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) {
+    rows.push(current.trim());
+  }
+  return rows;
+}
+
 function parseVCardBlocks(
   rawText: string,
   defaultCity: string,
@@ -2811,9 +2858,9 @@ function parseVCardBlocks(
   const results: BusinessContactRecord[] = [];
 
   blocks.forEach((block, idx) => {
-    const fnMatch = block.match(/^(?:FN|ORG)[;:](.+)$/im);
-    const orgMatch = block.match(/^ORG[;:](.+)$/im);
-    const titleMatch = block.match(/^(?:TITLE|ROLE|CATEGORIES)[;:](.+)$/im);
+    const fnMatch = block.match(/^(?:FN|ORG)[^:]*:(.+)$/im);
+    const orgMatch = block.match(/^ORG[^:]*:(.+)$/im);
+    const titleMatch = block.match(/^(?:TITLE|ROLE|CATEGORIES)[^:]*:(.+)$/im);
     const adrMatch = block.match(/^ADR[^:]*:(.+)$/im);
     const urlMatch = block.match(/^URL[^:]*:(.+)$/im);
     const geoMatch = block.match(/^GEO[^:]*:([-\d.]+)[;,]([-\d.]+)$/im);
@@ -3008,13 +3055,14 @@ export function extractContactsFromUnstructuredInput(
 
   if (rawLines.length === 0) return records;
 
-  // Check if input is a structured CSV or TSV header table (e.g. "Business Name,Profession,Phone Number,Email Address,City,Street Address")
-  const tableDelimiter = rawLines[0].includes('\t') ? '\t' : ',';
-  const firstLineCols = splitCsvRow(rawLines[0], tableDelimiter);
+  // Check if input is a structured CSV or TSV header table (RFC-4180 multiline-safe)
+  const csvRecords = splitCsvRecords(strippedText);
+  const tableDelimiter = (csvRecords[0] || '').includes('\t') ? '\t' : ',';
+  const firstLineCols = csvRecords.length > 0 ? splitCsvRow(csvRecords[0], tableDelimiter) : [];
   const isCsvWithHeader =
-    rawLines.length >= 2 &&
+    csvRecords.length >= 2 &&
     firstLineCols.length >= 3 &&
-    !rawLines[0].includes('|') &&
+    !csvRecords[0].includes('|') &&
     firstLineCols.some((c) => /^(business|name|company|clinic|title|organization)\b/i.test(c)) &&
     firstLineCols.some((c) => /^(email|e-mail|phone|mobile|tel|contact|whatsapp)\b/i.test(c));
 
@@ -3032,8 +3080,8 @@ export function extractContactsFromUnstructuredInput(
     );
     const webIdx = headerNames.findIndex((h) => /^(website|url|domain|web)\b/.test(h));
 
-    for (let r = 1; r < rawLines.length; r++) {
-      const cols = splitCsvRow(rawLines[r], tableDelimiter);
+    for (let r = 1; r < csvRecords.length; r++) {
+      const cols = splitCsvRow(csvRecords[r], tableDelimiter);
       const rowJoined = cols.join(' | ');
       const emails = extractEmailsFromText(rowJoined);
       const phones = extractPhonesFromText(rowJoined, context.defaultCountryCode);
@@ -3268,6 +3316,21 @@ export function mergeAndDeduplicateRecords(
   const phoneIndex = new Map<string, BusinessContactRecord>();
   const nameCityIndex = new Map<string, BusinessContactRecord>();
 
+  const isAutoGeneratedName = (name: string) =>
+    /contact\s*#\d+/i.test(name) || /^unlisted\s/i.test(name);
+
+  const hasDisjointContacts = (a: BusinessContactRecord, b: BusinessContactRecord): boolean => {
+    if (a.phones.length > 0 && b.phones.length > 0) {
+      const aPhones = new Set(a.phones.map((p) => p.e164));
+      if (!b.phones.some((p) => aPhones.has(p.e164))) return true;
+    }
+    if (a.emails.length > 0 && b.emails.length > 0) {
+      const aEmails = new Set(a.emails.map((e) => e.email.toLowerCase()));
+      if (!b.emails.some((e) => aEmails.has(e.email.toLowerCase()))) return true;
+    }
+    return false;
+  };
+
   const registerIndices = (rec: BusinessContactRecord) => {
     for (const e of rec.emails) {
       emailIndex.set(e.email.toLowerCase(), rec);
@@ -3276,7 +3339,7 @@ export function mergeAndDeduplicateRecords(
       phoneIndex.set(p.e164, rec);
     }
     const normName = rec.businessName.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (normName && !normName.includes('contact')) {
+    if (normName && !isAutoGeneratedName(rec.businessName)) {
       nameCityIndex.set(`${normName}::${rec.city.toLowerCase()}`, rec);
     }
   };
@@ -3285,7 +3348,7 @@ export function mergeAndDeduplicateRecords(
   for (const rec of all) {
     const normName = rec.businessName.toLowerCase().replace(/[^a-z0-9]/g, '');
     const nameKey =
-      normName && !normName.includes('contact')
+      normName && !isAutoGeneratedName(rec.businessName)
         ? `${normName}::${rec.city.toLowerCase()}`
         : '';
 
@@ -3301,7 +3364,10 @@ export function mergeAndDeduplicateRecords(
       }
     }
     if (!existing && nameKey) {
-      existing = nameCityIndex.get(nameKey);
+      const candidate = nameCityIndex.get(nameKey);
+      if (candidate && !hasDisjointContacts(candidate, rec)) {
+        existing = candidate;
+      }
     }
 
     if (!existing) {
@@ -3447,6 +3513,14 @@ export function filterAndAnalyzeContacts(
     hospitality_retail: 0,
     education_lifestyle: 0,
   };
+  const filteredSectorBreakdown: Record<IndustrySectorId, number> = {
+    healthcare: 0,
+    home_trades: 0,
+    professional_b2b: 0,
+    technology_corp: 0,
+    hospitality_retail: 0,
+    education_lifestyle: 0,
+  };
 
   let recordsWithBoth = 0;
   let recordsWithCoords = 0;
@@ -3463,6 +3537,7 @@ export function filterAndAnalyzeContacts(
   }
 
   for (const r of filteredRecords) {
+    filteredSectorBreakdown[r.sector] = (filteredSectorBreakdown[r.sector] || 0) + 1;
     if (r.emails.length > 0 && r.phones.length > 0) recordsWithBoth++;
     if (r.latitude !== null && r.longitude !== null) recordsWithCoords++;
     if (r.website) recordsWithWeb++;
@@ -3504,6 +3579,7 @@ export function filterAndAnalyzeContacts(
       recordsWithCoordinates: recordsWithCoords,
       recordsWithWebsite: recordsWithWeb,
       sectorBreakdown,
+      filteredSectorBreakdown,
       executionTimeMs: Math.max(
         0.1,
         Math.round((performance.now() - startTime) * 100) / 100
@@ -3784,6 +3860,61 @@ export function exportBusinessContactsCsv(
   );
 }
 
+export function exportBusinessContactsCrmCsv(
+  records: BusinessContactRecord[],
+  mxStatusMap?: Record<string, boolean | undefined>
+): string {
+  const headers = [
+    'Company Name',
+    'Website Domain',
+    'Primary Email',
+    'MX Status',
+    'Phone (E.164)',
+    'WhatsApp URL',
+    'Category',
+    'City',
+    'Country',
+    'Street Address',
+    'Lead Score',
+  ];
+
+  const rows = records.map((r) => {
+    const primaryDomain = r.emails[0]?.domain?.toLowerCase() || '';
+    const mxVal =
+      primaryDomain && mxStatusMap && primaryDomain in mxStatusMap
+        ? mxStatusMap[primaryDomain]
+          ? 'Verified'
+          : 'No MX'
+        : primaryDomain
+          ? 'Unchecked'
+          : '';
+    const cleanWebsiteDomain = r.website
+      ? r.website.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0]
+      : primaryDomain;
+    return [
+      r.businessName,
+      cleanWebsiteDomain,
+      r.emails[0]?.email || '',
+      mxVal,
+      r.phones[0]?.e164 || '',
+      r.phones[0]?.whatsappUrl || '',
+      r.professionLabel,
+      r.city,
+      r.country,
+      r.streetAddress,
+      r.completenessScore,
+    ];
+  });
+
+  return (
+    '\uFEFF' +
+    [
+      headers.map(escapeCsvField).join(','),
+      ...rows.map((row) => row.map(escapeCsvField).join(',')),
+    ].join('\r\n')
+  );
+}
+
 export function exportBusinessContactsJson(
   result: ContactExtractionResult
 ): string {
@@ -3925,8 +4056,10 @@ function buildWorksheetXml(rows: Array<Array<string | number>>): string {
           if (typeof val === 'number' && Number.isFinite(val)) {
             return `<c r="${cellRef}"><v>${val}</v></c>`;
           }
-          const safeStr = escapeXml(sanitizeSpreadsheetCell(val));
-          return `<c r="${cellRef}" t="inlineStr"><is><t>${safeStr}</t></is></c>`;
+          const rawSafe = sanitizeSpreadsheetCell(val);
+          const safeStr = escapeXml(rawSafe);
+          const spaceAttr = /^\s|\s$/.test(rawSafe) ? ' xml:space="preserve"' : '';
+          return `<c r="${cellRef}" t="inlineStr"><is><t${spaceAttr}>${safeStr}</t></is></c>`;
         })
         .join('');
       return `<row r="${rIdx + 1}">${cells}</row>`;
@@ -3989,23 +4122,35 @@ export function exportBusinessContactsXlsx(
       result.metrics.recordsWithCoordinates,
     ],
     [],
-    ['Industry Sector', 'Discovered Count'],
-    [INDUSTRY_SECTOR_LABELS.healthcare, result.metrics.sectorBreakdown.healthcare],
-    [INDUSTRY_SECTOR_LABELS.home_trades, result.metrics.sectorBreakdown.home_trades],
+    ['Industry Sector', 'Filtered Count', 'Total Discovered'],
+    [
+      INDUSTRY_SECTOR_LABELS.healthcare,
+      result.metrics.filteredSectorBreakdown.healthcare,
+      result.metrics.sectorBreakdown.healthcare,
+    ],
+    [
+      INDUSTRY_SECTOR_LABELS.home_trades,
+      result.metrics.filteredSectorBreakdown.home_trades,
+      result.metrics.sectorBreakdown.home_trades,
+    ],
     [
       INDUSTRY_SECTOR_LABELS.professional_b2b,
+      result.metrics.filteredSectorBreakdown.professional_b2b,
       result.metrics.sectorBreakdown.professional_b2b,
     ],
     [
       INDUSTRY_SECTOR_LABELS.technology_corp,
+      result.metrics.filteredSectorBreakdown.technology_corp,
       result.metrics.sectorBreakdown.technology_corp,
     ],
     [
       INDUSTRY_SECTOR_LABELS.hospitality_retail,
+      result.metrics.filteredSectorBreakdown.hospitality_retail,
       result.metrics.sectorBreakdown.hospitality_retail,
     ],
     [
       INDUSTRY_SECTOR_LABELS.education_lifestyle,
+      result.metrics.filteredSectorBreakdown.education_lifestyle,
       result.metrics.sectorBreakdown.education_lifestyle,
     ],
   ];
@@ -4309,3 +4454,4 @@ export const SAMPLE_BUSINESS_DATASETS: SampleBusinessDataset[] = [
     ].join('\n'),
   },
 ];
+// END OF FILE: lib/localBusinessContactEngine.ts
