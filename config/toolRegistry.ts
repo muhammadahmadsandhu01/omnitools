@@ -24,6 +24,7 @@ import InvoiceGenerator from '@/components/tools/InvoiceGenerator';
 import JsonFormatter from '@/components/tools/JsonFormatter';
 import OpenapiToTypescript from '@/components/tools/OpenapiToTypescript';
 import SvgOptimizer from '@/components/tools/SvgOptimizer';
+import YamlJsonConverter from '@/components/tools/YamlJsonConverter';
 import CronExpressionGenerator from '@/components/tools/CronExpressionGenerator';
 import PasswordGenerator from '@/components/tools/PasswordGenerator';
 import JsonConverter from '@/components/tools/JsonConverter';
@@ -82,6 +83,7 @@ import McpAiToolSchemaBuilderSeo from '@/components/seo/McpAiToolSchemaBuilderSe
 import CspSecurityHeadersBuilderSeo from '@/components/seo/CspSecurityHeadersBuilderSeo';
 import OpenapiToTypescriptSeo from '@/components/seo/OpenapiToTypescriptSeo';
 import SvgOptimizerSeo from '@/components/seo/SvgOptimizerSeo';
+import YamlJsonConverterSeo from '@/components/seo/YamlJsonConverterSeo';
 import CronExpressionGeneratorSeo from '@/components/seo/CronExpressionGeneratorSeo';
 import PasswordGeneratorSeo from '@/components/seo/PasswordGeneratorSeo';
 import JsonConverterSeo from '@/components/seo/JsonConverterSeo';
@@ -231,6 +233,7 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'mcp-schema-builder': McpAiToolSchemaBuilder, // Alias
   'ai-tool-schema-generator': McpAiToolSchemaBuilder, // Alias
   'openai-function-schema-builder': McpAiToolSchemaBuilder, // Alias
+  'yaml-json-converter': YamlJsonConverter,
 
   // Document
   'pdf-merge-split': PdfMergeSplit,
@@ -421,6 +424,7 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'mcp-schema-builder': McpAiToolSchemaBuilderSeo, // Alias
   'ai-tool-schema-generator': McpAiToolSchemaBuilderSeo, // Alias
   'openai-function-schema-builder': McpAiToolSchemaBuilderSeo, // Alias
+  'yaml-json-converter': YamlJsonConverterSeo,
 
   // Document
   'pdf-merge-split': PdfMergeSplitSeo,

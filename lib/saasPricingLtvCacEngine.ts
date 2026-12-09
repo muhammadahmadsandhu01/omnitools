@@ -1,19 +1,20 @@
 /**
- * KivaroTools Client-Side SaaS Pricing Tier, AI COGS Margin & LTV:CAC Payback Modeler Engine (v1.1)
+ * KivaroTools Client-Side SaaS Pricing Tier, AI COGS Margin & LTV:CAC Payback Modeler Engine (v1.2)
  *
  * 100% browser-local CFO unit economics & AI inference COGS engine:
  * - 4-Tier Hybrid Pricing (Free + Starter + Pro + Enterprise) with Free-User Subsidy Allocation
- * - Bottom-Up AI Token COGS: Input/Output Tokens, Prompt Cache Hit Rate %, Hybrid Model Routing
+ * - Bottom-Up AI Token COGS: Input/Output Tokens, Prompt Cache Hit Rate %, Cache Discount %, Hybrid Model Routing
  * - API Price Shock Stress Test (+0% to +200%) & Model-Comparison Sensitivity Matrix
+ * - 5-Lever CFO Impact Ranker & Max Affordable CAC for 3:1 LTV:CAC
  * - P50 Median vs. P90 Heavy-User ("Whale") Profitability & Exact Break-Even Request Solver
  * - Payment Processor Fees (Stripe vs. Merchant of Record / Paddle) + VAT/GST Inclusive Stripping
- * - True Gross-Margin LTV, LTV:CAC Ratio, CAC Payback Months, NRR, Annual Prepay Boost & 24-Month Cohort Cash Flow
- * - Investor-Ready 3-Sheet Excel (.xlsx), RFC-4180 CSV & JSON Exporter (CWE-1236 Safe)
+ * - True Gross-Margin LTV (with optional LTV Horizon Cap), LTV:CAC Ratio, CAC Payback Months,
+ *   Cash-Collection Annual Prepay Payback, NRR & 24-Month Cohort Cash Flow
+ * - Investor-Ready 3-Sheet Excel (.xlsx, dynamically imported), RFC-4180 CSV & JSON Exporter (CWE-1236 Safe)
+ * - Client-Side URL Hash Serializer & Safe JSON Model Importer
  *
  * Zero server uploads. Zero React dependencies. Deterministic math.
  */
-
-import * as XLSX from 'xlsx';
 
 // ============================================================================
 // 1. TYPES & INTERFACES
@@ -62,6 +63,7 @@ export interface SaasModelInput {
     sharedInfraMonthly: number; // Hosting, DB, CDN, vector DB fixed monthly COGS
     cacPerPaidCustomer: number; // Blended Customer Acquisition Cost
     targetGrossMarginPct: number; // Target margin threshold (e.g., 70%)
+    ltvHorizonMonths?: number; // Optional LTV cap in months (0 or omitted = uncapped, preserves default)
     ai: AiInferenceConfig;
     tiers: SaasPricingTierInput[];
 }
@@ -85,6 +87,7 @@ export interface TierEconomicsResult {
     isP90Underwater: boolean;
     breakEvenTasksPerMonth: number | null; // Tasks at which user becomes loss-making
     recommendedPriceForTargetMargin: number;
+    isTargetMarginAchievable: boolean; // False when targetGm + feePct*vatDivisor >= 95%
     tierMonthlyGrossProfit: number;
     tierLtv: number;
     tierLtvCacRatio: number;
@@ -111,6 +114,20 @@ export interface ModelSensitivityRow {
     paybackMonths: number | null;
 }
 
+export interface LeverImpactRow {
+    id: 'price_up_15' | 'churn_down_1' | 'routing_up_20' | 'cache_up_20' | 'cac_down_20';
+    label: string;
+    description: string;
+    newGrossMarginPct: number;
+    deltaGrossMarginPct: number;
+    newLtv: number;
+    deltaLtv: number;
+    newLtvCacRatio: number;
+    deltaLtvCacRatio: number;
+    newPaybackMonths: number | null;
+    deltaPaybackMonths: number | null;
+}
+
 export interface SaasEconomicsReport {
     totalUsers: number;
     paidUsers: number;
@@ -127,6 +144,8 @@ export interface SaasEconomicsReport {
     blendedNrrAnnualPct: number;
     blendedLtv: number;
     ltvCacRatio: number;
+    isOrganicZeroCac: boolean;
+    maxAffordableCacFor3x: number;
     cacPaybackMonths: number | null;
     effectivePaybackWithAnnualPrepay: number | null;
     costPerAiTask: number;
@@ -136,6 +155,7 @@ export interface SaasEconomicsReport {
     tierResults: TierEconomicsResult[];
     cohort24Months: CohortMonthPoint[];
     modelSensitivity: ModelSensitivityRow[];
+    leverImpacts: LeverImpactRow[];
 }
 
 export type SaasPresetId = 'ai_writing_saas' | 'b2b_devtools' | 'enterprise_vertical_ai' | 'micro_saas';
@@ -210,6 +230,7 @@ export function createSaasPreset(presetId: SaasPresetId = 'ai_writing_saas'): Sa
             sharedInfraMonthly: 650,
             cacPerPaidCustomer: 380,
             targetGrossMarginPct: 75,
+            ltvHorizonMonths: 0,
             ai: {
                 inputTokensPerTask: 6000,
                 outputTokensPerTask: 1200,
@@ -247,6 +268,7 @@ export function createSaasPreset(presetId: SaasPresetId = 'ai_writing_saas'): Sa
             sharedInfraMonthly: 2400,
             cacPerPaidCustomer: 2200,
             targetGrossMarginPct: 70,
+            ltvHorizonMonths: 0,
             ai: {
                 inputTokensPerTask: 12000,
                 outputTokensPerTask: 2000,
@@ -284,6 +306,7 @@ export function createSaasPreset(presetId: SaasPresetId = 'ai_writing_saas'): Sa
             sharedInfraMonthly: 120,
             cacPerPaidCustomer: 65,
             targetGrossMarginPct: 80,
+            ltvHorizonMonths: 0,
             ai: {
                 inputTokensPerTask: 2000,
                 outputTokensPerTask: 500,
@@ -321,6 +344,7 @@ export function createSaasPreset(presetId: SaasPresetId = 'ai_writing_saas'): Sa
         sharedInfraMonthly: 450,
         cacPerPaidCustomer: 180,
         targetGrossMarginPct: 70,
+        ltvHorizonMonths: 0,
         ai: {
             inputTokensPerTask: 4000,
             outputTokensPerTask: 800,
@@ -404,10 +428,58 @@ function getProcessorFees(input: SaasModelInput, usdToLocalFx: number): { pct: n
     return { pct: preset.pct, fixed: preset.fixed * usdToLocalFx };
 }
 
+/**
+ * Cash-collection schedule for effective CAC payback with annual prepay (B-01 fix).
+ * Month 1 collects 12 months of GP from annual subscribers plus 1 month from monthly subscribers.
+ * Months 2–12 collect only from the monthly cohort (no double-counting annual subscribers).
+ * Month 13, 25, ... add retained annual renewals.
+ */
+function computeEffectiveCashPaybackMonths(
+    cac: number,
+    monthlyGpPerPaidUser: number,
+    annualShare: number,
+    monthlyChurnPct: number,
+    standardPaybackMonths: number | null
+): number | null {
+    if (monthlyGpPerPaidUser <= 0) return null;
+    if (cac <= 0) return 0;
+    if (annualShare <= 0) return standardPaybackMonths;
+
+    const month1Cash = (annualShare * 12 + (1 - annualShare)) * monthlyGpPerPaidUser;
+    if (month1Cash >= cac) {
+        const fractional = cac / month1Cash;
+        return standardPaybackMonths !== null ? Math.min(standardPaybackMonths, fractional) : fractional;
+    }
+
+    let cumCash = month1Cash;
+    const monthlyRetention = Math.max(0, 1 - monthlyChurnPct / 100);
+    const maxMonths = 120;
+
+    for (let m = 2; m <= maxMonths; m++) {
+        const monthlyCohortCash = (1 - annualShare) * monthlyGpPerPaidUser;
+        const isAnnualRenewal = (m - 1) % 12 === 0;
+        const annualRenewalCash = isAnnualRenewal
+            ? annualShare * Math.pow(monthlyRetention, m - 1) * 12 * monthlyGpPerPaidUser
+            : 0;
+        const deltaCash = monthlyCohortCash + annualRenewalCash;
+
+        if (deltaCash > 0 && cumCash + deltaCash >= cac) {
+            const needed = cac - cumCash;
+            const exactMonth = isAnnualRenewal && annualRenewalCash >= needed
+                ? m
+                : (m - 1) + Math.min(1, needed / deltaCash);
+            return standardPaybackMonths !== null ? Math.min(standardPaybackMonths, exactMonth) : exactMonth;
+        }
+        cumCash += deltaCash;
+    }
+
+    return standardPaybackMonths;
+}
+
 function evaluateCoreEconomics(
     input: SaasModelInput,
     overridePrimaryModel?: { inputPer1M: number; outputPer1M: number }
-): Omit<SaasEconomicsReport, 'modelSensitivity'> {
+): Omit<SaasEconomicsReport, 'modelSensitivity' | 'leverImpacts'> {
     const warnings: string[] = [];
     const effectiveUsdToLocalFx = resolveUsdToLocalFx(input);
     const costPerAiTask = computeCostPerAiTask(input.ai, overridePrimaryModel, effectiveUsdToLocalFx);
@@ -424,6 +496,10 @@ function evaluateCoreEconomics(
     const annualDisc = Math.min(0.6, Math.max(0, input.annualDiscountPct / 100));
     const vatDivisor = 1 + Math.max(0, input.vatIncludedPct) / 100;
     const targetGmFrac = Math.min(0.95, Math.max(0.1, input.targetGrossMarginPct / 100));
+    const ltvHorizonCap =
+        typeof input.ltvHorizonMonths === 'number' && Number.isFinite(input.ltvHorizonMonths) && input.ltvHorizonMonths > 0
+            ? input.ltvHorizonMonths
+            : 0;
 
     let totalMrr = 0;
     let totalMonthlyCogs = 0;
@@ -431,6 +507,7 @@ function evaluateCoreEconomics(
     let paidOnlyCogs = 0;
     let weightedChurnNum = 0;
     let weightedExpansionNum = 0;
+    let unachievableMarginWarned = false;
 
     const tierResults: TierEconomicsResult[] = input.tiers.map((tier) => {
         const users = Math.max(0, tier.users);
@@ -485,12 +562,20 @@ function evaluateCoreEconomics(
         const nonFeeCogsP50 = aiCostPerUserP50 + infraPerUser + Math.max(0, tier.supportCostPerUser);
         const annualDiscountFactor = Math.max(0.1, 1 - annualShare * annualDisc);
         const denom = 1 - targetGmFrac - (feePct / 100) * vatDivisor;
+        const isTargetMarginAchievable = isFree || denom > 0.05;
         const recommendedPriceForTargetMargin =
             isFree
                 ? 0
-                : denom > 0.05
+                : isTargetMarginAchievable
                     ? round2((((nonFeeCogsP50 + monthlyFixedFee) / denom) * vatDivisor) / annualDiscountFactor)
                     : round2(tier.monthlyPrice * 2);
+
+        if (!isFree && !isTargetMarginAchievable && !unachievableMarginWarned) {
+            unachievableMarginWarned = true;
+            warnings.push(
+                `Target Gross Margin (${input.targetGrossMarginPct}%) is mathematically unachievable with a ${round2(feePct)}% payment fee and ${round2(input.vatIncludedPct)}% VAT — lower Target GM or switch payment processor.`
+            );
+        }
 
         const tierMonthlyCogs = totalCogsPerUserP50 * users;
         const tierMonthlyGrossProfit = grossMrr - tierMonthlyCogs;
@@ -506,8 +591,9 @@ function evaluateCoreEconomics(
         }
 
         const tierChurnFrac = Math.max(0.001, tier.monthlyChurnPct / 100);
+        const tierLifespanMonths = ltvHorizonCap > 0 ? Math.min(1 / tierChurnFrac, ltvHorizonCap) : 1 / tierChurnFrac;
         const tierGmPerUser = Math.max(0, effectiveMonthlyPrice - totalCogsPerUserP50);
-        const tierLtv = isFree ? 0 : tierGmPerUser / tierChurnFrac;
+        const tierLtv = isFree ? 0 : tierGmPerUser * tierLifespanMonths;
         const tierLtvCacRatio =
             !isFree && input.cacPerPaidCustomer > 0 ? tierLtv / input.cacPerPaidCustomer : 0;
         const tierPaybackMonths =
@@ -538,6 +624,7 @@ function evaluateCoreEconomics(
             isP90Underwater,
             breakEvenTasksPerMonth,
             recommendedPriceForTargetMargin,
+            isTargetMarginAchievable,
             tierMonthlyGrossProfit: round2(tierMonthlyGrossProfit),
             tierLtv: round2(tierLtv),
             tierLtvCacRatio: round2(tierLtvCacRatio),
@@ -551,37 +638,44 @@ function evaluateCoreEconomics(
     const blendedGrossMarginPct = totalMrr > 0 ? (totalMonthlyGrossProfit / totalMrr) * 100 : 0;
     const paidOnlyGrossMarginPct = totalMrr > 0 ? ((totalMrr - paidOnlyCogs) / totalMrr) * 100 : 0;
 
-    const blendedMonthlyChurnPct = totalMrr > 0 ? weightedChurnNum / totalMrr : 3.0;
+    // B-05 fix: Do not fabricate 3.0% churn / 69.4% NRR when there are zero paid users
+    const blendedMonthlyChurnPct = totalMrr > 0 ? weightedChurnNum / totalMrr : 0;
     const blendedMonthlyExpansionPct = totalMrr > 0 ? weightedExpansionNum / totalMrr : 0;
-    const monthlyNetRetentionFactor = Math.max(0.5, 1 - blendedMonthlyChurnPct / 100 + blendedMonthlyExpansionPct / 100);
-    const blendedNrrAnnualPct = Math.pow(monthlyNetRetentionFactor, 12) * 100;
+    const monthlyNetRetentionFactor =
+        totalMrr > 0
+            ? Math.max(0.5, 1 - blendedMonthlyChurnPct / 100 + blendedMonthlyExpansionPct / 100)
+            : 0;
+    const blendedNrrAnnualPct = totalMrr > 0 ? Math.pow(monthlyNetRetentionFactor, 12) * 100 : 0;
 
     const monthlyGpPerPaidUser = paidUsers > 0 ? totalMonthlyGrossProfit / paidUsers : 0;
+    const blendedLifespanMonths =
+        blendedMonthlyChurnPct > 0
+            ? ltvHorizonCap > 0
+                ? Math.min(1 / (blendedMonthlyChurnPct / 100), ltvHorizonCap)
+                : 1 / (blendedMonthlyChurnPct / 100)
+            : 0;
     const blendedLtv =
-        monthlyGpPerPaidUser > 0 && blendedMonthlyChurnPct > 0
-            ? monthlyGpPerPaidUser / (blendedMonthlyChurnPct / 100)
+        monthlyGpPerPaidUser > 0 && blendedLifespanMonths > 0
+            ? monthlyGpPerPaidUser * blendedLifespanMonths
             : 0;
 
+    const isOrganicZeroCac = input.cacPerPaidCustomer <= 0 && blendedLtv > 0;
     const ltvCacRatio =
         input.cacPerPaidCustomer > 0 ? blendedLtv / input.cacPerPaidCustomer : 0;
+    const maxAffordableCacFor3x = round2(blendedLtv / 3);
     const cacPaybackMonths =
         monthlyGpPerPaidUser > 0 ? input.cacPerPaidCustomer / monthlyGpPerPaidUser : null;
 
-    // Annual prepay cash-flow boost: Month-1 upfront cash collected reduces cash payback period
-    const month1UpfrontBoost = annualShare * blendedArpa * 11 * Math.max(0, blendedGrossMarginPct / 100);
-    const remainingCacAfterM1 = Math.max(0, input.cacPerPaidCustomer - month1UpfrontBoost);
-    const rawEffectivePayback =
-        monthlyGpPerPaidUser > 0
-            ? cacPaybackMonths !== null && cacPaybackMonths <= 1
-                ? cacPaybackMonths
-                : Math.max(1, remainingCacAfterM1 / monthlyGpPerPaidUser)
-            : null;
-    const effectivePaybackWithAnnualPrepay =
-        rawEffectivePayback !== null && cacPaybackMonths !== null
-            ? Math.min(cacPaybackMonths, rawEffectivePayback)
-            : rawEffectivePayback;
+    // B-01 fix: Exact cash-collection annual prepay payback schedule
+    const effectivePaybackWithAnnualPrepay = computeEffectiveCashPaybackMonths(
+        input.cacPerPaidCustomer,
+        monthlyGpPerPaidUser,
+        annualShare,
+        blendedMonthlyChurnPct,
+        cacPaybackMonths
+    );
 
-    if (blendedGrossMarginPct < input.targetGrossMarginPct) {
+    if (paidUsers > 0 && blendedGrossMarginPct < input.targetGrossMarginPct) {
         warnings.push(
             `Blended Gross Margin (${round2(blendedGrossMarginPct)}%) is below your ${input.targetGrossMarginPct}% target — consider routing more tasks to a faster model or raising Starter/Pro prices.`
         );
@@ -597,8 +691,8 @@ function evaluateCoreEconomics(
     let cumulativeGp = 0;
     const cogsPerPaidUser = paidUsers > 0 ? totalMonthlyCogs / paidUsers : 0;
     for (let m = 1; m <= 24; m++) {
-        const survival = Math.pow(1 - blendedMonthlyChurnPct / 100, m - 1);
-        const expansion = Math.pow(1 + blendedMonthlyExpansionPct / 100, m - 1);
+        const survival = totalMrr > 0 ? Math.pow(1 - blendedMonthlyChurnPct / 100, m - 1) : 0;
+        const expansion = totalMrr > 0 ? Math.pow(1 + blendedMonthlyExpansionPct / 100, m - 1) : 0;
         const rev = blendedArpa * survival * expansion;
         const cogs = cogsPerPaidUser * survival * expansion;
         const gp = rev - cogs;
@@ -614,22 +708,24 @@ function evaluateCoreEconomics(
         });
     }
 
-    // Grade calculation (Investor CFO Rubric)
+    // Grade calculation (Investor CFO Rubric — B-02 fix for organic $0 CAC)
     let gradeScore = 0;
-    if (blendedGrossMarginPct >= 75) gradeScore += 35;
-    else if (blendedGrossMarginPct >= 65) gradeScore += 28;
-    else if (blendedGrossMarginPct >= 50) gradeScore += 18;
-    else if (blendedGrossMarginPct >= 30) gradeScore += 8;
+    if (paidUsers > 0) {
+        if (blendedGrossMarginPct >= 75) gradeScore += 35;
+        else if (blendedGrossMarginPct >= 65) gradeScore += 28;
+        else if (blendedGrossMarginPct >= 50) gradeScore += 18;
+        else if (blendedGrossMarginPct >= 30) gradeScore += 8;
 
-    if (ltvCacRatio >= 5) gradeScore += 35;
-    else if (ltvCacRatio >= 3) gradeScore += 28;
-    else if (ltvCacRatio >= 2) gradeScore += 16;
-    else if (ltvCacRatio >= 1) gradeScore += 6;
+        if (isOrganicZeroCac || ltvCacRatio >= 5) gradeScore += 35;
+        else if (ltvCacRatio >= 3) gradeScore += 28;
+        else if (ltvCacRatio >= 2) gradeScore += 16;
+        else if (ltvCacRatio >= 1) gradeScore += 6;
 
-    if (cacPaybackMonths !== null && cacPaybackMonths <= 6) gradeScore += 30;
-    else if (cacPaybackMonths !== null && cacPaybackMonths <= 12) gradeScore += 24;
-    else if (cacPaybackMonths !== null && cacPaybackMonths <= 18) gradeScore += 14;
-    else if (cacPaybackMonths !== null && cacPaybackMonths <= 24) gradeScore += 6;
+        if (cacPaybackMonths !== null && cacPaybackMonths <= 6) gradeScore += 30;
+        else if (cacPaybackMonths !== null && cacPaybackMonths <= 12) gradeScore += 24;
+        else if (cacPaybackMonths !== null && cacPaybackMonths <= 18) gradeScore += 14;
+        else if (cacPaybackMonths !== null && cacPaybackMonths <= 24) gradeScore += 6;
+    }
 
     let healthGrade: SaasEconomicsReport['healthGrade'] = 'F';
     if (gradeScore >= 92) healthGrade = 'A+';
@@ -654,6 +750,8 @@ function evaluateCoreEconomics(
         blendedNrrAnnualPct: round2(blendedNrrAnnualPct),
         blendedLtv: round2(blendedLtv),
         ltvCacRatio: round2(ltvCacRatio),
+        isOrganicZeroCac,
+        maxAffordableCacFor3x,
         cacPaybackMonths: cacPaybackMonths !== null ? round2(cacPaybackMonths) : null,
         effectivePaybackWithAnnualPrepay:
             effectivePaybackWithAnnualPrepay !== null ? round2(effectivePaybackWithAnnualPrepay) : null,
@@ -666,8 +764,98 @@ function evaluateCoreEconomics(
     };
 }
 
+function computeLeverImpacts(
+    input: SaasModelInput,
+    base: Omit<SaasEconomicsReport, 'modelSensitivity' | 'leverImpacts'>
+): LeverImpactRow[] {
+    const scenarios: Array<{
+        id: LeverImpactRow['id'];
+        label: string;
+        description: string;
+        mutate: (src: SaasModelInput) => SaasModelInput;
+    }> = [
+            {
+                id: 'price_up_15',
+                label: '+15% Paid Tier Prices',
+                description: 'Raise listed monthly prices across all paid tiers by 15%.',
+                mutate: (src) => ({
+                    ...src,
+                    tiers: src.tiers.map((t) =>
+                        t.id === 'free' ? t : { ...t, monthlyPrice: round2(t.monthlyPrice * 1.15) }
+                    ),
+                }),
+            },
+            {
+                id: 'churn_down_1',
+                label: '-1.0% Monthly Churn',
+                description: 'Reduce monthly logo churn by 1 percentage point (floor 0.1%).',
+                mutate: (src) => ({
+                    ...src,
+                    tiers: src.tiers.map((t) =>
+                        t.id === 'free' ? t : { ...t, monthlyChurnPct: Math.max(0.1, round2(t.monthlyChurnPct - 1.0)) }
+                    ),
+                }),
+            },
+            {
+                id: 'routing_up_20',
+                label: '+20% Fast-Model Routing',
+                description: 'Route 20% more AI tasks to your cheaper fast/mini model (max 100%).',
+                mutate: (src) => ({
+                    ...src,
+                    ai: { ...src.ai, routingCheapSharePct: Math.min(100, src.ai.routingCheapSharePct + 20) },
+                }),
+            },
+            {
+                id: 'cache_up_20',
+                label: '+20% Prompt Cache Hit Rate',
+                description: 'Increase prompt cache hit rate by 20 percentage points (max 95%).',
+                mutate: (src) => ({
+                    ...src,
+                    ai: { ...src.ai, promptCacheHitPct: Math.min(95, src.ai.promptCacheHitPct + 20) },
+                }),
+            },
+            {
+                id: 'cac_down_20',
+                label: '-20% Acquisition Cost (CAC)',
+                description: 'Lower blended CAC per paid customer by 20%.',
+                mutate: (src) => ({
+                    ...src,
+                    cacPerPaidCustomer: round2(src.cacPerPaidCustomer * 0.8),
+                }),
+            },
+        ];
+
+    return scenarios
+        .map((sc) => {
+            const sim = evaluateCoreEconomics(sc.mutate(input));
+            const deltaPayback =
+                sim.cacPaybackMonths !== null && base.cacPaybackMonths !== null
+                    ? round2(sim.cacPaybackMonths - base.cacPaybackMonths)
+                    : null;
+            return {
+                id: sc.id,
+                label: sc.label,
+                description: sc.description,
+                newGrossMarginPct: sim.blendedGrossMarginPct,
+                deltaGrossMarginPct: round2(sim.blendedGrossMarginPct - base.blendedGrossMarginPct),
+                newLtv: sim.blendedLtv,
+                deltaLtv: round2(sim.blendedLtv - base.blendedLtv),
+                newLtvCacRatio: sim.ltvCacRatio,
+                deltaLtvCacRatio: round2(sim.ltvCacRatio - base.ltvCacRatio),
+                newPaybackMonths: sim.cacPaybackMonths,
+                deltaPaybackMonths: deltaPayback,
+            };
+        })
+        .sort((a, b) => {
+            if (base.isOrganicZeroCac) {
+                return b.deltaGrossMarginPct - a.deltaGrossMarginPct || b.deltaLtv - a.deltaLtv;
+            }
+            return b.deltaLtvCacRatio - a.deltaLtvCacRatio || b.deltaGrossMarginPct - a.deltaGrossMarginPct;
+        });
+}
+
 /**
- * Main entry point: runs complete multi-tier unit economics + 4-model sensitivity matrix.
+ * Main entry point: runs complete multi-tier unit economics + 4-model sensitivity matrix + 5-lever CFO ranker.
  */
 export function runSaasPricingModel(input: SaasModelInput): SaasEconomicsReport {
     const core = evaluateCoreEconomics(input);
@@ -687,15 +875,157 @@ export function runSaasPricingModel(input: SaasModelInput): SaasEconomicsReport 
         };
     });
 
+    const leverImpacts = computeLeverImpacts(input, core);
+
     return {
         ...core,
         modelSensitivity,
+        leverImpacts,
     };
 }
 
 // ============================================================================
-// 4. 3-SHEET INVESTOR EXCEL (.XLSX), RFC-4180 CSV & JSON EXPORTERS
+// 4. SHAREABLE URL HASH & SAFE JSON MODEL IMPORTER (100% CLIENT-SIDE)
 // ============================================================================
+
+const VALID_CURRENCIES = new Set<string>(Object.keys(SAAS_CURRENCIES));
+const VALID_PROCESSORS = new Set<string>(['stripe_us', 'stripe_intl', 'mor_paddle', 'custom']);
+const TIER_IDS: ReadonlyArray<SaasPricingTierInput['id']> = ['free', 'starter', 'pro', 'enterprise'];
+
+function safeNum(val: unknown, fallback: number, min = 0, max = 1e9): number {
+    const n = typeof val === 'number' ? val : Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+}
+
+export function normalizeSaasModelInput(raw: unknown): SaasModelInput | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    const candidate = (obj.input && typeof obj.input === 'object' ? obj.input : obj) as Record<string, unknown>;
+    const fallback = createSaasPreset('ai_writing_saas');
+
+    const currency: SaasCurrencyCode =
+        typeof candidate.currency === 'string' && VALID_CURRENCIES.has(candidate.currency)
+            ? (candidate.currency as SaasCurrencyCode)
+            : fallback.currency;
+
+    const paymentProcessor: PaymentProcessorId =
+        typeof candidate.paymentProcessor === 'string' && VALID_PROCESSORS.has(candidate.paymentProcessor)
+            ? (candidate.paymentProcessor as PaymentProcessorId)
+            : fallback.paymentProcessor;
+
+    const rawAi = (candidate.ai && typeof candidate.ai === 'object' ? candidate.ai : {}) as Record<string, unknown>;
+    const rawTiers = Array.isArray(candidate.tiers) ? candidate.tiers : [];
+
+    const tiers: SaasPricingTierInput[] = TIER_IDS.map((tierId, idx) => {
+        const fbTier = fallback.tiers[idx];
+        const found = rawTiers.find(
+            (t) => t && typeof t === 'object' && (t as Record<string, unknown>).id === tierId
+        ) as Record<string, unknown> | undefined;
+        if (!found) return { ...fbTier };
+        return {
+            id: tierId,
+            name: typeof found.name === 'string' && found.name.trim() ? found.name.trim().slice(0, 40) : fbTier.name,
+            monthlyPrice: tierId === 'free' ? 0 : safeNum(found.monthlyPrice, fbTier.monthlyPrice, 0, 1e7),
+            users: Math.round(safeNum(found.users, fbTier.users, 0, 1e8)),
+            monthlyAiTasks: safeNum(found.monthlyAiTasks, fbTier.monthlyAiTasks, 0, 1e7),
+            p90Multiplier: safeNum(found.p90Multiplier, fbTier.p90Multiplier, 1, 100),
+            monthlyChurnPct: tierId === 'free' ? 0 : safeNum(found.monthlyChurnPct, fbTier.monthlyChurnPct, 0.1, 100),
+            expansionPct: tierId === 'free' ? 0 : safeNum(found.expansionPct, fbTier.expansionPct, 0, 100),
+            supportCostPerUser: safeNum(found.supportCostPerUser, fbTier.supportCostPerUser, 0, 1e6),
+        };
+    });
+
+    return {
+        currency,
+        currencySymbol: SAAS_CURRENCIES[currency],
+        usdToLocalFx: currency === 'USD' ? 1 : safeNum(candidate.usdToLocalFx, SAAS_REFERENCE_FX_PER_USD[currency], 0.0001, 1e6),
+        vatIncludedPct: safeNum(candidate.vatIncludedPct, fallback.vatIncludedPct, 0, 30),
+        paymentProcessor,
+        customFeePct: safeNum(candidate.customFeePct, fallback.customFeePct, 0, 25),
+        customFixedFee: safeNum(candidate.customFixedFee, fallback.customFixedFee, 0, 1e5),
+        annualBillingSharePct: safeNum(candidate.annualBillingSharePct, fallback.annualBillingSharePct, 0, 100),
+        annualDiscountPct: safeNum(candidate.annualDiscountPct, fallback.annualDiscountPct, 0, 60),
+        sharedInfraMonthly: safeNum(candidate.sharedInfraMonthly, fallback.sharedInfraMonthly, 0, 1e8),
+        cacPerPaidCustomer: safeNum(candidate.cacPerPaidCustomer, fallback.cacPerPaidCustomer, 0, 1e8),
+        targetGrossMarginPct: safeNum(candidate.targetGrossMarginPct, fallback.targetGrossMarginPct, 10, 95),
+        ltvHorizonMonths: safeNum(candidate.ltvHorizonMonths, 0, 0, 240),
+        ai: {
+            inputTokensPerTask: safeNum(rawAi.inputTokensPerTask, fallback.ai.inputTokensPerTask, 0, 1e7),
+            outputTokensPerTask: safeNum(rawAi.outputTokensPerTask, fallback.ai.outputTokensPerTask, 0, 1e7),
+            promptCacheHitPct: safeNum(rawAi.promptCacheHitPct, fallback.ai.promptCacheHitPct, 0, 95),
+            cacheDiscountPct: safeNum(rawAi.cacheDiscountPct, fallback.ai.cacheDiscountPct, 0, 95),
+            primaryModelName:
+                typeof rawAi.primaryModelName === 'string' && rawAi.primaryModelName.trim()
+                    ? rawAi.primaryModelName.trim().slice(0, 50)
+                    : fallback.ai.primaryModelName,
+            primaryInputPer1M: safeNum(rawAi.primaryInputPer1M, fallback.ai.primaryInputPer1M, 0, 1e5),
+            primaryOutputPer1M: safeNum(rawAi.primaryOutputPer1M, fallback.ai.primaryOutputPer1M, 0, 1e5),
+            routingCheapSharePct: safeNum(rawAi.routingCheapSharePct, fallback.ai.routingCheapSharePct, 0, 100),
+            cheapModelName:
+                typeof rawAi.cheapModelName === 'string' && rawAi.cheapModelName.trim()
+                    ? rawAi.cheapModelName.trim().slice(0, 50)
+                    : fallback.ai.cheapModelName,
+            cheapInputPer1M: safeNum(rawAi.cheapInputPer1M, fallback.ai.cheapInputPer1M, 0, 1e5),
+            cheapOutputPer1M: safeNum(rawAi.cheapOutputPer1M, fallback.ai.cheapOutputPer1M, 0, 1e5),
+            apiPriceShockPct: safeNum(rawAi.apiPriceShockPct, fallback.ai.apiPriceShockPct, 0, 500),
+        },
+        tiers,
+    };
+}
+
+export function parseImportedSaasJson(rawText: string): { input: SaasModelInput | null; error?: string } {
+    try {
+        const parsed: unknown = JSON.parse(rawText);
+        const normalized = normalizeSaasModelInput(parsed);
+        if (!normalized) {
+            return { input: null, error: 'JSON file does not contain a valid SaaS pricing model object.' };
+        }
+        return { input: normalized };
+    } catch {
+        return { input: null, error: 'Invalid JSON syntax. Please import a valid .json export from this tool.' };
+    }
+}
+
+export function encodeSaasModelToHash(input: SaasModelInput): string {
+    const json = JSON.stringify(input);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+    }
+    const base64Url = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return `#model=${base64Url}`;
+}
+
+export function decodeSaasModelFromHash(hash: string): SaasModelInput | null {
+    if (!hash || !hash.includes('model=')) return null;
+    try {
+        const raw = hash.split('model=')[1]?.split('&')[0];
+        if (!raw) return null;
+        const padded = raw.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((raw.length + 3) % 4);
+        const bin = atob(padded);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i);
+        }
+        const json = new TextDecoder().decode(bytes);
+        return normalizeSaasModelInput(JSON.parse(json));
+    } catch {
+        return null;
+    }
+}
+
+// ============================================================================
+// 5. 3-SHEET INVESTOR EXCEL (.XLSX, LAZY-LOADED), RFC-4180 CSV & JSON EXPORTERS
+// ============================================================================
+
+export interface ExportedSaasFile {
+    fileName: string;
+    mimeType: string;
+    textContent?: string;
+    binaryContent?: Uint8Array;
+}
 
 function formatCsvRow(cells: Array<string | number | null>): string {
     return cells
@@ -707,11 +1037,14 @@ function formatCsvRow(cells: Array<string | number | null>): string {
         .join(',');
 }
 
+/**
+ * Synchronous exporter for lightweight CSV and JSON formats (zero xlsx bundle cost).
+ */
 export function exportSaasEconomicsReport(
     input: SaasModelInput,
     report: SaasEconomicsReport,
-    format: 'xlsx' | 'csv' | 'json'
-): { fileName: string; mimeType: string; textContent?: string; binaryContent?: Uint8Array } {
+    format: 'csv' | 'json'
+): ExportedSaasFile {
     if (format === 'json') {
         return {
             fileName: 'saas_pricing_unit_economics.json',
@@ -720,58 +1053,71 @@ export function exportSaasEconomicsReport(
         };
     }
 
-    if (format === 'csv') {
-        const header = [
-            'Tier',
-            'Users',
-            'Effective_Net_Price',
-            'Monthly_MRR',
-            'AI_Cost_P50',
-            'AI_Cost_P90',
-            'Payment_Fee',
-            'Infra_Share',
-            'Support_COGS',
-            'Total_COGS_P50',
-            'Gross_Margin_%_P50',
-            'Gross_Margin_%_P90',
-            'Break_Even_Tasks',
-            'Recommended_Price',
-            'Tier_LTV',
-            'LTV_CAC_Ratio',
-            'Payback_Months',
-        ];
-        const rows = [
-            formatCsvRow(header),
-            ...report.tierResults.map((t) =>
-                formatCsvRow([
-                    t.name,
-                    t.users,
-                    t.effectiveMonthlyPrice,
-                    t.grossMrr,
-                    t.aiCostPerUserP50,
-                    t.aiCostPerUserP90,
-                    t.paymentFeePerUser,
-                    t.infraSharePerUser,
-                    t.supportCostPerUser,
-                    t.totalCogsPerUserP50,
-                    t.grossMarginPctP50,
-                    t.grossMarginPctP90,
-                    t.breakEvenTasksPerMonth ?? 'N/A',
-                    t.recommendedPriceForTargetMargin,
-                    t.tierLtv,
-                    t.tierLtvCacRatio,
-                    t.tierPaybackMonths ?? 'N/A',
-                ])
-            ),
-        ];
-        return {
-            fileName: 'saas_tier_economics.csv',
-            mimeType: 'text/csv;charset=utf-8;',
-            textContent: '\uFEFF' + rows.join('\r\n'),
-        };
+    const header = [
+        'Tier',
+        'Users',
+        'Effective_Net_Price',
+        'Monthly_MRR',
+        'AI_Cost_P50',
+        'AI_Cost_P90',
+        'Payment_Fee',
+        'Infra_Share',
+        'Support_COGS',
+        'Total_COGS_P50',
+        'Gross_Margin_%_P50',
+        'Gross_Margin_%_P90',
+        'Break_Even_Tasks',
+        'Recommended_Price',
+        'Tier_LTV',
+        'LTV_CAC_Ratio',
+        'Payback_Months',
+    ];
+    const rows = [
+        formatCsvRow(header),
+        ...report.tierResults.map((t) =>
+            formatCsvRow([
+                t.name,
+                t.users,
+                t.effectiveMonthlyPrice,
+                t.grossMrr,
+                t.aiCostPerUserP50,
+                t.aiCostPerUserP90,
+                t.paymentFeePerUser,
+                t.infraSharePerUser,
+                t.supportCostPerUser,
+                t.totalCogsPerUserP50,
+                t.grossMarginPctP50,
+                t.grossMarginPctP90,
+                t.breakEvenTasksPerMonth ?? 'N/A',
+                t.isTargetMarginAchievable ? t.recommendedPriceForTargetMargin : 'Unachievable',
+                t.tierLtv,
+                t.tierLtvCacRatio,
+                t.tierPaybackMonths ?? 'N/A',
+            ])
+        ),
+    ];
+    return {
+        fileName: 'saas_tier_economics.csv',
+        mimeType: 'text/csv;charset=utf-8;',
+        textContent: '\uFEFF' + rows.join('\r\n'),
+    };
+}
+
+/**
+ * Async exporter that dynamically loads SheetJS (`xlsx`) only when Excel export is requested,
+ * keeping ~400 KB+ out of the initial page bundle for faster mobile LCP.
+ * Sheet names remain identical to SEO/contract: Tier_Economics_COGS, 24Mo_Cohort_CashFlow, Executive_KPI_Summary.
+ */
+export async function exportSaasEconomicsReportAsync(
+    input: SaasModelInput,
+    report: SaasEconomicsReport,
+    format: 'xlsx' | 'csv' | 'json'
+): Promise<ExportedSaasFile> {
+    if (format === 'csv' || format === 'json') {
+        return exportSaasEconomicsReport(input, report, format);
     }
 
-    // 3-Sheet Investor Excel (.xlsx)
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
 
     const tierAoa: Array<Array<string | number>> = [
@@ -808,7 +1154,7 @@ export function exportSaasEconomicsReport(
             t.grossMarginPctP50,
             t.grossMarginPctP90,
             t.breakEvenTasksPerMonth ?? 'N/A',
-            t.recommendedPriceForTargetMargin,
+            t.isTargetMarginAchievable ? t.recommendedPriceForTargetMargin : 'Unachievable',
             t.tierLtv,
             t.tierLtvCacRatio,
             t.tierPaybackMonths ?? 'N/A',
@@ -836,7 +1182,7 @@ export function exportSaasEconomicsReport(
 
     const kpiAoa: Array<Array<string | number>> = [
         ['Executive SaaS KPI', 'Value'],
-        ['Currency', input.currency],
+        ['Currency', sanitizeCsvCell(input.currency)],
         ['USD to Local FX Rate', report.effectiveUsdToLocalFx],
         ['Health Grade', report.healthGrade],
         ['Total MRR', report.totalMrr],
@@ -850,12 +1196,13 @@ export function exportSaasEconomicsReport(
         ['Annualized Net Revenue Retention (NRR %)', report.blendedNrrAnnualPct],
         ['Blended Customer LTV', report.blendedLtv],
         ['CAC per Paid Customer', input.cacPerPaidCustomer],
-        ['LTV : CAC Ratio', report.ltvCacRatio],
+        ['Max Affordable CAC (3:1 LTV:CAC)', report.maxAffordableCacFor3x],
+        ['LTV : CAC Ratio', report.isOrganicZeroCac ? 'Organic (Zero CAC)' : report.ltvCacRatio],
         ['CAC Payback (Months)', report.cacPaybackMonths ?? 'N/A'],
         ['Effective Payback w/ Annual Prepay (Months)', report.effectivePaybackWithAnnualPrepay ?? 'N/A'],
     ];
     const wsKpi = XLSX.utils.aoa_to_sheet(kpiAoa);
-    wsKpi['!cols'] = [{ wch: 42 }, { wch: 20 }];
+    wsKpi['!cols'] = [{ wch: 44 }, { wch: 22 }];
     XLSX.utils.book_append_sheet(wb, wsKpi, 'Executive_KPI_Summary');
 
     const rawOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -865,3 +1212,4 @@ export function exportSaasEconomicsReport(
         binaryContent: new Uint8Array(rawOut),
     };
 }
+// END OF FILE: saasPricingLtvCacEngine.ts
