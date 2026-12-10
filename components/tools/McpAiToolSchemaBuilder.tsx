@@ -32,6 +32,7 @@ import {
     Info,
     ArrowDownToLine,
     Bug,
+    X,
 } from 'lucide-react';
 import {
     AI_TOOL_PRESETS,
@@ -171,17 +172,66 @@ function getUniqueSiblingName(siblings: SchemaPropertyNode[], basePrefix: string
     return `${basePrefix}_${idx}`;
 }
 
-function cloneNodeWithFreshIds(node: SchemaPropertyNode, suffixLabel: string): SchemaPropertyNode {
-    const stamp = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+function getUniqueCopyName(siblings: SchemaPropertyNode[], originalName: string): string {
+    const existing = new Set(siblings.map((s) => s.name.trim()));
+    const base = `${originalName.trim() || 'param'}_copy`;
+    if (!existing.has(base)) return base;
+    let idx = 2;
+    while (existing.has(`${base}_${idx}`)) {
+        idx++;
+    }
+    return `${base}_${idx}`;
+}
+
+function cloneNodeWithFreshIds(node: SchemaPropertyNode, overrideName?: string): SchemaPropertyNode {
+    const stamp = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
     return {
         ...node,
         id: `prop_${stamp}`,
-        name: `${node.name.trim() || 'param'}_${suffixLabel}`,
+        name: overrideName !== undefined ? overrideName : node.name,
         enumValues: node.enumValues ? [...node.enumValues] : undefined,
         children: node.children
-            ? node.children.map((ch, idx) => cloneNodeWithFreshIds(ch, `${idx + 1}`))
+            ? node.children.map((ch) => cloneNodeWithFreshIds(ch))
             : undefined,
     };
+}
+
+function getScrollBehavior(): ScrollBehavior {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            return 'auto';
+        }
+    }
+    return 'smooth';
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            // Fall through to execCommand fallback
+        }
+    }
+    if (typeof document === 'undefined') return false;
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+    } catch {
+        return false;
+    }
 }
 
 function findNodeIdByPath(nodes: SchemaPropertyNode[], targetPath: string, prefix = ''): string | null {
@@ -198,9 +248,19 @@ function findNodeIdByPath(nodes: SchemaPropertyNode[], targetPath: string, prefi
 }
 
 export default function McpAiToolSchemaBuilder() {
-    const [def, setDef] = useState<AiToolDefinition>(() => createDefaultAiToolDefinition());
-    const [past, setPast] = useState<AiToolDefinition[]>([]);
-    const [future, setFuture] = useState<AiToolDefinition[]>([]);
+    const [history, setHistory] = useState<{
+        past: AiToolDefinition[];
+        present: AiToolDefinition;
+        future: AiToolDefinition[];
+    }>(() => ({
+        past: [],
+        present: createDefaultAiToolDefinition(),
+        future: [],
+    }));
+    const def = history.present;
+    const past = history.past;
+    const future = history.future;
+    const [undoToast, setUndoToast] = useState<string | null>(null);
 
     const [activeTab, setActiveTab] = useState<WorkbenchTabId>('builder');
     const [exportTarget, setExportTarget] = useState<AiExportTargetId>('mcp_json');
@@ -271,7 +331,7 @@ export default function McpAiToolSchemaBuilder() {
         if (hash.startsWith('#tool=')) {
             const decoded = decodeAiToolFromShareToken(hash.slice(6));
             if (decoded) {
-                setDef(decoded);
+                setHistory({ past: [], present: decoded, future: [] });
                 const mock = generateMockToolCallPayload(decoded);
                 setPayloadText(mock);
                 setDebouncedPayloadText(mock);
@@ -282,39 +342,53 @@ export default function McpAiToolSchemaBuilder() {
         }
     }, []);
 
+    const showUndoToast = useCallback(
+        (message: string) => {
+            setUndoToast(message);
+            registerTimer(() => {
+                setUndoToast((curr) => (curr === message ? null : curr));
+            }, 8000);
+        },
+        [registerTimer]
+    );
+
     const commitDef = useCallback((nextOrUpdater: AiToolDefinition | ((prev: AiToolDefinition) => AiToolDefinition)) => {
-        setDef((prev) => {
-            const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
-            setPast((p) => [...p.slice(-(MAX_HISTORY - 1)), cloneDef(prev)]);
-            setFuture([]);
-            return next;
+        setHistory((h) => {
+            const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(h.present) : nextOrUpdater;
+            return {
+                past: [...h.past.slice(-(MAX_HISTORY - 1)), cloneDef(h.present)],
+                present: next,
+                future: [],
+            };
         });
     }, []);
 
     const handleUndo = useCallback(() => {
-        setPast((p) => {
-            if (p.length === 0) return p;
-            const previous = p[p.length - 1];
-            setDef((curr) => {
-                setFuture((f) => [cloneDef(curr), ...f.slice(0, MAX_HISTORY - 1)]);
-                return previous;
-            });
-            setStatusMessage('Undid last schema change.');
-            return p.slice(0, -1);
+        setHistory((h) => {
+            if (h.past.length === 0) return h;
+            const previous = h.past[h.past.length - 1];
+            return {
+                past: h.past.slice(0, -1),
+                present: previous,
+                future: [cloneDef(h.present), ...h.future.slice(0, MAX_HISTORY - 1)],
+            };
         });
+        setUndoToast(null);
+        setStatusMessage('Undid last schema change.');
     }, []);
 
     const handleRedo = useCallback(() => {
-        setFuture((f) => {
-            if (f.length === 0) return f;
-            const next = f[0];
-            setDef((curr) => {
-                setPast((p) => [...p.slice(-(MAX_HISTORY - 1)), cloneDef(curr)]);
-                return next;
-            });
-            setStatusMessage('Redid schema change.');
-            return f.slice(1);
+        setHistory((h) => {
+            if (h.future.length === 0) return h;
+            const next = h.future[0];
+            return {
+                past: [...h.past.slice(-(MAX_HISTORY - 1)), cloneDef(h.present)],
+                present: next,
+                future: h.future.slice(1),
+            };
         });
+        setUndoToast(null);
+        setStatusMessage('Redid schema change.');
     }, []);
 
     const audit = useMemo(() => auditAiToolDefinition(def), [def]);
@@ -330,12 +404,12 @@ export default function McpAiToolSchemaBuilder() {
     );
 
     const handleCopyCode = useCallback(async () => {
-        try {
-            await navigator.clipboard.writeText(exported.code);
+        const ok = await copyTextToClipboard(exported.code);
+        if (ok) {
             setCopiedCode(true);
             setStatusMessage(`Copied ${exported.fileName} to clipboard.`);
             registerTimer(() => setCopiedCode(false), 2000);
-        } catch {
+        } else {
             setStatusMessage('Clipboard access blocked by browser. Use Download or copy manually.');
         }
     }, [exported.code, exported.fileName, registerTimer]);
@@ -389,6 +463,7 @@ export default function McpAiToolSchemaBuilder() {
         setPayloadText(mock);
         setDebouncedPayloadText(mock);
         setStatusMessage('Auto-fixed schema for universal MCP, OpenAI Strict, Claude & Gemini compatibility.');
+        showUndoToast('Applied 1-Click Auto-Fix across all provider rules.');
     };
 
     const handleReset = () => {
@@ -399,6 +474,7 @@ export default function McpAiToolSchemaBuilder() {
         setDebouncedPayloadText(mock);
         setExpandedConstraints({});
         setStatusMessage('Reset tool definition to default preset. Press Undo to revert.');
+        showUndoToast('Reset schema to the default preset.');
     };
 
     // P0-08 (BUG-11): Unique sibling auto-naming prevents immediate PROP-002 duplicates
@@ -506,7 +582,8 @@ export default function McpAiToolSchemaBuilder() {
             const idx = nodes.findIndex((n) => n.id === id);
             if (idx !== -1) {
                 const copy = [...nodes];
-                const duplicated = cloneNodeWithFreshIds(nodes[idx], 'copy');
+                const uniqueName = getUniqueCopyName(nodes, nodes[idx].name);
+                const duplicated = cloneNodeWithFreshIds(nodes[idx], uniqueName);
                 copy.splice(idx + 1, 0, duplicated);
                 return copy;
             }
@@ -565,12 +642,16 @@ export default function McpAiToolSchemaBuilder() {
         try {
             const token = encodeAiToolToShareToken(def);
             const url = `${window.location.origin}${window.location.pathname}#tool=${token}`;
-            await navigator.clipboard.writeText(url);
-            setCopiedShare(true);
-            setStatusMessage('Copied shareable AI tool schema link.');
-            registerTimer(() => setCopiedShare(false), 2000);
+            const ok = await copyTextToClipboard(url);
+            if (ok) {
+                setCopiedShare(true);
+                setStatusMessage('Copied shareable AI tool schema link.');
+                registerTimer(() => setCopiedShare(false), 2000);
+            } else {
+                setStatusMessage('Clipboard access blocked by browser.');
+            }
         } catch {
-            setStatusMessage('Clipboard access blocked by browser.');
+            setStatusMessage('Could not encode shareable schema link.');
         }
     };
 
@@ -586,7 +667,7 @@ export default function McpAiToolSchemaBuilder() {
                             ? 'kt-tool-description'
                             : 'kt-annotations-panel';
                 const el = document.getElementById(elId);
-                el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el?.scrollIntoView({ behavior: getScrollBehavior(), block: 'center' });
                 if (el instanceof HTMLInputElement) el.focus();
             }, 60);
             return;
@@ -597,7 +678,7 @@ export default function McpAiToolSchemaBuilder() {
         setHighlightedNodeId(nodeId);
         registerTimer(() => {
             const card = document.getElementById(`kt-param-${nodeId}`);
-            card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            card?.scrollIntoView({ behavior: getScrollBehavior(), block: 'center' });
             const nameInput = card?.querySelector<HTMLInputElement>('input[data-role="param-name"]');
             nameInput?.focus();
         }, 60);
@@ -691,9 +772,9 @@ export default function McpAiToolSchemaBuilder() {
                                 disabled={index === 0}
                                 aria-label={`Move ${node.name || 'parameter'} up`}
                                 title="Move up"
-                                className="min-h-[44px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 sm:p-1 text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-30 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 sm:p-1 text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-30 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
-                                <ArrowUp className="w-3.5 h-3.5" />
+                                <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                             <button
                                 type="button"
@@ -701,27 +782,27 @@ export default function McpAiToolSchemaBuilder() {
                                 disabled={index === total - 1}
                                 aria-label={`Move ${node.name || 'parameter'} down`}
                                 title="Move down"
-                                className="min-h-[44px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 sm:p-1 text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-30 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 sm:p-1 text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-30 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
-                                <ArrowDown className="w-3.5 h-3.5" />
+                                <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                             <button
                                 type="button"
                                 onClick={() => handleDuplicateProperty(node.id)}
                                 aria-label={`Duplicate ${node.name || 'parameter'}`}
                                 title="Duplicate parameter"
-                                className="min-h-[44px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 sm:p-1 text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 sm:p-1 text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
-                                <CopyPlus className="w-3.5 h-3.5" />
+                                <CopyPlus className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                             <button
                                 type="button"
                                 onClick={() => handleRemoveProperty(node.id)}
                                 aria-label={`Remove ${node.name || 'parameter'}`}
                                 title="Remove parameter"
-                                className="min-h-[44px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 sm:p-1 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 sm:p-1 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                         </div>
                     </div>
@@ -738,7 +819,7 @@ export default function McpAiToolSchemaBuilder() {
                             aria-expanded={isConstraintsOpen}
                             className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 sm:py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:border-blue-500 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
-                            <SlidersHorizontal className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                            <SlidersHorizontal className="w-3 h-3 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                             <span>Constraints</span>
                             {constraintCount > 0 && (
                                 <span className="rounded-full bg-blue-100 dark:bg-blue-950 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300">
@@ -746,9 +827,9 @@ export default function McpAiToolSchemaBuilder() {
                                 </span>
                             )}
                             {isConstraintsOpen ? (
-                                <ChevronUp className="w-3 h-3" />
+                                <ChevronUp className="w-3 h-3" aria-hidden="true" />
                             ) : (
-                                <ChevronDown className="w-3 h-3" />
+                                <ChevronDown className="w-3 h-3" aria-hidden="true" />
                             )}
                         </button>
 
@@ -778,7 +859,7 @@ export default function McpAiToolSchemaBuilder() {
                                     onClick={() => handleAddProperty(node.id)}
                                     className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 rounded-lg bg-blue-600/10 hover:bg-blue-600 hover:text-white px-2.5 py-1.5 sm:py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                 >
-                                    <Plus className="w-3 h-3" />
+                                    <Plus className="w-3 h-3" aria-hidden="true" />
                                     Add Nested Field
                                 </button>
                             )}
@@ -920,6 +1001,14 @@ export default function McpAiToolSchemaBuilder() {
     };
 
     const tokenDelta = exportedTokens - audit.estimatedTokens;
+    const TOKEN_BUDGET_SOFT_CAP = 1000;
+    const tokenBudgetPct = Math.min(100, Math.round((exportedTokens / TOKEN_BUDGET_SOFT_CAP) * 100));
+    const tokenBudgetBarColor =
+        exportedTokens <= 400
+            ? 'bg-emerald-500'
+            : exportedTokens <= 800
+                ? 'bg-amber-500'
+                : 'bg-rose-500';
 
     return (
         <div className="w-full max-w-7xl mx-auto space-y-5">
@@ -930,7 +1019,7 @@ export default function McpAiToolSchemaBuilder() {
             {/* Privacy & Quick Actions Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-4 py-3">
                 <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-emerald-900 dark:text-emerald-200">
-                    <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                     <span>
                         <strong>100% Client-Side AI Schema Studio:</strong> Design MCP 2025-06, OpenAI Strict, Claude &amp; Gemini tool schemas locally with zero API keys or uploads.
                     </span>
@@ -944,7 +1033,7 @@ export default function McpAiToolSchemaBuilder() {
                         aria-label="Undo last schema change"
                         className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 disabled:opacity-40 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
-                        <Undo2 className="w-3.5 h-3.5" />
+                        <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
                         Undo
                     </button>
                     <button
@@ -955,7 +1044,7 @@ export default function McpAiToolSchemaBuilder() {
                         aria-label="Redo schema change"
                         className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 disabled:opacity-40 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
-                        <Redo2 className="w-3.5 h-3.5" />
+                        <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
                         Redo
                     </button>
                     <button
@@ -963,7 +1052,7 @@ export default function McpAiToolSchemaBuilder() {
                         onClick={() => void handleCopyShareLink()}
                         className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
-                        {copiedShare ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+                        {copiedShare ? <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" /> : <Share2 className="w-3.5 h-3.5" aria-hidden="true" />}
                         {copiedShare ? 'Link Copied' : 'Share Schema Link'}
                     </button>
                     <button
@@ -971,11 +1060,44 @@ export default function McpAiToolSchemaBuilder() {
                         onClick={handleReset}
                         className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                         Reset
                     </button>
                 </div>
             </div>
+
+            {/* P1-05: Visible Dismissible Undo Toast (normal document flow — AdSense safe) */}
+            {undoToast && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-4 py-2.5 text-xs font-medium text-blue-900 dark:text-blue-200"
+                >
+                    <div className="flex items-center gap-2">
+                        <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                        <span>{undoToast}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={handleUndo}
+                            disabled={past.length === 0}
+                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                            <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            Undo
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setUndoToast(null)}
+                            aria-label="Dismiss notification"
+                            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-lg p-1.5 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* Live Multi-Provider Compatibility & Token Overhead Banner */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -994,7 +1116,7 @@ export default function McpAiToolSchemaBuilder() {
                                     Schema Quality: {audit.score} / 100
                                 </span>
                                 <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 dark:bg-blue-950/50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                                    <Cpu className="w-3 h-3" /> ~{audit.estimatedTokens} prompt tokens
+                                    <Cpu className="w-3 h-3" aria-hidden="true" /> ~{audit.estimatedTokens} prompt tokens
                                 </span>
                                 <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                                     {audit.parameterCount} params · depth {audit.maxDepth}
@@ -1010,9 +1132,9 @@ export default function McpAiToolSchemaBuilder() {
                                             }`}
                                     >
                                         {p.compatible ? (
-                                            <CheckCircle2 className="w-3 h-3" />
+                                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                                         ) : (
-                                            <AlertCircle className="w-3 h-3" />
+                                            <AlertCircle className="w-3 h-3" aria-hidden="true" />
                                         )}
                                         {p.label}
                                     </span>
@@ -1027,7 +1149,7 @@ export default function McpAiToolSchemaBuilder() {
                             onClick={handleAutoFix}
                             className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                         >
-                            <Wrench className="w-4 h-4" />
+                            <Wrench className="w-4 h-4" aria-hidden="true" />
                             1-Click Auto-Fix All Providers
                         </button>
                     )}
@@ -1036,7 +1158,7 @@ export default function McpAiToolSchemaBuilder() {
                 {/* 1-Click Presets */}
                 <div className="lg:col-span-4 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 shadow-sm space-y-2.5">
                     <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                         8 Enterprise AI Tool Presets
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -1045,7 +1167,7 @@ export default function McpAiToolSchemaBuilder() {
                                 key={preset.id}
                                 type="button"
                                 onClick={() => handleLoadPreset(preset.id)}
-                                className="min-h-[40px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                className="min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                                 {preset.label}
                             </button>
@@ -1054,7 +1176,7 @@ export default function McpAiToolSchemaBuilder() {
                 </div>
             </div>
 
-            {/* Split-Pane Studio on Desktop (xl: 7 cols Workbench + 5 cols Sticky Exporter), Stacked on Mobile */}
+            {/* Split-Pane Studio on Desktop (xl: 7 cols Workbench + 5 cols Exporter), Stacked on Mobile */}
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                 {/* LEFT COLUMN: Main 4-Tab Workbench */}
                 <div className="xl:col-span-7 min-w-0 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-sm overflow-hidden">
@@ -1092,7 +1214,7 @@ export default function McpAiToolSchemaBuilder() {
                                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                             }`}
                                     >
-                                        <Icon className="w-3.5 h-3.5" />
+                                        <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                                         {label}
                                     </button>
                                 );
@@ -1100,10 +1222,10 @@ export default function McpAiToolSchemaBuilder() {
                         </div>
                         <button
                             type="button"
-                            onClick={() => exporterRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                            onClick={() => exporterRef.current?.scrollIntoView({ behavior: getScrollBehavior(), block: 'start' })}
                             className="xl:hidden inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
-                            <ArrowDownToLine className="w-3.5 h-3.5" />
+                            <ArrowDownToLine className="w-3.5 h-3.5" aria-hidden="true" />
                             Jump to Code
                         </button>
                     </div>
@@ -1200,7 +1322,7 @@ export default function McpAiToolSchemaBuilder() {
                                         className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-2"
                                     >
                                         MCP Annotations
-                                        {showAnnotations ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                        {showAnnotations ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
                                     </button>
                                 </div>
 
@@ -1240,15 +1362,15 @@ export default function McpAiToolSchemaBuilder() {
                             {/* Parameters Tree */}
                             <div className="space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                                         Input Parameters ({def.properties.length})
-                                    </h3>
+                                    </h2>
                                     <button
                                         type="button"
                                         onClick={() => handleAddProperty()}
                                         className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 rounded-xl bg-blue-600 hover:bg-blue-700 px-3.5 py-2 sm:py-1.5 text-xs font-bold text-white transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                     >
-                                        <Plus className="w-3.5 h-3.5" />
+                                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                                         Add Parameter
                                     </button>
                                 </div>
@@ -1263,7 +1385,7 @@ export default function McpAiToolSchemaBuilder() {
                                             onClick={() => handleAddProperty()}
                                             className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                         >
-                                            <Plus className="w-3.5 h-3.5" />
+                                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                                             Add First Parameter
                                         </button>
                                     </div>
@@ -1288,7 +1410,7 @@ export default function McpAiToolSchemaBuilder() {
                         >
                             {audit.findings.length === 0 ? (
                                 <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-5 flex items-center gap-3 text-emerald-900 dark:text-emerald-200">
-                                    <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+                                    <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" aria-hidden="true" />
                                     <div>
                                         <div className="font-bold text-sm">
                                             100% Multi-Provider Compliant (Grade {audit.grade})
@@ -1349,9 +1471,9 @@ export default function McpAiToolSchemaBuilder() {
                         >
                             <div className="space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                                         Simulated LLM Tool-Call Arguments JSON
-                                    </h3>
+                                    </h2>
                                     <div className="flex flex-wrap items-center gap-2">
                                         <button
                                             type="button"
@@ -1373,7 +1495,7 @@ export default function McpAiToolSchemaBuilder() {
                                             }}
                                             className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:border-rose-500 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                                         >
-                                            <Bug className="w-3.5 h-3.5" />
+                                            <Bug className="w-3.5 h-3.5" aria-hidden="true" />
                                             Test Invalid Payload
                                         </button>
                                     </div>
@@ -1388,12 +1510,12 @@ export default function McpAiToolSchemaBuilder() {
                             </div>
 
                             <div className="space-y-3">
-                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                                     Real-Time Schema Validation Result
-                                </h3>
+                                </h2>
                                 {payloadValidation.valid ? (
                                     <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-5 flex items-center gap-3 text-emerald-900 dark:text-emerald-200">
-                                        <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+                                        <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" aria-hidden="true" />
                                         <div>
                                             <div className="font-bold text-sm">Payload Valid — 0 Schema Violations</div>
                                             <p className="text-xs">
@@ -1425,9 +1547,9 @@ export default function McpAiToolSchemaBuilder() {
                             aria-labelledby="kt-tab-import"
                             className="p-4 sm:p-5 space-y-3"
                         >
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                                 Paste Sample JSON Payload or Existing OpenAI / Claude / MCP / Gemini Tool Schema
-                            </h3>
+                            </h2>
                             <p className="text-xs text-slate-600 dark:text-slate-400">
                                 Engine automatically detects raw JSON payloads, <code className="font-mono">tools[]</code> arrays, OpenAI <code className="font-mono">json_schema</code>, or existing provider schemas (including <code className="font-mono">anyOf</code> nullables), infers types &amp; formats, and loads into the visual builder.
                             </p>
@@ -1450,7 +1572,7 @@ export default function McpAiToolSchemaBuilder() {
                                     }`}
                             >
                                 <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-                                    <Upload className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                                    <Upload className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
                                     <span>Drop a <code className="font-mono">.json</code> file here or</span>
                                     <button
                                         type="button"
@@ -1487,7 +1609,7 @@ export default function McpAiToolSchemaBuilder() {
                                                 setImportText(IMPORT_SAMPLES[k]);
                                                 setImportError(null);
                                             }}
-                                            className="min-h-[36px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                            className="min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                         >
                                             {lbl}
                                         </button>
@@ -1518,15 +1640,15 @@ export default function McpAiToolSchemaBuilder() {
                     )}
                 </div>
 
-                {/* RIGHT COLUMN: Sticky 10-Target Multi-Provider Code & Schema Exporter */}
+                {/* RIGHT COLUMN: 10-Target Multi-Provider Code & Schema Exporter */}
                 <div
                     ref={exporterRef}
-                    className="xl:col-span-5 xl:sticky xl:top-4 min-w-0 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 sm:p-5 shadow-sm space-y-3.5"
+                    className="xl:col-span-5 min-w-0 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 sm:p-5 shadow-sm space-y-3.5"
                 >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
                             <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                                <Code2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                                <Code2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
                                 10-Target AI Tool &amp; SDK Exporter
                             </h2>
                             <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -1544,7 +1666,7 @@ export default function McpAiToolSchemaBuilder() {
                                 title="Copy Code (Ctrl+Shift+C)"
                                 className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
-                                {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                {copiedCode ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
                                 {copiedCode ? 'Copied!' : 'Copy Code'}
                             </button>
                             <button
@@ -1552,7 +1674,7 @@ export default function McpAiToolSchemaBuilder() {
                                 onClick={handleDownloadCode}
                                 className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
-                                <Download className="w-3.5 h-3.5" />
+                                <Download className="w-3.5 h-3.5" aria-hidden="true" />
                                 Download {exported.fileName}
                             </button>
                         </div>
@@ -1564,6 +1686,31 @@ export default function McpAiToolSchemaBuilder() {
                                 </span>
                             )}
                         </span>
+                    </div>
+
+                    {/* P2-02: Visual Token Budget Bar & Cost Breakdown */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3 py-2 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                Prompt Token Budget (~{exportedTokens} / {TOKEN_BUDGET_SOFT_CAP} tok)
+                            </span>
+                            <span className="font-mono text-slate-600 dark:text-slate-400">
+                                Core schema: ~{audit.estimatedTokens} · Wrapper/SDK: {tokenDelta >= 0 ? `+${tokenDelta}` : tokenDelta}
+                            </span>
+                        </div>
+                        <div
+                            className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                            role="progressbar"
+                            aria-label="Estimated token budget usage"
+                            aria-valuenow={exportedTokens}
+                            aria-valuemin={0}
+                            aria-valuemax={TOKEN_BUDGET_SOFT_CAP}
+                        >
+                            <div
+                                className={`h-full rounded-full transition-all motion-reduce:transition-none ${tokenBudgetBarColor}`}
+                                style={{ width: `${tokenBudgetPct}%` }}
+                            />
+                        </div>
                     </div>
 
                     {/* 10 Export Target Pills */}
@@ -1580,7 +1727,7 @@ export default function McpAiToolSchemaBuilder() {
                                     type="button"
                                     aria-pressed={active}
                                     onClick={() => setExportTarget(t.id)}
-                                    className={`min-h-[40px] sm:min-h-0 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${active
+                                    className={`min-h-[44px] sm:min-h-0 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${active
                                             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                         }`}
@@ -1605,13 +1752,13 @@ export default function McpAiToolSchemaBuilder() {
                                 className="w-full flex items-center justify-between text-xs font-bold text-blue-900 dark:text-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
                             >
                                 <span className="inline-flex items-center gap-1.5">
-                                    <Info className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                                    <Info className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                                     Dialect Transformation Notes ({transformNotes.length})
                                 </span>
                                 {showTransformNotes ? (
-                                    <ChevronUp className="w-3.5 h-3.5" />
+                                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                                 ) : (
-                                    <ChevronDown className="w-3.5 h-3.5" />
+                                    <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
                                 )}
                             </button>
                             {showTransformNotes && (

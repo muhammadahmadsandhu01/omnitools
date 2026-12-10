@@ -1311,9 +1311,27 @@ function validateStringFormat(val: string, format: StringFormat): string | null 
         return ok ? null : `Invalid calendar date "${val}".`;
     }
     if (format === 'date-time') {
-        const re = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i;
-        if (!re.test(val) || Number.isNaN(Date.parse(val))) {
+        const re = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i;
+        const m = re.exec(val);
+        if (!m || Number.isNaN(Date.parse(val))) {
             return `Invalid ISO 8601 date-time "${val}" (expected e.g. 2026-06-15T14:30:00Z).`;
+        }
+        const y = Number(m[1]);
+        const mo = Number(m[2]);
+        const d = Number(m[3]);
+        const hh = Number(m[4]);
+        const mm = Number(m[5]);
+        const ss = m[6] !== undefined ? Number(m[6]) : 0;
+        const dt = new Date(Date.UTC(y, mo - 1, d));
+        const validCal =
+            dt.getUTCFullYear() === y &&
+            dt.getUTCMonth() === mo - 1 &&
+            dt.getUTCDate() === d &&
+            hh >= 0 && hh <= 23 &&
+            mm >= 0 && mm <= 59 &&
+            ss >= 0 && ss <= 59;
+        if (!validCal) {
+            return `Invalid calendar date-time "${val}" (date or time component out of range).`;
         }
         return null;
     }
@@ -1523,12 +1541,6 @@ export function validateToolCallPayload(
 }
 
 function synthesizeStringFromPattern(pattern: string): string | null {
-    if (pattern === '^[A-Z]{2}$') return 'US';
-    if (pattern === '^[A-Z]{2,10}$') return 'ENG';
-    if (pattern === '^[CG][A-Z0-9]{8,12}$') return 'C0123456789';
-    if (pattern.startsWith('^ch_')) return 'ch_3Q9xK2LkdIwHu7ix';
-    if (pattern.includes('/')) return 'kivarotools/core';
-
     if (isPotentiallyUnsafeRegex(pattern)) return null;
     let compiled: RegExp;
     try {
@@ -1537,8 +1549,20 @@ function synthesizeStringFromPattern(pattern: string): string | null {
         return null;
     }
 
+    // Exact preset shortcuts (always verified against compiled regex before returning)
+    const exactShortcuts: Record<string, string> = {
+        '^[A-Z]{2}$': 'US',
+        '^[A-Z]{2,10}$': 'ENG',
+        '^[CG][A-Z0-9]{8,12}$': 'C0123456789',
+        '^ch_[a-zA-Z0-9]{10,32}$': 'ch_3Q9xK2LkdIwHu7ix',
+        '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$': 'kivarotools/core',
+    };
+    if (pattern in exactShortcuts && compiled.test(exactShortcuts[pattern])) {
+        return exactShortcuts[pattern];
+    }
+
     const body = pattern.replace(/^\^/, '').replace(/\$$/, '');
-    const tokenRe = /(\\[dDwWs]|\[[^\]]+\]|[^\\[\]{}()|+*?]+)(?:\{(\d+)(?:,(\d*))?\}|([+*?]))?/g;
+    const tokenRe = /(\\[dDwWs]|\\[^dDwWs]|\[[^\]]+\]|\.|[^\\[\]{}()|+*?.])(?:\{(\d+)(?:,(\d*))?\}|([+*?]))?/g;
     let out = '';
     let match: RegExpExecArray | null;
     let consumed = 0;
@@ -1554,6 +1578,8 @@ function synthesizeStringFromPattern(pattern: string): string | null {
         if (unit === '\\d') char = '7';
         else if (unit === '\\w') char = 'a';
         else if (unit === '\\s') char = ' ';
+        else if (unit === '.') char = 'a';
+        else if (unit.startsWith('\\') && unit.length === 2) char = unit[1];
         else if (unit.startsWith('[') && unit.endsWith(']')) {
             const inner = unit.slice(1, -1);
             if (inner.includes('A-Z')) char = 'A';
@@ -1832,7 +1858,7 @@ function buildPydanticClassTree(
             const pyType = p.nullable || !p.required ? `Optional[${base}]` : base;
 
             const fieldArgs: string[] = [];
-            if (!p.required || p.nullable) fieldArgs.push('default=None');
+            if (!p.required) fieldArgs.push('default=None');
             else fieldArgs.push('...');
             if (p.description.trim()) fieldArgs.push(`description=${JSON.stringify(p.description.trim())}`);
 
@@ -1876,7 +1902,7 @@ function buildPydanticModels(def: AiToolDefinition, rootClassName: string): stri
         const pyType = p.nullable || !p.required ? `Optional[${base}]` : base;
 
         const fieldArgs: string[] = [];
-        if (!p.required || p.nullable) fieldArgs.push('default=None');
+        if (!p.required) fieldArgs.push('default=None');
         else fieldArgs.push('...');
         if (p.description.trim()) fieldArgs.push(`description=${JSON.stringify(p.description.trim())}`);
 
@@ -1981,14 +2007,14 @@ export function getExportTransformationNotes(
                 message: 'Generated typed Pydantic v2 BaseModel classes for nested object parameters.',
             });
         }
-        const firstOptIdx = validProps.findIndex((p) => !p.required || p.nullable);
+        const firstOptIdx = validProps.findIndex((p) => !p.required);
         const hasReqAfterOpt =
-            firstOptIdx !== -1 && validProps.slice(firstOptIdx + 1).some((p) => p.required && !p.nullable);
+            firstOptIdx !== -1 && validProps.slice(firstOptIdx + 1).some((p) => p.required);
         if (hasReqAfterOpt) {
             notes.push({
                 path: '$',
                 kind: 'reordered',
-                message: 'Reordered required non-nullable parameters before Optional[...]=None parameters to satisfy Python syntax.',
+                message: 'Reordered required parameters before optional (= None) parameters to satisfy Python syntax.',
             });
         }
     }
@@ -2056,15 +2082,16 @@ ${zodFields}
             const validProps = def.properties.filter((p) => p.name.trim());
             const { nestedClasses, topLevelNestedNames } = buildPydanticClassTree(validProps, pascal, def.strict);
 
-            const reqProps = validProps.filter((p) => p.required && !p.nullable);
-            const optProps = validProps.filter((p) => !p.required || p.nullable);
+            const reqProps = validProps.filter((p) => p.required);
+            const optProps = validProps.filter((p) => !p.required);
             const ordered = [...reqProps, ...optProps];
             const pyParams = ordered
                 .map((p) => {
-                    const isOpt = !p.required || p.nullable;
+                    const isOptionalArg = !p.required;
+                    const isNullableType = isOptionalArg || Boolean(p.nullable);
                     const base = pyBaseTypeForNode(p, topLevelNestedNames.get(p.id));
-                    const pyType = isOpt ? `Optional[${base}]` : base;
-                    const suffix = isOpt ? ' = None' : '';
+                    const pyType = isNullableType ? `Optional[${base}]` : base;
+                    const suffix = isOptionalArg ? ' = None' : '';
                     return `    ${toSafeIdentifier(p.name)}: ${pyType}${suffix},`;
                 })
                 .join('\n');
