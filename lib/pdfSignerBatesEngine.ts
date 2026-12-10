@@ -20,7 +20,7 @@
  * 4. Pixel-Accurate PNG Page Preview Renderer + Native `.pdf`, Batch `.zip`, eDiscovery `.xlsx` & `.csv` Exporters.
  */
 
-export const PDF_SIGNER_BATES_ENGINE_VERSION = '5.4.0-enterprise';
+export const PDF_SIGNER_BATES_ENGINE_VERSION = '5.5.0-enterprise';
 
 export type PdfPresetScenarioId =
     | 'executive_nda_signature_audit'
@@ -123,7 +123,10 @@ export interface PdfStudioConfig {
 export interface StampedPageBatesRecord {
     globalPageNumber: number;
     fileIndex: number;
+    fileId?: string;
     fileName: string;
+    pageWidthPt?: number;
+    pageHeightPt?: number;
     pageNumberInFile: number;
     assignedBatesId: string;
     exhibitLabelApplied: string;
@@ -227,19 +230,34 @@ export function computeSha256Bytes(data: Uint8Array): Uint8Array {
     let h6 = 0x1f83d9ab;
     let h7 = 0x5be0cd19;
 
-    const bitLen = data.length * 8;
-    const padLen = ((data.length + 9 + 63) & ~63);
-    const padded = new Uint8Array(padLen);
-    padded.set(data);
-    padded[data.length] = 0x80;
-    const dv = new DataView(padded.buffer);
-    dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
-    dv.setUint32(padLen - 4, bitLen >>> 0, false);
+    const dataLen = data.length;
+    const fullBlocksEnd = dataLen & ~63;
+    const remLen = dataLen - fullBlocksEnd;
+    const tailLen = remLen < 56 ? 64 : 128;
+    const tail = new Uint8Array(tailLen);
+    if (remLen > 0) {
+        tail.set(data.subarray(fullBlocksEnd), 0);
+    }
+    tail[remLen] = 0x80;
+    const bitLen = dataLen * 8;
+    const tailDv = new DataView(tail.buffer);
+    tailDv.setUint32(tailLen - 8, Math.floor(bitLen / 0x100000000), false);
+    tailDv.setUint32(tailLen - 4, bitLen >>> 0, false);
 
     const w = new Uint32Array(64);
-    for (let offset = 0; offset < padLen; offset += 64) {
-        for (let i = 0; i < 16; i++) {
-            w[i] = dv.getUint32(offset + i * 4, false);
+    const totalBlocks = (fullBlocksEnd + tailLen) / 64;
+    for (let blockIdx = 0; blockIdx < totalBlocks; blockIdx++) {
+        const byteOffset = blockIdx * 64;
+        if (byteOffset < fullBlocksEnd) {
+            for (let i = 0; i < 16; i++) {
+                const p = byteOffset + i * 4;
+                w[i] = ((data[p] << 24) | (data[p + 1] << 16) | (data[p + 2] << 8) | data[p + 3]) >>> 0;
+            }
+        } else {
+            const tOff = byteOffset - fullBlocksEnd;
+            for (let i = 0; i < 16; i++) {
+                w[i] = tailDv.getUint32(tOff + i * 4, false);
+            }
         }
         for (let i = 16; i < 64; i++) {
             const s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >>> 3);
@@ -729,6 +747,9 @@ function inflatePdfFlateStream(bytes: Uint8Array): string | null {
     }
 }
 
+export const MAX_SINGLE_PDF_BYTES = 50 * 1024 * 1024; // 50 MB client-side safety ceiling
+export const MAX_PDF_PAGES_PER_FILE = 500;
+
 export function parseSinglePdfBytes(
     rawBytes: Uint8Array,
     fileName: string,
@@ -737,14 +758,30 @@ export function parseSinglePdfBytes(
     if (!rawBytes || rawBytes.length < 16) {
         throw new Error(`File "${fileName}" is empty or too small to be a valid PDF document.`);
     }
+    if (rawBytes.length > MAX_SINGLE_PDF_BYTES) {
+        throw new Error(
+            `File "${fileName}" is ${(rawBytes.length / (1024 * 1024)).toFixed(1)} MB, which exceeds the 50 MB client-side browser memory limit.`
+        );
+    }
     const headerSlice = bytesToLatin1(rawBytes.subarray(0, Math.min(1024, rawBytes.length)));
     if (!headerSlice.includes('%PDF-')) {
         throw new Error(`Invalid file format in "${fileName}": Missing ISO 32000-1 "%PDF-" header.`);
     }
 
     const rawStr = bytesToLatin1(rawBytes);
+    if (/\/Encrypt\b/.test(rawStr)) {
+        throw new Error(
+            `Encrypted PDF detected in "${fileName}". Please remove password protection or unlock the PDF before signing or Bates stamping.`
+        );
+    }
     const pageMatches = rawStr.match(/\/Type\s*\/Page\b(?!s)/g);
-    const pageCount = Math.max(1, pageMatches ? pageMatches.length : 1);
+    const rawPageCount = Math.max(1, pageMatches ? pageMatches.length : 1);
+    if (rawPageCount > MAX_PDF_PAGES_PER_FILE) {
+        throw new Error(
+            `File "${fileName}" has ${rawPageCount} pages, exceeding the ${MAX_PDF_PAGES_PER_FILE}-page browser safety limit. Split the PDF into smaller batches first.`
+        );
+    }
+    const pageCount = rawPageCount;
 
     let pageWidthPt = 612;
     let pageHeightPt = 792;
@@ -761,7 +798,7 @@ export function parseSinglePdfBytes(
     while ((sm = objStreamRegex.exec(rawStr)) !== null) {
         const dictStr = sm[1];
         let body = sm[2];
-        if (/\/Filter\s*(?:\[\s*)?\/FlateDecode/i.test(dictStr)) {
+        if (/\/Filter\s*(?:\[\s*)?\/FlateDecode/i.test(dictStr) && body.length <= 8 * 1024 * 1024) {
             const rawStreamBytes = new Uint8Array(body.length);
             for (let i = 0; i < body.length; i++) rawStreamBytes[i] = body.charCodeAt(i) & 0xff;
             const inflated = inflatePdfFlateStream(rawStreamBytes);
@@ -913,10 +950,15 @@ export function compileStampedPdfBatch(
             const shouldApplyExhibitSticker =
                 config.enableExhibitStickerPage1 && pageNum1Based === 1 && Boolean(config.exhibitStickerLabel.trim());
 
+            const pageW = Math.max(200, Math.round(file.pageWidthPt || 612));
+            const pageH = Math.max(200, Math.round(file.pageHeightPt || 792));
             pageBatesIndex.push({
                 globalPageNumber: globalPageCounter,
                 fileIndex: fIdx + 1,
+                fileId: file.id,
                 fileName: file.fileName,
+                pageWidthPt: pageW,
+                pageHeightPt: pageH,
                 pageNumberInFile: pageNum1Based,
                 assignedBatesId: batesId,
                 exhibitLabelApplied: shouldApplyExhibitSticker ? config.exhibitStickerLabel : '—',
@@ -968,11 +1010,12 @@ export function compileStampedPdfBatch(
             // Build Original Page Content Stream (wrapped in 94% Shrink-to-Fit Safe MarginBox if enabled)
             const bodyOps: string[] = ['q'];
             if (config.shrinkPageToFitSafeMargins) {
-                // Scale 0.94 centered inside 612x792 -> dx = 612 * 0.03 = 18.36, dy = 792 * 0.03 = 23.76
-                bodyOps.push('0.94 0 0 0.94 18.36 23.76 cm');
+                const dx = (pageW * 0.03).toFixed(2);
+                const dy = (pageH * 0.03).toFixed(2);
+                bodyOps.push(`0.94 0 0 0.94 ${dx} ${dy} cm`);
             }
             const rawTextSegments = (file.extractedPageTexts[pIdx] || `Document Page ${pageNum1Based}`).split(' | ');
-            let yText = 728;
+            let yText = Math.max(120, pageH - 64);
             for (let sIdx = 0; sIdx < rawTextSegments.length; sIdx++) {
                 const seg = rawTextSegments[sIdx];
                 const fontChoice = sIdx === 0 ? `/F2 13 Tf` : `/F1 10.5 Tf`;
@@ -993,14 +1036,17 @@ export function compileStampedPdfBatch(
 
             if (shouldApplyBatesOnPage && batesId !== '—') {
                 const btFontSz = Math.max(8, Math.min(18, config.batesFontSizePt || 10));
-                let bx = 435;
+                const rightX = Math.max(160, pageW - 177);
+                const centerX = Math.max(120, Math.round(pageW * 0.4));
+                const topY = Math.max(60, pageH - 24);
+                let bx = rightX;
                 let by = 18;
                 if (config.batesPosition === 'BOTTOM_LEFT') { bx = 36; by = 18; }
-                else if (config.batesPosition === 'BOTTOM_CENTER') { bx = 245; by = 18; }
-                else if (config.batesPosition === 'BOTTOM_RIGHT') { bx = 435; by = 18; }
-                else if (config.batesPosition === 'TOP_LEFT') { bx = 36; by = 768; }
-                else if (config.batesPosition === 'TOP_CENTER') { bx = 245; by = 768; }
-                else if (config.batesPosition === 'TOP_RIGHT') { bx = 435; by = 768; }
+                else if (config.batesPosition === 'BOTTOM_CENTER') { bx = centerX; by = 18; }
+                else if (config.batesPosition === 'BOTTOM_RIGHT') { bx = rightX; by = 18; }
+                else if (config.batesPosition === 'TOP_LEFT') { bx = 36; by = topY; }
+                else if (config.batesPosition === 'TOP_CENTER') { bx = centerX; by = topY; }
+                else if (config.batesPosition === 'TOP_RIGHT') { bx = rightX; by = topY; }
 
                 fgOps.push(
                     'q',
@@ -1029,17 +1075,19 @@ export function compileStampedPdfBatch(
             }
 
             if (shouldApplyExhibitSticker) {
+                const exX = Math.max(36, pageW - 187);
+                const exY = Math.max(80, pageH - 74);
                 fgOps.push(
                     'q',
                     '0.98 0.95 0.82 rg',
-                    '425 718 152 54 re f',
+                    `${exX} ${exY} 152 54 re f`,
                     `${btR} ${btG} ${btB} RG`,
                     '1.5 w',
-                    '425 718 152 54 re S',
+                    `${exX} ${exY} 152 54 re S`,
                     `${btR} ${btG} ${btB} rg`,
                     'BT',
                     '/F2 11 Tf',
-                    '434 754 Td',
+                    `${exX + 9} ${exY + 36} Td`,
                     `(${escapePdfStringLiteral(config.exhibitStickerLabel)}) Tj`,
                     '/F1 8.5 Tf',
                     '0 -15 Td',
@@ -1052,16 +1100,27 @@ export function compileStampedPdfBatch(
             }
 
             if (shouldApplyInitials) {
+                const derivedInitials =
+                    config.signerInitials.trim() ||
+                    config.signerFullName
+                        .trim()
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() || '')
+                        .join('') ||
+                    'SIGN';
+                const initX = Math.max(36, pageW - 100);
                 fgOps.push(
                     'q',
                     `${sgR} ${sgG} ${sgB} RG`,
                     '0.8 w',
-                    '512 42 64 28 re S',
+                    `${initX} 42 64 28 re S`,
                     `${sgR} ${sgG} ${sgB} rg`,
                     'BT',
                     '/F3 10 Tf',
-                    '518 54 Td',
-                    `(${escapePdfStringLiteral('Initials: ' + (config.signerInitials || 'AK'))}) Tj`,
+                    `${initX + 6} 54 Td`,
+                    `(${escapePdfStringLiteral('Initials: ' + derivedInitials)}) Tj`,
                     'ET',
                     'Q'
                 );
@@ -1133,7 +1192,7 @@ export function compileStampedPdfBatch(
                     '0 -11 Td',
                     `(${escapePdfStringLiteral('Location: ' + (config.signingLocation || 'Verified Local Browser'))}) Tj`,
                     '0 -11 Td',
-                    `(${escapePdfStringLiteral('SHA-256 Seal: ' + sha256Short + ' • ' + signingTimes.isoDate)}) Tj`,
+                    `(${escapePdfStringLiteral('SHA-256 Seal: ' + sha256Short + ' | ' + signingTimes.isoDate)}) Tj`,
                     'ET',
                     'Q'
                 );
@@ -1146,11 +1205,12 @@ export function compileStampedPdfBatch(
                     : [...bodyOps, ...wmOps, ...fgOps];
 
             const fullPageStream = orderedStreamParts.join('\n');
+            const fullPageStreamByteLen = utf8ToBytes(fullPageStream).length;
             const contentObj = addObj(
-                `<< /Length ${fullPageStream.length} >>\nstream\n${fullPageStream}\nendstream`
+                `<< /Length ${fullPageStreamByteLen} >>\nstream\n${fullPageStream}\nendstream`
             );
             const pageObj = addObj(
-                `<< /Type /Page /Parent ${pagesRootObj} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontRegularObj} 0 R /F2 ${fontBoldObj} 0 R /F3 ${fontItalicObj} 0 R >> /ExtGState << /GSWm ${extGStateWmObj} 0 R >> >> /Contents ${contentObj} 0 R >>`
+                `<< /Type /Page /Parent ${pagesRootObj} 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /Font << /F1 ${fontRegularObj} 0 R /F2 ${fontBoldObj} 0 R /F3 ${fontItalicObj} 0 R >> /ExtGState << /GSWm ${extGStateWmObj} 0 R >> >> /Contents ${contentObj} 0 R >>`
             );
             pageObjNums.push(pageObj);
         }
@@ -1176,7 +1236,7 @@ export function compileStampedPdfBatch(
                 'Q',
             ].join('\n');
             const certContentObj = addObj(
-                `<< /Length ${certLines.length} >>\nstream\n${certLines}\nendstream`
+                `<< /Length ${utf8ToBytes(certLines).length} >>\nstream\n${certLines}\nendstream`
             );
             const certPageObj = addObj(
                 `<< /Type /Page /Parent ${pagesRootObj} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontRegularObj} 0 R /F2 ${fontBoldObj} 0 R >> >> /Contents ${certContentObj} 0 R >>`
@@ -1222,51 +1282,80 @@ export function compileStampedPdfBatch(
             )}) /Producer (KivaroTools PDF Studio) >>`;
         const infoObj = addObj(infoBody);
 
-        let pdfOut = '%PDF-1.7\n';
+        const chunks: Uint8Array[] = [];
+        const headerBytes = utf8ToBytes('%PDF-1.7\n');
+        chunks.push(headerBytes);
+        let byteCursor = headerBytes.length;
+
         const offsets: number[] = [0];
         for (let i = 0; i < objects.length; i++) {
-            offsets.push(pdfOut.length);
-            pdfOut += `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
+            offsets.push(byteCursor);
+            const objBytes = utf8ToBytes(`${i + 1} 0 obj\n${objects[i]}\nendobj\n`);
+            chunks.push(objBytes);
+            byteCursor += objBytes.length;
         }
-        const xrefOffset = pdfOut.length;
-        pdfOut += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+        const xrefOffset = byteCursor;
+        let xrefStr = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
         for (let i = 1; i <= objects.length; i++) {
-            pdfOut += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+            xrefStr += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
         }
-        pdfOut += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogObj} 0 R /Info ${infoObj} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+        xrefStr += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogObj} 0 R /Info ${infoObj} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+        const xrefBytes = utf8ToBytes(xrefStr);
+        chunks.push(xrefBytes);
+        byteCursor += xrefBytes.length;
+
+        const stampedPdfBytes = new Uint8Array(byteCursor);
+        let writePos = 0;
+        for (const c of chunks) {
+            stampedPdfBytes.set(c, writePos);
+            writePos += c.length;
+        }
 
         if (config.enableDigitalSignature) {
-            // Pass 1: Locate exact byte offset of `<CONTENTS_PLACEHOLDER>` and patch `/ByteRange` with identical byte length!
+            // Pass 1: Locate exact UTF-8 byte offsets directly inside stampedPdfBytes!
+            const findAsciiSubarray = (haystack: Uint8Array, needleStr: string): number => {
+                const needle = utf8ToBytes(needleStr);
+                outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
+                    for (let j = 0; j < needle.length; j++) {
+                        if (haystack[i + j] !== needle[j]) continue outer;
+                    }
+                    return i;
+                }
+                return -1;
+            };
+
             const contentsTag = `/Contents <${CONTENTS_PLACEHOLDER}>`;
-            const contentsTagIdx = pdfOut.indexOf(contentsTag);
-            const openAngleOffset = contentsTagIdx + '/Contents '.length;
-            const closeAngleOffset = openAngleOffset + 1 + CONTENTS_PLACEHOLDER.length + 1;
-            const remainingLen = pdfOut.length - closeAngleOffset;
+            const contentsTagByteIdx = findAsciiSubarray(stampedPdfBytes, contentsTag);
+            const brPlaceholderByteIdx = findAsciiSubarray(stampedPdfBytes, BR_PLACEHOLDER);
 
-            byteRangeArray = [0, openAngleOffset, closeAngleOffset, remainingLen];
-            const formattedBr = `[${String(0).padStart(10, '0')} ${String(openAngleOffset).padStart(
-                10,
-                '0'
-            )} ${String(closeAngleOffset).padStart(10, '0')} ${String(remainingLen).padStart(10, '0')}]`;
-            pdfOut = pdfOut.replace(BR_PLACEHOLDER, formattedBr);
+            if (contentsTagByteIdx >= 0 && brPlaceholderByteIdx >= 0) {
+                const openAngleOffset = contentsTagByteIdx + '/Contents '.length;
+                const closeAngleOffset = openAngleOffset + 1 + CONTENTS_PLACEHOLDER.length + 1;
+                const remainingLen = stampedPdfBytes.length - closeAngleOffset;
 
-            // Pass 2: Hash the exact two signed byte slices [0 .. openAngleOffset] + [closeAngleOffset .. EOF]
-            const preBytes = utf8ToBytes(pdfOut.slice(0, openAngleOffset));
-            const postBytes = utf8ToBytes(pdfOut.slice(closeAngleOffset));
-            const combinedSignedBytes = new Uint8Array(preBytes.length + postBytes.length);
-            combinedSignedBytes.set(preBytes, 0);
-            combinedSignedBytes.set(postBytes, preBytes.length);
+                byteRangeArray = [0, openAngleOffset, closeAngleOffset, remainingLen];
+                const formattedBr = `[${String(0).padStart(10, '0')} ${String(openAngleOffset).padStart(
+                    10,
+                    '0'
+                )} ${String(closeAngleOffset).padStart(10, '0')} ${String(remainingLen).padStart(10, '0')}]`;
+                stampedPdfBytes.set(utf8ToBytes(formattedBr), brPlaceholderByteIdx);
 
-            const byteRangeDigestHex = computeSha256Hex(combinedSignedBytes).toUpperCase();
-            const sealMacHex = computeHmacSha256Hex(
-                utf8ToBytes(config.signingSecretPassphrase || 'KIVARO-INTEGRITY-SEAL'),
-                utf8ToBytes(byteRangeDigestHex)
-            ).toUpperCase();
-            pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`; // 128 hex chars (first 64 = exact ByteRange SHA-256, next 64 = seal MAC)
-            pdfOut = pdfOut.replace(`<${CONTENTS_PLACEHOLDER}>`, `<${pkcs7DetachedSignatureHex}>`);
+                // Pass 2: Hash the exact two signed byte slices [0 .. openAngleOffset] + [closeAngleOffset .. EOF]
+                const preBytes = stampedPdfBytes.subarray(0, openAngleOffset);
+                const postBytes = stampedPdfBytes.subarray(closeAngleOffset);
+                const combinedSignedBytes = new Uint8Array(preBytes.length + postBytes.length);
+                combinedSignedBytes.set(preBytes, 0);
+                combinedSignedBytes.set(postBytes, preBytes.length);
+
+                const byteRangeDigestHex = computeSha256Hex(combinedSignedBytes).toUpperCase();
+                const sealMacHex = computeHmacSha256Hex(
+                    utf8ToBytes(config.signingSecretPassphrase || 'KIVARO-INTEGRITY-SEAL'),
+                    utf8ToBytes(byteRangeDigestHex)
+                ).toUpperCase();
+                pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`;
+                stampedPdfBytes.set(utf8ToBytes(`<${pkcs7DetachedSignatureHex}>`), openAngleOffset);
+            }
         }
-
-        const stampedPdfBytes = utf8ToBytes(pdfOut);
         const stampedSha256Hex = computeSha256Hex(stampedPdfBytes);
         const cleanBaseName = file.fileName.replace(/\.pdf$/i, '');
 
@@ -1882,17 +1971,20 @@ export function analyzeAndCompilePdfStudio(
 
 export function autoFixPdfSigningIssues(
     config: PdfStudioConfig
-): { nextConfig: PdfStudioConfig; fixSummary: string } {
+): { nextConfig: PdfStudioConfig; fixSummary: string; missingSignerFields: string[] } {
+    const missingSignerFields: string[] = [];
+    if (config.enableDigitalSignature) {
+        if (!config.signerFullName.trim()) missingSignerFields.push('Signer Full Name');
+        if (!config.signingReason.trim()) missingSignerFields.push('Signing Reason');
+        if (!config.signingLocation.trim()) missingSignerFields.push('Signing Location');
+    }
+
     const nextConfig: PdfStudioConfig = {
         ...config,
         shrinkPageToFitSafeMargins: true,
         batesZeroPadDigits: Math.max(6, config.batesZeroPadDigits || 6),
         flattenFormFieldsAndAnnotations: true,
         scrubDocumentInfoMetadata: true,
-        signerFullName: config.signerFullName.trim() || 'Elena Vance, Chief Legal Officer',
-        signerTitleRole: config.signerTitleRole.trim() || 'Chief Legal Officer & General Counsel',
-        signingReason: config.signingReason.trim() || 'I approve and execute this binding agreement',
-        signingLocation: config.signingLocation.trim() || 'New York, NY (Verified Client-Side Session)',
         watermarkOpacityPercent: Math.min(24, Math.max(15, config.watermarkOpacityPercent || 22)),
         watermarkLayer: 'UNDERLAY_BEHIND_TEXT',
         watermarkLayout: 'TILED_DIAGONAL_GRID',
@@ -1903,10 +1995,17 @@ export function autoFixPdfSigningIssues(
         exhibitStickerLabel: config.exhibitStickerLabel.trim() || 'EXHIBIT A',
     };
 
+    const signerReminder =
+        missingSignerFields.length > 0
+            ? ` Action required: enter your real ${missingSignerFields.join(', ')} (Auto-Fix never fabricates signer identities).`
+            : ' All signer attestation fields are complete.';
+
     return {
         nextConfig,
+        missingSignerFields,
         fixSummary:
-            'Auto-Fixed all compliance & eDiscovery issues: Enabled 94% Shrink-to-Fit Safe MarginBox, enforced 6-digit zero-padded Bates numbering, flattened editable AcroForm fields, lowered watermark opacity to 24% Background Underlay in Tiled Diagonal Grid, scrubbed /Info metadata, enabled page initials, and appended the SHA-256 Audit Certificate page (Score: 100/100 A+).',
+            'Auto-Fixed structural compliance & eDiscovery issues: enabled 94% Shrink-to-Fit Safe MarginBox, enforced 6-digit zero-padded Bates numbering, flattened editable AcroForm fields, lowered watermark opacity to <=24% Background Underlay in Tiled Diagonal Grid, scrubbed /Info metadata, enabled page initials, and appended the SHA-256 Audit Certificate page.' +
+            signerReminder,
     };
 }
 
@@ -2049,10 +2148,18 @@ function buildStoredZipArchive(entries: { name: string; data: Uint8Array }[]): U
 }
 
 export function exportBatchSignedZipArchive(report: ComprehensivePdfStudioReport): Uint8Array {
-    const entries: { name: string; data: Uint8Array }[] = report.stampedFiles.map((sf) => ({
-        name: sf.outputFileName,
-        data: sf.stampedPdfBytes,
-    }));
+    const usedNames = new Map<string, number>();
+    const entries: { name: string; data: Uint8Array }[] = report.stampedFiles.map((sf) => {
+        const base = sf.outputFileName || 'document-signed-bates.pdf';
+        const seen = usedNames.get(base.toLowerCase()) || 0;
+        usedNames.set(base.toLowerCase(), seen + 1);
+        const uniqueName =
+            seen === 0 ? base : base.replace(/(\.pdf)?$/i, ` (${seen + 1})$1`);
+        return {
+            name: uniqueName,
+            data: sf.stampedPdfBytes,
+        };
+    });
     entries.push({
         name: 'bates-production-manifest.csv',
         data: utf8ToBytes(exportBatesProductionCsv(report)),
@@ -2087,10 +2194,12 @@ export function exportBatchSignedZipArchive(report: ComprehensivePdfStudioReport
 export function exportBatesProductionXlsx(report: ComprehensivePdfStudioReport): Uint8Array {
     const escXml = (s: string) =>
         sanitizeSpreadsheetCellCwe1236(s)
+            .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&apos;');
 
     const buildSheetXml = (rows: string[][]) => {
         const rowXml = rows
@@ -2455,5 +2564,185 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
         },
         description:
             'Loaded 3-File Continuous Batch Production (9 Total Pages): Sequentially numbers File 1 (000101–000103), File 2 (000104–000106), and File 3 (000107–000109) without resetting between PDFs!',
+    };
+}
+
+/**
+ * Relativity / Concordance eDiscovery .DAT Load File Exporter
+ * Uses standard Concordance delimiters: thorn (þ, U+00FE) text qualifier and DC4 (\u0014) column separator.
+ */
+export function exportBatesProductionConcordanceDat(report: ComprehensivePdfStudioReport): string {
+    const Q = '\u00FE';
+    const SEP = '\u0014';
+    const wrap = (val: string) =>
+        `${Q}${sanitizeSpreadsheetCellCwe1236(val).replace(/[\r\n]+/g, ' ').replace(/\u00FE/g, '')}${Q}`;
+    const headers = [
+        'BEGBATES',
+        'ENDBATES',
+        'PAGECOUNT',
+        'FILENAME',
+        'OUTPUT_FILENAME',
+        'ORIGINAL_SHA256',
+        'STAMPED_SHA256',
+        'SIGNING_TIMESTAMP_UTC',
+    ];
+    const lines = [headers.map(wrap).join(SEP)];
+    for (const sf of report.stampedFiles) {
+        lines.push(
+            [
+                sf.firstBatesNumber,
+                sf.lastBatesNumber,
+                String(sf.outputPageCount),
+                sf.originalFileName,
+                sf.outputFileName,
+                sf.originalSha256Hex,
+                sf.stampedSha256Hex,
+                sf.signingTimestampIso,
+            ]
+                .map(wrap)
+                .join(SEP)
+        );
+    }
+    return lines.join('\r\n') + '\r\n';
+}
+
+/**
+ * Appends an ISO 32000-1 incremental update containing a real /Type /Sig dictionary with exact
+ * UTF-8 byte-slice /ByteRange SHA-256 + RFC 2104 HMAC seal onto a classic-xref pdf-lib output PDF
+ * (saved with `useObjectStreams: false`), unifying visual layout preservation with cryptographic verification.
+ */
+export function appendIncrementalSigSealToPdf(
+    pdfBytes: Uint8Array,
+    config: PdfStudioConfig
+): {
+    sealedBytes: Uint8Array;
+    byteRangeArray: [number, number, number, number];
+    pkcs7DetachedSignatureHex: string;
+    stampedSha256Hex: string;
+    sealedIncremental: boolean;
+} {
+    if (!config.enableDigitalSignature) {
+        return {
+            sealedBytes: pdfBytes,
+            byteRangeArray: [0, 0, 0, 0],
+            pkcs7DetachedSignatureHex: '',
+            stampedSha256Hex: computeSha256Hex(pdfBytes),
+            sealedIncremental: false,
+        };
+    }
+
+    const tailSliceLen = Math.min(pdfBytes.length, 4096);
+    const tailStr = bytesToLatin1(pdfBytes.subarray(pdfBytes.length - tailSliceLen));
+    const startXrefMatches = [...tailStr.matchAll(/startxref\s+(\d+)/g)];
+    const sizeMatches = [...tailStr.matchAll(/\/Size\s+(\d+)/g)];
+    const rootMatches = [...tailStr.matchAll(/\/Root\s+(\d+)\s+0\s+R/g)];
+    const infoMatches = [...tailStr.matchAll(/\/Info\s+(\d+)\s+0\s+R/g)];
+
+    if (startXrefMatches.length === 0 || sizeMatches.length === 0 || rootMatches.length === 0) {
+        return {
+            sealedBytes: pdfBytes,
+            byteRangeArray: [0, 0, 0, 0],
+            pkcs7DetachedSignatureHex: '',
+            stampedSha256Hex: computeSha256Hex(pdfBytes),
+            sealedIncremental: false,
+        };
+    }
+
+    const prevXref = Number(startXrefMatches[startXrefMatches.length - 1][1]);
+    const prevSize = Number(sizeMatches[sizeMatches.length - 1][1]);
+    const rootObjNum = Number(rootMatches[rootMatches.length - 1][1]);
+    const infoObjNum = infoMatches.length > 0 ? Number(infoMatches[infoMatches.length - 1][1]) : null;
+    const sigObjNum = prevSize;
+
+    const signingTimes = resolveSigningTimestamps(config.signingTimestampOverrideIso);
+    const BR_PLACEHOLDER = '[0000000000 0000000000 0000000000 0000000000]';
+    const CONTENTS_PLACEHOLDER = '0'.repeat(128);
+
+    const sigDictBody = `<< /Type /Sig /Filter /Kivaro.ClientSide /SubFilter /Kivaro.SHA256.IntegritySeal /Name (${escapePdfStringLiteral(
+        config.signerFullName || 'Authorized Signatory'
+    )}) /Reason (${escapePdfStringLiteral(
+        config.signingReason || 'Document Approved'
+    )}) /Location (${escapePdfStringLiteral(
+        config.signingLocation || 'Verified Local Browser'
+    )}) /M (${signingTimes.pdfDate}) /ByteRange ${BR_PLACEHOLDER} /Contents <${CONTENTS_PLACEHOLDER}> >>`;
+
+    const prefixPad = utf8ToBytes('\n');
+    const sigObjOffset = pdfBytes.length + prefixPad.length;
+    const sigObjBytes = utf8ToBytes(`${sigObjNum} 0 obj\n${sigDictBody}\nendobj\n`);
+    const newXrefOffset = sigObjOffset + sigObjBytes.length;
+    const infoRef = infoObjNum !== null ? ` /Info ${infoObjNum} 0 R` : '';
+    const incXrefBytes = utf8ToBytes(
+        `xref\n${sigObjNum} 1\n${String(sigObjOffset).padStart(10, '0')} 00000 n \ntrailer\n<< /Size ${sigObjNum + 1
+        } /Root ${rootObjNum} 0 R${infoRef} /Prev ${prevXref} >>\nstartxref\n${newXrefOffset}\n%%EOF\n`
+    );
+
+    const sealedBytes = new Uint8Array(
+        pdfBytes.length + prefixPad.length + sigObjBytes.length + incXrefBytes.length
+    );
+    let pos = 0;
+    sealedBytes.set(pdfBytes, pos);
+    pos += pdfBytes.length;
+    sealedBytes.set(prefixPad, pos);
+    pos += prefixPad.length;
+    sealedBytes.set(sigObjBytes, pos);
+    pos += sigObjBytes.length;
+    sealedBytes.set(incXrefBytes, pos);
+
+    const findAsciiFrom = (haystack: Uint8Array, needleStr: string, startAt: number): number => {
+        const needle = utf8ToBytes(needleStr);
+        outer: for (let i = startAt; i <= haystack.length - needle.length; i++) {
+            for (let j = 0; j < needle.length; j++) {
+                if (haystack[i + j] !== needle[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
+    };
+
+    const brIdx = findAsciiFrom(sealedBytes, BR_PLACEHOLDER, sigObjOffset);
+    const contentsTag = `/Contents <${CONTENTS_PLACEHOLDER}>`;
+    const contentsIdx = findAsciiFrom(sealedBytes, contentsTag, sigObjOffset);
+
+    if (brIdx < 0 || contentsIdx < 0) {
+        return {
+            sealedBytes: pdfBytes,
+            byteRangeArray: [0, 0, 0, 0],
+            pkcs7DetachedSignatureHex: '',
+            stampedSha256Hex: computeSha256Hex(pdfBytes),
+            sealedIncremental: false,
+        };
+    }
+
+    const openAngleOffset = contentsIdx + '/Contents '.length;
+    const closeAngleOffset = openAngleOffset + 1 + CONTENTS_PLACEHOLDER.length + 1;
+    const remainingLen = sealedBytes.length - closeAngleOffset;
+    const byteRangeArray: [number, number, number, number] = [0, openAngleOffset, closeAngleOffset, remainingLen];
+
+    const formattedBr = `[${String(0).padStart(10, '0')} ${String(openAngleOffset).padStart(
+        10,
+        '0'
+    )} ${String(closeAngleOffset).padStart(10, '0')} ${String(remainingLen).padStart(10, '0')}]`;
+    sealedBytes.set(utf8ToBytes(formattedBr), brIdx);
+
+    const preBytes = sealedBytes.subarray(0, openAngleOffset);
+    const postBytes = sealedBytes.subarray(closeAngleOffset);
+    const combinedSignedBytes = new Uint8Array(preBytes.length + postBytes.length);
+    combinedSignedBytes.set(preBytes, 0);
+    combinedSignedBytes.set(postBytes, preBytes.length);
+
+    const byteRangeDigestHex = computeSha256Hex(combinedSignedBytes).toUpperCase();
+    const sealMacHex = computeHmacSha256Hex(
+        utf8ToBytes(config.signingSecretPassphrase || 'KIVARO-INTEGRITY-SEAL'),
+        utf8ToBytes(byteRangeDigestHex)
+    ).toUpperCase();
+    const pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`;
+    sealedBytes.set(utf8ToBytes(`<${pkcs7DetachedSignatureHex}>`), openAngleOffset);
+
+    return {
+        sealedBytes,
+        byteRangeArray,
+        pkcs7DetachedSignatureHex,
+        stampedSha256Hex: computeSha256Hex(sealedBytes),
+        sealedIncremental: true,
     };
 }

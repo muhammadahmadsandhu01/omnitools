@@ -2,21 +2,15 @@ import React from 'react';
 import Link from 'next/link';
 import {
     ShieldCheck,
-    Lock,
     Layers,
-    Calculator,
-    QrCode,
     FileSpreadsheet,
-    CheckCircle2,
     AlertTriangle,
-    FileText,
     Cpu,
     HelpCircle,
     Terminal,
-    KeyRound,
-    Search,
     Sparkles,
-    EyeOff,
+    Scale,
+    Sliders,
 } from 'lucide-react';
 
 export interface FaqItem {
@@ -28,82 +22,70 @@ export const PDF_SCRUBBER_FAQS: FaqItem[] = [
     {
         question: 'Why is drawing a black rectangle over a bank statement in a standard PDF editor unsafe?',
         answer:
-            'In conventional PDF editors, drawing a black or white rectangle only appends a visual path operator (re f) over the page while leaving the underlying Tj and TJ text-showing operators intact inside the content stream. Anyone who opens the file can press Ctrl+A, copy-paste into a text editor, or run pdftotext to read your raw bank account number, IBAN, credit card PAN, and transaction amounts. KivaroTools decompresses the PDF stream, excises the target characters from the text operators, and compiles a clean single-generation PDF binary.',
+            'Drawing a black or white shape in a basic PDF editor only adds a visual rectangle on top of the page while leaving the underlying Tj and TJ text operators intact inside the content stream. Anyone who opens the file can press Ctrl+A, copy-paste into a text editor, or run pdftotext to read your bank account number, IBAN, credit card PAN, and transaction amounts. KivaroTools decompresses the stream, excises the selected characters from the text operators (Mode B) or burns opaque boxes into rasterized 2x page pixels with no text layer (Mode A), and writes a clean single-generation PDF.',
     },
     {
-        question: 'Are my bank statements, tax returns, or invoices uploaded to any server?',
+        question: 'Are my bank statements, tax forms, or invoices uploaded to any server?',
         answer:
-            'No. Your selected file contents are processed locally in your browser and are not uploaded to KivaroTools servers. The website may still load general analytics or other third-party website resources.',
+            'No. Your selected file contents are processed locally in your browser memory using a background Web Worker (with automatic main-thread fallback) and are not uploaded to KivaroTools servers. The website may still load general analytics or other third-party website resources.',
     },
     {
-        question: 'What is the Financial Math Dependency & Reverse-Engineering Leak Guard?',
+        question: 'What can I redact on a bank statement for a landlord versus a mortgage underwriter?',
         answer:
-            'If you redact a personal spend amount on Row #2 of a bank statement (for example, $120.00) but leave the Running Balance on Row #1 ($18,500.00) and Row #2 ($18,380.00) visible, any reviewer can subtract $18,500.00 - $18,380.00 to solve the exact redacted amount ($120.00). Similarly, redacting an invoice Subtotal while leaving the 15% VAT ($1,500.00) and Grand Total ($11,500.00) visible exposes the subtotal. Our Math Leak Guard detects these coupled equations automatically and locks the linked running balances or totals on export.',
+            'In Landlord / Rental Proof-of-Income mode, your name, address, and payroll/salary deposit rows stay visible while account numbers, IBANs, card PANs, and tax IDs are masked to their last 4 digits, routing/MICR lines are blacked out, personal spend rows are hidden, and coupled running balances are flagged. In Mortgage & Loan Underwriter mode, your name, address, deposits, and running balances remain visible while full account, card, IBAN, and tax numbers are masked to their last 4 digits (for example, ********3746) and routing/MICR lines are blacked out.',
     },
     {
-        question: 'What are the 12 internal PDF surfaces inspected and sanitized by Deep CDR?',
+        question: 'How does the Financial Math Dependency & Reverse-Engineering Leak Guard work?',
         answer:
-            'The engine inspects and purges all 12 leak vectors: (1) Page content stream Tj/TJ operators, (2) Invisible 3 Tr OCR text layers, (3) Document /Info dictionary keys, (4) XMP /Metadata XML packets, (5) /Outlines bookmarks and named destinations, (6) /Annots sticky notes, /URI links, and unapplied /Redact annotations, (7) /AcroForm /V and /DV form fields, (8) /EmbeddedFiles and hybrid Factur-X/ZUGFeRD XML attachments, (9) /JS and /OpenAction JavaScript triggers, (10) Incremental save history (multiple %%EOF trailers) and /Thumb page bitmaps, (11) /StructTreeRoot /ActualText accessibility attributes, and (12) Custom ToUnicode CMap tables and hidden /OCProperties layers.',
+            'If you redact a personal debit on Row #2 of a bank statement (for example, $120.00 in our fictional sample) but leave the Running Balance on Row #1 ($18,500.00) and Row #2 ($18,380.00) visible, a recipient can subtract $18,500.00 - $18,380.00 to solve the exact hidden amount. The same applies when an invoice Subtotal is hidden while Tax and Grand Total remain visible. Transactions & Math Guard detects these coupled equations automatically and locks the linked running balances or totals on export.',
     },
     {
-        question: 'How does the tool prevent false positives on dates, timestamps, and invoice numbers?',
+        question: 'What is the difference between Mode B (Surgical Vector CDR) and Mode A (True Pixel-Burn-In Flattened PDF)?',
         answer:
-            'Instead of relying on naive digit-count regexes that mistakenly flag dates or reference codes as credit cards, the engine runs deterministic mathematical checksums—including Modulo-10 Luhn validation with IIN/BIN network classification for Card PANs, ISO 13616 Modulo-97-10 validation across country length tables for IBANs, Federal Reserve [3,7,1] Modulo-10 weights for US ABA routing numbers, Modulo-36 for Indian GSTINs, Verhoeff dihedral group D5 for Aadhaar, and Modulo-89 for Australian ABNs.',
+            'Both modes remove redacted data and purge all 12 hidden PDF surfaces into a single-generation xref file (%%EOF count = 1). Mode B (*_scrubbed_verified.pdf) excises selected substrings from the vector text stream while keeping unredacted text sharp and searchable. Mode A (*_burned_flattened.pdf) renders each page via PDF.js at 2x canvas resolution—preserving original bank logos, tables, and page layout—burns opaque redaction rectangles directly into the pixels, exports a zero-text-layer flat PDF, and syncs its SHA-256 hash with Forensic Proof & SHA-256 and the compliance certificate. If Mode A rasterization cannot complete, the download aborts with an alert rather than silently exporting an unflattened vector PDF.',
     },
     {
-        question: 'Which regional financial and tax identifiers are supported?',
+        question: 'How do I redact a scanned image-only bank statement that has no selectable text?',
         answer:
-            'The detector covers 8 global financial regions: United States (SSN, IRS EIN, ABA Routing, Check MICR), United Kingdom & EU (IBAN, UK Sort Code, VIES VAT numbers), Pakistan (PK IBAN, 13-digit NADRA CNIC, 7+1 FBR NTN), Saudi Arabia & UAE (ZATCA 15-digit VAT TIN, ZATCA TLV Base64 QR codes, UAE TRN, SA/AE IBAN), India (15-char GSTIN, 10-char PAN, 12-digit Aadhaar), Australia (11-digit ABN, 6-digit BSB), Canada, and global SWIFT/BIC and PCI-DSS card networks.',
+            'This tool does not run built-in OCR on image-only scans. For scanned PDFs without an embedded text layer, open the Redaction Studio tab in Visual PDF Canvas view, click and drag directly over signatures, logos, account numbers, or totals to draw custom redaction zones (or enter exact X, Y, Width, and Height in points and enable Propagate across all pages), and export in Mode A (True Pixel-Burn-In Flattened PDF) so the zones are burned into the rendered page pixels.',
     },
     {
-        question: 'How does Mortgage & Loan Underwriter Mode differ from Landlord Proof-of-Income Mode?',
+        question: 'What hidden PDF surfaces, ZATCA QR codes, and Factur-X XML files are removed by 12-Surface Deep CDR?',
         answer:
-            'Mortgage & Loan Underwriter Mode keeps Account Holder Name, Billing Address, Running Balances, and Deposit rows visible while masking Account Numbers, IBANs, Card PANs, and Tax IDs to their last 4 digits (e.g., ************6702) and blacking out Routing/MICR codes. Landlord Proof-of-Income Mode keeps your name, address, and salary/payroll deposit rows visible while redacting personal spend rows and flagging coupled running balances.',
+            'The Deep CDR engine inspects and strips all 12 internal leak vectors: (1) Page content stream Tj/TJ operators, (2) Invisible 3 Tr OCR text layers, (3) /Info dictionary keys, (4) XMP /Metadata XML packets, (5) /Outlines bookmarks and named destinations, (6) /Annots sticky notes, /URI links, and unapplied /Redact marks, (7) /AcroForm /V, /DV, and /XFA form fields, (8) /EmbeddedFiles and PDF/A-3 /AF Factur-X or ZUGFeRD XML attachments, (9) /JS and /OpenAction JavaScript triggers, (10) Incremental save history (multiple %%EOF trailers) and /Thumb page thumbnails, (11) /StructTreeRoot /ActualText accessibility trees, and (12) Custom /ToUnicode CMap tables and hidden /OCProperties layers. It also decodes Saudi ZATCA Base64 TLV QR payloads (Tags 1-5) for inspection and strips them on export.',
     },
     {
-        question: 'What is AI / LLM Safe-Upload Pseudonymizer Mode?',
+        question: 'What is included in the SHA-256 Certificate, Privilege Log (.xlsx/.csv), and .kivaro-vault V3 sidecar?',
         answer:
-            'When you want to analyze a bank statement or B2B invoice using ChatGPT, Claude, or another LLM without exposing real identities or bank accounts, AI Pseudonymizer Mode replaces every recurring PII string with a deterministic token—such as [PARTY_01], [IBAN_01], or [ACCT_01]—while leaving every numeric currency amount, date, and running balance intact so the AI can verify cashflow and accounting math.',
+            'The downloadable *_redaction_certificate.json records the input SHA-256 hash, the output SHA-256 hash (matched to either Mode B *_scrubbed_verified.pdf or Mode A *_burned_flattened.pdf), active preset, category counts, 12-surface CDR pass status, and regulatory alignment notes—without storing raw secrets. The eDiscovery Privilege Log (.xlsx or .csv) logs Redaction ID, Page, Category, Field Label, Masked Preview, Style, Exemption Code, and Validator while neutralizing CWE-1236 spreadsheet formulas and stripping illegal XML 1.0 control characters. The optional passphrase-encrypted .kivaro-vault V3 sidecar (PBKDF2-HMAC-SHA256 10,000 iterations + HMAC-SHA256 verification) lets you locally save and restore entity selections, transaction flags, and custom coordinate zones.',
     },
     {
-        question: 'How does ZATCA QR and Factur-X / ZUGFeRD Hybrid E-Invoice scrubbing work?',
+        question: 'What are the file size, page count, encryption, and custom regex limits?',
         answer:
-            'Modern B2B tax invoices often embed a Saudi ZATCA Base64 Tag-Length-Value (TLV) QR payload or a PDF/A-3 /AF XML attachment (Factur-X / ZUGFeRD) containing the seller name, VAT registration number, IBAN, and invoice totals. Our X-Ray inspector decodes and displays these embedded fields and strips both the QR payload and the attached XML stream during export.',
+            'The client-side engine enforces a 250 MB input PDF limit, a 250 MB decompressed stream ceiling to guard against Zlib decompression bombs, and a 2,000-page ceiling per document. Password-encrypted PDFs (/Encrypt) are rejected until unlocked so all 12 surfaces can be inspected deterministically. Custom Regex rules are capped at 200 characters and block nested or catastrophic quantifiers (ReDoS guard) to prevent browser freezes.',
+    },
+];
+
+const HOW_TO_STEPS = [
+    {
+        position: 1,
+        name: 'Load a Financial PDF or Built-In Sample Document',
+        text: 'Drop a local PDF bank statement, B2B tax invoice, or W-2 / payroll packet (up to 250 MB and 2,000 pages) into the browser dropzone, or click one of the 3 built-in fictional sample PDFs (Bank Statement, B2B Tax Invoice, or Payroll & W-2). The engine parses each page’s real /MediaBox dimensions (Letter, A4, Legal, or Landscape) and runs checksum validators locally.',
     },
     {
-        question: 'What is the difference between Surgical Vector CDR Mode (Mode B) and Burn-In Flattened Mode (Mode A)?',
-        answer:
-            'Both modes physically remove redacted substrings from the content stream and purge all 12 hidden PDF surfaces into a single-generation xref file. Mode B preserves unredacted text and replacement tokens as crisp, searchable vector text operators, whereas Mode A renders each page to a 2x Canvas (preserving original logos, tables, and layout), burns opaque redaction boxes directly into the pixels, and exports a clean zero-metadata, zero-text-layer flat PDF.',
+        position: 2,
+        name: 'Select a Workflow Preset, Custom Zones & Regex Rules in Redaction Studio',
+        text: 'Choose one of the 6 workflow presets (default: Landlord / Rental Proof-of-Income). In the Redaction Studio tab, inspect pages in Visual PDF Canvas or Text & Token Inspector, click and drag to draw custom redaction zones over logos or signatures (or set X, Y, Width, Height in points), add literal or Regex (.*) / Case-Sensitive (Aa) rules across all occurrences per line, and use Undo/Redo (Ctrl/Cmd+Z) across up to 25 steps.',
     },
     {
-        question: 'How does the Live Forensic "Unredact Self-Test" verify the output PDF?',
-        answer:
-            'Immediately after compiling the scrubbed PDF binary in memory, verifyRedactedPdfForensics() re-parses the output byte array from scratch, extracts all text streams and metadata dictionaries, and asserts that 0 of the selected secret strings appear anywhere in the extracted text or raw PDF bytes, that %%EOF count equals 1, and that all 12 CDR surfaces pass inspection.',
+        position: 3,
+        name: 'Resolve Coupled Balances in Transactions & Math Guard and Audit 12-Surface Deep CDR',
+        text: 'Open Transactions & Math Guard to inspect multi-currency ledger rows ($, €, £, ₹, USD, EUR, GBP, PKR, SAR, AED, INR, AUD, CAD, CHF) and click Lock All Coupled Balances & Totals if any redacted amount is solvable via subtraction. Review 12-Surface Deep CDR to inspect exposed /Info keys, XMP metadata, ZATCA TLV QR tags, and embedded Factur-X / ZUGFeRD XML payloads queued for removal.',
     },
     {
-        question: 'What is included in the SHA-256 Compliance Audit Certificate (.json)?',
-        answer:
-            'The downloadable JSON certificate records the engine version, verification timestamp, original input SHA-256 hash, sanitized output SHA-256 hash, active workflow preset, category-by-category count of applied redactions, number of auto-masked coupled math cells, 12-surface CDR pass status, and regulatory alignment mappings (PCI-DSS Req 3.4, GDPR Art. 17/25/32, HIPAA Safe Harbor, FRCP Rule 5.2).',
-    },
-    {
-        question: 'Does the eDiscovery Privilege Log (.xlsx / .csv) contain my raw secret numbers?',
-        answer:
-            'Never. Both the native OpenXML Excel (.xlsx) workbook and the RFC 4180 CSV export record only the Redaction ID, Page Number, PII Category, Field Label, Masked Replacement/Token, Redaction Style, Statutory Exemption Reason Code, Validator Name, and Jurisdiction—and sanitize all cells against CWE-1236 spreadsheet formula injection.',
-    },
-    {
-        question: 'How does the Reversible Encrypted Sidecar (.kivaro-vault) work?',
-        answer:
-            'Because permanent redaction physically destroys the original characters inside the exported PDF, the PDF itself can never be unredacted. If you want a private backup of your redaction selections, you can enter a passphrase to download an encrypted .kivaro-vault sidecar (protected with PBKDF2-HMAC-SHA256 10,000-iteration key derivation, a 128-bit CSPRNG salt, and RFC 2104 HMAC-SHA256 integrity verification) that only you can unlock locally.',
-    },
-    {
-        question: 'Why are password-encrypted PDFs (/Encrypt) rejected until unlocked?',
-        answer:
-            'An encrypted PDF masks its internal content streams, form fields, and embedded XML attachments behind stream encryption filters, which prevents deterministic inspection of all 12 surfaces. Unlocking the PDF first ensures every text operator and metadata tree can be inspected and sanitized completely.',
-    },
-    {
-        question: 'What are the file size and page count limits?',
-        answer:
-            'The engine enforces a 250 MB input file size cap, a 250 MB decompressed stream ceiling to prevent Zlib decompression bombs, and a 2,000-page ceiling per document.',
+        position: 4,
+        name: 'Verify Forensic Proof & Export Your Scrubbed PDF, Certificate, Logs, or Vault',
+        text: 'Check the Safe-to-Share Readiness strip and open Forensic Proof & SHA-256 to verify 0 recoverable secrets and %%EOF count = 1 for either Mode B (*_scrubbed_verified.pdf) or Mode A (*_burned_flattened.pdf). Download the scrubbed PDF, copy or export the SHA-256 Compliance Certificate (.json), or open Vault & Privilege Logs to export .xlsx/.csv logs and encrypted .kivaro-vault V3 backups.',
     },
 ];
 
@@ -126,38 +108,17 @@ export default function PdfScrubberSeo() {
         '@type': 'HowTo',
         name: 'How to Permanently Redact a PDF Bank Statement or Invoice Locally in Your Browser',
         description:
-            'Step-by-step guide to scrubbing IBANs, Luhn Card PANs, ABA Routing/MICR lines, Tax IDs, coupled running balances, and all 12 hidden PDF metadata surfaces locally in your browser.',
-        step: [
-            {
-                '@type': 'HowToStep',
-                position: 1,
-                name: 'Load Your Financial PDF or Try a 1-Click Sample Document',
-                text: 'Drop a local PDF bank statement, B2B tax invoice, or W-2 form (up to 250 MB) into the browser dropzone, or click one of the 3 built-in financial sample PDFs.',
-            },
-            {
-                '@type': 'HowToStep',
-                position: 2,
-                name: 'Choose a Purpose-Built Financial Workflow Preset',
-                text: 'Select Mortgage Underwriter (Keep-Last-4), Landlord Proof-of-Income, Freelancer Portfolio Invoice, External Tax Audit, AI/LLM Pseudonymizer, or Strict Zero-PII FOIA Mode.',
-            },
-            {
-                '@type': 'HowToStep',
-                position: 3,
-                name: 'Resolve Coupled Running Balance & Invoice Math Leaks',
-                text: 'Open the Transaction Scrubber & Math Guard tab to inspect arithmetic reverse-engineering warnings and lock coupled running balances or invoice totals.',
-            },
-            {
-                '@type': 'HowToStep',
-                position: 4,
-                name: 'Audit 12 CDR Surfaces, Verify Forensics & Export Deliverables',
-                text: 'Confirm 12/12 purged PDF surfaces and 0 recoverable secret tokens in the Forensic Self-Test tab, then download your scrubbed PDF, SHA-256 Audit Certificate (.json), Privilege Log (.xlsx/.csv), or encrypted .kivaro-vault.',
-            },
-        ],
+            'Step-by-step guide to redacting IBANs, Luhn Card PANs, routing numbers, Tax IDs, coupled running balances, and 12 hidden PDF metadata surfaces locally without server uploads.',
+        step: HOW_TO_STEPS.map((step) => ({
+            '@type': 'HowToStep',
+            position: step.position,
+            name: step.name,
+            text: step.text,
+        })),
     };
 
     return (
         <article className="mt-16 w-full min-w-0 max-w-full overflow-x-hidden space-y-12 text-slate-700 dark:text-slate-300">
-            {/* Structured Data Scripts (FAQPage & HowTo for Rich Snippets & AI Overviews) */}
             <script
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
@@ -168,446 +129,240 @@ export default function PdfScrubberSeo() {
             />
 
             {/* ============================================================================
-          SECTION 1: EXECUTIVE OVERVIEW & CLIENT-SIDE DEEP CDR ARCHITECTURE
-          ============================================================================ */}
+                SECTION 1: DIRECT OVERVIEW & LOCAL PRIVACY DISCLOSURE
+                ============================================================================ */}
             <section
-                aria-labelledby="pdf-scrubber-architecture-overview"
+                aria-labelledby="pdf-scrubber-overview"
                 className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
             >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <h2
-                        id="pdf-scrubber-architecture-overview"
+                        id="pdf-scrubber-overview"
                         className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white"
                     >
-                        Client-Side PDF Bank Statement &amp; Invoice Data Scrubber, Deep CDR Sanitizer &amp; PII Redactor
+                        Permanently Redact PDF Bank Statements, Invoices &amp; Tax Forms in Your Browser
                     </h2>
                     <span className="inline-flex items-center gap-1.5 self-start rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 shrink-0">
-                        <Sparkles className="h-3.5 w-3.5" />
+                        <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
                         12-Surface Deep CDR Engine
                     </span>
                 </div>
 
                 <p className="mt-3 w-full text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Permanently excise <strong>International IBANs</strong>, <strong>Luhn Credit/Debit Card PANs</strong>,{' '}
-                    <strong>US ABA Routing &amp; Check MICR lines</strong>, <strong>Tax &amp; National IDs</strong> (
-                    <code>SSN</code>, <code>EIN</code>, <code>NADRA CNIC</code>, <code>FBR NTN</code>, <code>India GSTIN/PAN/Aadhaar</code>,{' '}
-                    <code>Saudi ZATCA VAT</code>, <code>UK/EU VAT</code>, <code>Australian ABN</code>),{' '}
-                    <strong>coupled Running Balances</strong>, and all <strong>12 internal PDF metadata and attachment surfaces</strong>{' '}
-                    directly in your browser via a background Web Worker. Your selected file contents are processed locally in your browser and are not uploaded to KivaroTools servers (the website may still load general analytics or other third-party website resources).
+                    This client-side PDF scrubber permanently removes account numbers, international IBANs, Luhn-verified card PANs,
+                    routing and MICR lines, national tax IDs, personal transactions, and 12 hidden PDF metadata surfaces directly in
+                    your browser—without uploading your financial documents to any server. Unlike drawing a black box in a basic
+                    editor, it physically excises target characters from PDF content streams (<strong>Mode B</strong>) or burns
+                    opaque boxes into 2&times; rasterized page pixels with zero text layer (<strong>Mode A</strong>), then verifies
+                    zero recoverable secrets before you share the file.
                 </p>
 
-                <blockquote className="p-4 my-6 bg-blue-50/80 border-l-4 border-blue-600 rounded-r-xl dark:bg-slate-800/80 not-italic">
+                <blockquote className="p-4 my-5 bg-blue-50/80 border-l-4 border-blue-600 rounded-r-xl dark:bg-slate-800/80 not-italic">
                     <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 m-0 leading-relaxed">
-                        <strong>Local Browser Processing &amp; Privacy Disclosure:</strong> Your selected file contents are processed
-                        locally in your browser and are not uploaded to KivaroTools servers. The website may still load general
-                        analytics or other third-party website resources.
+                        <strong>Local Browser Processing &amp; Privacy Disclosure:</strong> Your selected PDF bytes are parsed,
+                        redacted, and verified locally in browser memory via a Web Worker (with automatic main-thread fallback) and
+                        are not uploaded to KivaroTools servers. The website may still load general analytics or other third-party
+                        website resources.
                     </p>
                 </blockquote>
-
-                <div className="space-y-4 text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-400">
-                    <p>
-                        When mortgage underwriters, landlords, external auditors, legal discovery teams, or freelance clients ask
-                        for a <strong>PDF bank statement</strong>, <strong>B2B tax invoice</strong>, or <strong>W-2 / payslip</strong>,
-                        most people open a basic PDF editor and draw black rectangles over their account number or personal
-                        purchases. Structurally, that is one of the most common causes of financial data breaches. A PDF file is not
-                        a flat image; it is an indexed object database where visible shapes and text-showing instructions (
-                        <code>Tj</code>, <code>TJ</code>) live separately. Covering text with a black rectangle leaves the raw digits
-                        selectable via <code>Ctrl+A</code>, copy-paste, or <code>pdftotext</code>, while core banking and ERP systems
-                        (such as SAP S/4HANA, Workday, Stripe, and QuickBooks) duplicate customer names, account numbers, and tax
-                        IDs across <strong>12 internal PDF surfaces</strong>—including <code>/Info</code> dictionaries, XMP XML
-                        streams, <code>/Outlines</code> bookmarks, <code>/AcroForm</code> field values, hybrid{' '}
-                        <strong>Factur-X / ZUGFeRD XML</strong> attachments, <strong>ZATCA Base64 TLV QR codes</strong>, invisible{' '}
-                        <code>3 Tr</code> OCR text layers, and incremental <code>%%EOF</code> save trailers.
-                    </p>
-                    <p>
-                        Even when text is removed properly, financial PDFs suffer from a second flaw that generic redactors ignore:{' '}
-                        <strong>arithmetic reverse-engineering</strong>. If you redact a <code>$120.00</code> personal purchase on
-                        Row #2 of a bank statement but leave the adjacent Running Balances on Row #1 (<code>$18,500.00</code>) and
-                        Row #2 (<code>$18,380.00</code>) visible, any recipient can subtract the two balances to solve the exact
-                        redacted spend. KivaroTools solves both problems in a single client-side pass by combining{' '}
-                        <strong>content-stream character excision</strong>, <strong>12-surface Deep Content Disarm &amp; Reconstruction (CDR)</strong>,{' '}
-                        <strong>Financial Math Leak Guard</strong>, and an automated <strong>Forensic Unredact Self-Test</strong>.
-                    </p>
-                </div>
-
-                <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                    <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/40 min-w-0">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-400">
-                            <Layers className="h-5 w-5" />
-                        </div>
-                        <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white">
-                            12-Surface Deep CDR Sanitizer
-                        </h3>
-                        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Excises redacted characters from <code>Tj</code>/<code>TJ</code> content streams, strips{' '}
-                            <code>/Info</code>, XMP, bookmarks, <code>/AcroForm</code> fields, Factur-X XML attachments, and{' '}
-                            <code>3 Tr</code> OCR layers, and writes a fresh single-generation <code>xref</code> PDF.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/40 min-w-0">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400">
-                            <ShieldCheck className="h-5 w-5" />
-                        </div>
-                        <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white">
-                            8-Region Checksum Precision
-                        </h3>
-                        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Eliminates false positives on dates and reference codes using Modulo-10 Luhn (Cards), ISO 13616 Mod-97
-                            (IBAN), Federal Reserve <code>[3,7,1]</code> (ABA), Mod-36 (GSTIN), Verhoeff (Aadhaar), and Mod-89 (ABN).
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/40 min-w-0">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400">
-                            <Calculator className="h-5 w-5" />
-                        </div>
-                        <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white">
-                            Math Leak Guard &amp; Forensic Proof
-                        </h3>
-                        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Flags redacted amounts that can be reverse-engineered from visible Running Balances or VAT equations, and
-                            verifies <code>0</code> recoverable secret tokens via an in-browser Unredact Self-Test.
-                        </p>
-                    </div>
-                </div>
             </section>
 
             {/* ============================================================================
-          SECTION 2: COMPLETE INTERNAL WORKING STRUCTURE (HOW THE ENGINE WORKS)
-          ============================================================================ */}
+                SECTION 2: HOW TO USE (MATCHES UPGRADED UI LABELS & HOWTO SCHEMA)
+                ============================================================================ */}
             <section
-                aria-labelledby="pdf-scrubber-working-structure"
-                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-            >
-                <div className="flex items-center gap-2.5 mb-2">
-                    <Cpu className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                    <h2
-                        id="pdf-scrubber-working-structure"
-                        className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
-                    >
-                        Complete Working Structure: How the Client-Side PDF Scrubber Engine Works
-                    </h2>
-                </div>
-                <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    When you load a financial PDF into the workbench (up to the <code>250 MB</code> input safeguard), a background
-                    Web Worker—with automatic main-thread fallback—executes <code>lib/pdfFinancialScrubberEngine.ts</code> through
-                    a deterministic 5-stage sanitization pipeline in browser RAM:
-                </p>
-
-                <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-5">
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">
-                            1
-                        </span>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Header, Stream &amp; Zlib Decompression
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Validates the <code>%PDF-1.x</code> header, rejects locked <code>/Encrypt</code> containers, decompresses
-                            RFC 1950/1951 <code>/FlateDecode</code> streams (with a 250 MB bomb guard), and tokenizes{' '}
-                            <code>BT ... ET</code> text blocks and <code>3 Tr</code> OCR layers.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white">
-                            2
-                        </span>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            12-Surface Deep CDR X-Ray Audit
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Scans the raw PDF object graph for exposed <code>/Info</code> keys, XMP <code>/Metadata</code> packets,{' '}
-                            <code>/Outlines</code> bookmarks, <code>/Annots</code> sticky notes &amp; <code>/URI</code> links,{' '}
-                            <code>/AcroForm /V</code> values, <code>/EmbeddedFiles</code> (Factur-X XML), and multiple{' '}
-                            <code>%%EOF</code> revisions.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-purple-600 text-xs font-bold text-white">
-                            3
-                        </span>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            5-Layer Checksum &amp; QR/XML Detection
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Executes Luhn Mod-10, ISO 13616 Mod-97 IBAN, ABA <code>[3,7,1]</code>, GSTIN Mod-36, Aadhaar Verhoeff,
-                            ABN Mod-89, NADRA CNIC, FBR NTN, Check MICR, and ZATCA Base64 TLV QR (Tags 1–5) decoders across every
-                            extracted line.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-600 text-xs font-bold text-white">
-                            4
-                        </span>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Tabular &amp; Math Dependency Guard
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Reconstructs statement transaction rows and invoice line items, then runs{' '}
-                            <code>detectFinancialMathLeaks()</code> to flag redacted amounts solvable via adjacent Running Balances or{' '}
-                            <code>Subtotal + Tax = Total</code> equations.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-xs font-bold text-white">
-                            5
-                        </span>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Single-Xref Compile &amp; Self-Test
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Excises target substrings, compiles a brand-new single-generation PDF 1.7 binary (
-                            <code>%%EOF count = 1</code>) with zero hidden surfaces, and runs <code>verifyRedactedPdfForensics()</code>{' '}
-                            to prove <code>0</code> leaked tokens.
-                        </p>
-                    </div>
-                </div>
-
-                {/* Deep Dive Subsections */}
-                <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-5 bg-slate-50/40 dark:bg-slate-800/20 space-y-2 min-w-0">
-                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                            Why Incremental PDF Saves (Multiple %%EOF Trailers) Leak Deleted Data
-                        </h3>
-                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Under ISO 32000-1 (PDF 1.7 §7.5.6), many PDF editors save edits using an{' '}
-                            <strong>Incremental Update</strong>—appending modified objects and a new <code>xref</code> section with a{' '}
-                            <code>/Prev</code> pointer to the end of the file without erasing earlier bytes. Even if text disappears
-                            from the screen, the original unredacted page stream remains intact before the first <code>%%EOF</code>{' '}
-                            marker. KivaroTools never appends incremental updates; it compiles a brand-new single-generation{' '}
-                            <code>xref</code> table from scratch (<code>%%EOF count = 1</code>).
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-5 bg-slate-50/40 dark:bg-slate-800/20 space-y-2 min-w-0">
-                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                            How the Financial Math Guard Stops Running-Balance Reverse Engineering
-                        </h3>
-                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Bank statements form a continuous ledger chain where{' '}
-                            <code>Balance[i] = Balance[i - 1] + Credit[i] - Debit[i]</code>. When an applicant hides a personal
-                            debit on Row <code>i</code> for a landlord or lender, leaving <code>Balance[i - 1]</code> and{' '}
-                            <code>Balance[i]</code> visible leaks the exact dollar amount via simple subtraction. Our engine links
-                            every transaction amount to its adjacent balance entities and automatically masks coupled balances when{' '}
-                            <strong>Auto-Mask Coupled Math</strong> is enabled.
-                        </p>
-                    </div>
-                </div>
-            </section>
-
-            {/* ============================================================================
-          SECTION 2B: COMPLETE STEP-BY-STEP USER GUIDE (HOW TO USE EVERY FEATURE)
-          ============================================================================ */}
-            <section
-                aria-labelledby="pdf-scrubber-complete-user-guide"
+                aria-labelledby="pdf-scrubber-how-to-use"
                 className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-6"
             >
-                <div>
+                <div className="flex items-center gap-2.5">
+                    <Sliders aria-hidden="true" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                     <h2
-                        id="pdf-scrubber-complete-user-guide"
+                        id="pdf-scrubber-how-to-use"
                         className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
                     >
-                        Complete Step-by-Step User Guide: How to Scrub Bank Statements, Invoices &amp; Tax PDFs
+                        How to Use the PDF Bank Statement &amp; Invoice Scrubber
                     </h2>
-                    <p className="mt-2 w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        Follow this walkthrough to use every workflow preset, replacement style, math leak guard, X-Ray surface
-                        inspector, and compliance export option:
-                    </p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Step 1: Load Your Financial PDF or Try a 1-Click Sample Document
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Drag and drop a local PDF bank statement, B2B tax invoice, or W-2 / payroll packet (up to{' '}
-                            <code>250 MB</code>) into the dropzone—or click one of the three built-in sample documents (
-                            <strong>Commercial Bank Statement</strong>, <strong>Hybrid B2B Tax Invoice</strong>, or{' '}
-                            <strong>Payroll &amp; W-2 Tax Packet</strong>). The 6-card Telemetry Bar immediately displays the detected
-                            document class, PDF version, checksum-verified PII count, active Math Leak alerts, exposed CDR surfaces,
-                            and Web Worker parse time.
-                        </p>
-                    </div>
+                <ol className="grid grid-cols-1 md:grid-cols-2 gap-4 list-none p-0 m-0">
+                    {HOW_TO_STEPS.map((step) => (
+                        <li
+                            key={step.position}
+                            className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0"
+                        >
+                            <div className="flex items-center gap-2.5">
+                                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-xs font-bold text-white shrink-0">
+                                    {step.position}
+                                </span>
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                    {step.name}
+                                </h3>
+                            </div>
+                            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                                {step.text}
+                            </p>
+                        </li>
+                    ))}
+                </ol>
+            </section>
 
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Step 2: Select a Financial Preset, Replacement Style &amp; Custom Zones
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Pick one of the <strong>6 Financial Workflow Presets</strong> (such as{' '}
-                            <code>Mortgage &amp; Loan Underwriter</code> for Keep-Last-4 masking or{' '}
-                            <code>Landlord Proof-of-Income</code> to hide personal spend rows). In Tab 1 (
-                            <strong>Visual Canvas &amp; Entity Queue</strong>), click any entity badge on the page preview or in the
-                            filterable queue to toggle redaction, switch between <code>Blackout</code>, <code>Whiteout</code>,{' '}
-                            <code>Keep Last-4 (****1234)</code>, or <code>Consistent Token ([IBAN_01])</code>, add custom keyword
-                            matches, or add a <strong>Custom Coordinate Zone</strong> across all pages for signatures and bank stamps.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Step 3: Resolve Math Leaks &amp; Inspect 12 Hidden PDF Surfaces
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Switch to Tab 2 (<strong>Transaction Scrubber &amp; Math Guard</strong>) to review flagged{' '}
-                            <code>RUNNING_BALANCE_SUBTRACTION</code> and <code>INVOICE_SUBTOTAL_TAX_SOLVER</code> equations and click{' '}
-                            <strong>Lock All Coupled Balances &amp; Totals</strong>. Open Tab 3 (
-                            <strong>12-Surface Deep CDR X-Ray &amp; QR/XML</strong>) to inspect exposed <code>/Info</code> keys, XMP
-                            streams, bookmarks, <code>/AcroForm /V</code> values, decoded <strong>ZATCA TLV Base64 QR</strong> tags,
-                            and embedded <strong>Factur-X / ZUGFeRD XML</strong> payloads slated for removal.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Step 4: Verify Forensic Self-Test &amp; Export PDF, Certificate, Logs or Vault
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Open Tab 4 (<strong>Forensic Unredact Self-Test</strong>) to view the side-by-side Before vs. After raw
-                            content-stream text extraction proof confirming <code>0 / N</code> recoverable secret tokens and{' '}
-                            <code>%%EOF count = 1</code>. Download your verified scrubbed PDF, <strong>SHA-256 Compliance Certificate (<code>.json</code>)</strong>,{' '}
-                            <strong>eDiscovery Privilege Log (<code>.xlsx</code> or <code>.csv</code>)</strong>, or passphrase-encrypted{' '}
-                            <strong><code>.kivaro-vault</code></strong> sidecar in Tab 5.
-                        </p>
-                    </div>
+            {/* ============================================================================
+                SECTION 3: CORE CAPABILITIES & FINANCIAL REDACTION CONTROLS
+                ============================================================================ */}
+            <section
+                aria-labelledby="pdf-scrubber-capabilities"
+                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-6"
+            >
+                <div className="flex items-center gap-2.5">
+                    <ShieldCheck aria-hidden="true" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    <h2
+                        id="pdf-scrubber-capabilities"
+                        className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+                    >
+                        Core Capabilities &amp; Financial Redaction Controls
+                    </h2>
                 </div>
 
-                {/* Supported vs Unsupported Format & Identifier Matrix */}
-                <div className="pt-2">
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white mb-2">
-                        Verified Financial Identifier, Checksum &amp; PDF Container Compatibility Matrix
-                    </h3>
-                    <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
-                        <table className="min-w-[680px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
-                            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
-                                <tr>
-                                    <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Detection / Container Layer</th>
-                                    <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Engine Validator / Mechanism (In-Browser)</th>
-                                    <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Supported Regions &amp; Formats</th>
-                                    <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Disclosed Boundaries (Explicit Handling)</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                                <tr>
-                                    <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                        Card PAN &amp; Banking Routing
-                                    </th>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        <code>validateLuhnMod10()</code>, <code>validateIbanMod97()</code>,{' '}
-                                        <code>validateAbaRoutingMod10()</code>, Check MICR &amp; SWIFT/BIC matchers
-                                    </td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        Visa, Mastercard, Amex, Discover, JCB, UnionPay • 80+ IBAN countries (<code>PK</code>,{' '}
-                                        <code>GB</code>, <code>DE</code>, <code>FR</code>, <code>SA</code>, <code>AE</code>) • US ABA, UK
-                                        Sort Code, AU BSB
-                                    </td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        Unanchored 4–5 digit internal branch codes require custom keyword addition
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                        National &amp; Business Tax IDs
-                                    </th>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        <code>validateGstinMod36()</code>, <code>validateVerhoeffAadhaar()</code>,{' '}
-                                        <code>validateAustralianAbnMod89()</code>, SSA SSN &amp; NADRA/FBR matchers
-                                    </td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        US <code>SSN</code> &amp; <code>EIN</code>, Pakistan <code>NADRA CNIC</code> &amp;{' '}
-                                        <code>FBR NTN</code>, India <code>GSTIN</code>, <code>PAN</code> &amp; <code>Aadhaar</code>, Saudi{' '}
-                                        <code>ZATCA TIN</code>, EU/UK <code>VAT</code>, AU <code>ABN</code>
-                                    </td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        Non-standard local municipal tax IDs can be added via the Custom Pattern input
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                        E-Invoice QR &amp; XML Payloads
-                                    </th>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        <code>decodeZatcaTlvBase64()</code> (Tags 1–5) &amp; PDF/A-3 <code>/AF</code>{' '}
-                                        <code>CrossIndustryInvoice</code> XML extractor
-                                    </td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        Saudi ZATCA Phase 1/2 Base64 TLV QR payloads &amp; EU/German Factur-X / ZUGFeRD embedded XML streams
-                                    </td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        Raster-only QR bitmaps without a text/metadata payload require Custom Coordinate Zone redaction
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                        PDF 1.7 Streams &amp; Encryption
-                                    </th>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        Uncompressed &amp; RFC 1950/1951 <code>/FlateDecode</code> streams, <code>Tj</code>/<code>TJ</code>{' '}
-                                        literal &amp; UTF-16BE hex strings, 12-surface CDR compiler
-                                    </td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        Up to <code>250 MB</code> file size, <code>250 MB</code> decompressed stream cap, and{' '}
-                                        <code>2,000 pages</code> per document
-                                    </td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                        Password-encrypted PDFs (<code>/Encrypt</code>) are explicitly rejected until unlocked; image-only
-                                        scans without text/OCR require Custom Zone boxes
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 dark:border-slate-800 dark:bg-slate-800/20 space-y-2 min-w-0">
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                            6 Purpose-Built Financial Workflow Presets
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                            Switch redaction policies in one click without manually hunting through pages:
+                        </p>
+                        <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5 list-disc pl-4">
+                            <li>
+                                <strong>Landlord / Rental Proof-of-Income</strong> (default): Keeps your name, address, and payroll
+                                deposits visible while masking account/IBAN/card/tax IDs to last 4 digits and hiding personal spend
+                                rows.
+                            </li>
+                            <li>
+                                <strong>Mortgage &amp; Loan Underwriter</strong>: Keeps name, address, deposits, and running balances
+                                visible while masking account/card/IBAN/tax numbers to last 4 digits and redacting routing/MICR codes.
+                            </li>
+                            <li>
+                                <strong>Freelancer / Agency Sample Invoice</strong>: Redacts client names, contact info, invoice/PO
+                                numbers, currency amounts, wire/IBAN details, and QR codes for safe portfolio sharing.
+                            </li>
+                            <li>
+                                <strong>External Bookkeeper / Tax Audit</strong>: Keeps transaction amounts and ledger dates intact
+                                while masking raw bank accounts, card PANs, and SSN/CNIC numbers.
+                            </li>
+                            <li>
+                                <strong>AI / LLM Safe-Upload Pseudonymizer</strong>: Replaces recurring PII with deterministic tokens
+                                (such as <code>[PARTY_01]</code>, <code>[IBAN_01]</code>, <code>[ACCT_01]</code>) while preserving
+                                numeric math for AI analysis.
+                            </li>
+                            <li>
+                                <strong>Strict Zero-PII Legal / FOIA Discovery</strong>: Applies full blackout with{' '}
+                                <code>FOIA (b)(6)</code> statutory exemption codes across all detected personal identifiers.
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 dark:border-slate-800 dark:bg-slate-800/20 space-y-2 min-w-0">
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                            Checksum-Verified PII, Multi-Currency &amp; ReDoS-Safe Custom Regex
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                            To avoid false positives on dates or reference numbers, the engine validates candidates using deterministic
+                            checksums: Modulo-10 Luhn (Visa, Mastercard, Amex, Discover, JCB, UnionPay), ISO 13616 Modulo-97-10 IBAN
+                            across 80+ countries, Federal Reserve <code>[3,7,1]</code> ABA routing, Indian GSTIN Modulo-36, Aadhaar
+                            Verhoeff, and Australian ABN Modulo-89—plus matchers for US SSN/EIN, Pakistan NADRA CNIC and FBR NTN,
+                            Saudi ZATCA VAT TIN, UK/EU VAT, UK Sort Code, AU BSB, Check MICR, and SWIFT/BIC.
+                        </p>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                            The ledger parser recognizes <strong>14 currency formats</strong> (<code>$</code>, <code>&euro;</code>,{' '}
+                            <code>&pound;</code>, <code>&#8377;</code>, <code>USD</code>, <code>EUR</code>, <code>GBP</code>,{' '}
+                            <code>PKR</code>, <code>SAR</code>, <code>AED</code>, <code>INR</code>, <code>AUD</code>, <code>CAD</code>,{' '}
+                            <code>CHF</code>) including spaced ISO codes like <code>PKR 8,500.00</code>. Need to scrub a custom string?
+                            Use the Custom Pattern input with Literal or Regex (<code>.*</code>) and Case-Sensitive (<code>Aa</code>)
+                            toggles to excise every occurrence per line, protected by a 200-character limit and nested-quantifier ReDoS
+                            blocker.
+                        </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 dark:border-slate-800 dark:bg-slate-800/20 space-y-2 min-w-0">
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                            Visual PDF Canvas Click-Drag Zones &amp; Mode A vs. Mode B Export
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                            In <strong>Redaction Studio</strong>, switch between <strong>Visual PDF Canvas</strong> (PDF.js page
+                            rendering with live overlays) and <strong>Text &amp; Token Inspector</strong>. Click and drag directly on
+                            the canvas—or enter X, Y, Width, and Height in points—to redact handwritten signatures, bank stamps, or
+                            logos, with an option to propagate across all pages. Every page respects its real PDF{' '}
+                            <code>/MediaBox</code> dimensions (US Letter, A4, Legal, or Landscape).
+                        </p>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                            Choose <strong>Mode B: Surgical Vector CDR Rebuild</strong> (<code>*_scrubbed_verified.pdf</code>) when
+                            recipients need crisp, searchable unredacted text, or <strong>Mode A: True Pixel-Burn-In Flattened PDF</strong>{' '}
+                            (<code>*_burned_flattened.pdf</code>) to preserve original logos and layout while burning opaque boxes into
+                            2&times; rasterized pixels with zero text layer. If Mode A rendering fails, export aborts with a clear
+                            alert instead of silently downloading an unflattened vector file.
+                        </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 dark:border-slate-800 dark:bg-slate-800/20 space-y-2 min-w-0">
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                            Audit Deliverables: SHA-256 Certificate, Privilege Logs &amp; .kivaro-vault V3
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                            In <strong>Forensic Proof &amp; SHA-256</strong>, copy input/output SHA-256 hashes in one click or export{' '}
+                            <code>*_redaction_certificate.json</code>—automatically synced to the exact bytes and filename of Mode B or
+                            Mode A. In <strong>Vault &amp; Privilege Logs</strong>, export CWE-1236 formula-safe eDiscovery logs as
+                            native Excel (<code>*_privilege_log.xlsx</code>, with illegal XML 1.0 control characters stripped) or
+                            UTF-8 BOM CSV (<code>*_privilege_log.csv</code>), and save or restore entity selections, transaction flags,
+                            and custom zones via a passphrase-encrypted <code>.kivaro-vault</code> V3 file (with 1-click file upload
+                            and V2 backward compatibility).
+                        </p>
                     </div>
                 </div>
             </section>
 
             {/* ============================================================================
-          SECTION 3: REAL PRACTICAL EXAMPLES (INPUT VS. OUTPUT SHOWCASES)
-          ============================================================================ */}
+                SECTION 4: WORKED EXAMPLES (CLEARLY LABELED FICTIONAL SAMPLES)
+                ============================================================================ */}
             <section
-                aria-labelledby="pdf-scrubber-real-examples"
+                aria-labelledby="pdf-scrubber-worked-examples"
                 className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-8"
             >
                 <div>
                     <div className="flex items-center gap-2 mb-2">
-                        <Terminal className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                        <Terminal aria-hidden="true" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                         <h2
-                            id="pdf-scrubber-real-examples"
+                            id="pdf-scrubber-worked-examples"
                             className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
                         >
-                            Real-World Examples: Content-Stream Excision, Math Leak Guard &amp; ZATCA/Factur-X Scrubbing
+                            Worked Examples (Built-In Fictional Sample Data)
                         </h2>
                     </div>
                     <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        Examine three production scenarios showing how KivaroTools excises sensitive financial tokens from PDF
-                        streams, prevents running-balance subtraction leaks, and generates cryptographic audit certificates:
+                        Both examples below use the tool&apos;s built-in fictional sample PDFs (loaded via the Sample Switcher—no real
+                        customer data) to illustrate content-stream excision, coupled running-balance protection, and hybrid e-invoice
+                        scrubbing:
                     </p>
                 </div>
 
-                {/* Example 1 */}
+                {/* Sample 1 */}
                 <div className="space-y-3">
                     <h3 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-blue-600 text-white text-xs font-mono">Example 1</span>
+                        <span className="px-2.5 py-0.5 rounded-md bg-blue-600 text-white text-xs font-mono">Sample 1</span>
                         <span>
-                            Commercial Bank Statement (Landlord Income Proof Mode) → Content-Stream Excision &amp; Balance Lock
+                            Fictional Commercial Bank Statement (Landlord / Rental Proof-of-Income Mode)
                         </span>
                     </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        When you load <code>apex_commercial_bank_statement_oct2026.pdf</code> under{' '}
-                        <strong>Landlord / Rental Proof-of-Income Mode</strong>, the engine keeps your name, address, and payroll
-                        deposits visible, masks IBAN/Account/Card numbers to their last 4 digits, blackouts personal spend rows, and
-                        locks coupled running balances:
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                        Loading the fictional sample <code>apex_commercial_bank_statement_oct2026.pdf</code> under{' '}
+                        <strong>Landlord / Rental Proof-of-Income</strong> keeps the payroll deposit visible, masks IBAN, account,
+                        and Visa PAN numbers to their last 4 digits, hides the personal spend row, and auto-locks the coupled running
+                        balance so <code>$18,500.00 - $18,380.00</code> cannot reveal the <code>$120.00</code> debit:
                     </p>
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-slate-200 overflow-x-auto">
                             <div className="text-rose-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
-                                BEFORE: Raw PDF Content Stream &amp; Hidden Surfaces
+                                BEFORE (Fictional Sample Input Stream &amp; Hidden Surfaces)
                             </div>
                             <pre className="leading-relaxed overflow-x-auto max-w-full">{`PK IBAN: PK36SCBL0000001123456702   UK IBAN: GB29NWBK60161331926819
 US ABA Routing Number: 021000021   Account No: 884019283746
@@ -620,7 +375,7 @@ HIDDEN_OCR_LAYER: Account 884019283746 Card 4532-0151-1283-0366
 
                         <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto">
                             <div className="text-emerald-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
-                                AFTER: Scrubbed Single-Xref Output Stream (0 Recoverable Secrets)
+                                AFTER (Mode B Scrubbed Output — 0 Recoverable Secrets)
                             </div>
                             <pre className="leading-relaxed overflow-x-auto max-w-full">{`PK IBAN: ********************6702 [VERIFIED LAST-4]   UK IBAN: ******************6819 [VERIFIED LAST-4]
 US ABA Routing Number: [REDACTED: PRIVACY REDACTED]   Account No: ********3746 [VERIFIED LAST-4]
@@ -632,68 +387,25 @@ Corporate Visa Card: ****-****-****-0366 [VERIFIED LAST-4]
                     </div>
                 </div>
 
-                {/* Example 2 */}
+                {/* Sample 2 */}
                 <div className="space-y-3 pt-2">
                     <h3 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-indigo-600 text-white text-xs font-mono">Example 2</span>
+                        <span className="px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-xs font-mono">Sample 2</span>
                         <span>
-                            Naive &quot;Black Box&quot; Redaction &amp; Balance Subtraction Leak vs. KivaroTools Math Leak Guard
+                            Fictional Hybrid B2B Tax Invoice (ZATCA TLV QR &amp; Factur-X XML Scrubbing + Mode A Certificate)
                         </span>
                     </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        Compare what happens when you hide a transaction row in a standard PDF editor versus KivaroTools&apos;
-                        Financial Math Dependency Guard:
-                    </p>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <div className="min-w-0 rounded-2xl bg-red-50/50 dark:bg-red-950/20 p-4 border border-red-200 dark:border-red-900/50 text-xs font-mono text-red-900 dark:text-red-200 overflow-x-auto">
-                            <div className="flex items-center gap-1.5 font-bold text-red-600 dark:text-red-400 mb-2">
-                                <AlertTriangle className="w-4 h-4 shrink-0" />
-                                <span>Standard PDF Editor (Copy-Paste + Math Subtraction Leak)</span>
-                            </div>
-                            <pre className="leading-relaxed overflow-x-auto max-w-full">{`// 1. Underlying Tj operator still present under black rectangle:
-BT /F1 10 Tf (2026-10-08 | BLUE BOTTLE | $120.00 | $18,380.00) Tj ET
-
-// 2. Even if "$120.00" is removed, adjacent Running Balances remain:
-Row #1 Balance: $18,500.00 (Visible)
-Row #2 Debit:   [REDACTED]  | Row #2 Balance: $18,380.00 (Visible)
-// Attacker solves: |$18,380.00 - $18,500.00| = $120.00!`}</pre>
-                        </div>
-
-                        <div className="min-w-0 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 p-4 border border-emerald-200 dark:border-emerald-900/50 text-xs font-mono text-emerald-900 dark:text-emerald-200 overflow-x-auto">
-                            <div className="flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400 mb-2">
-                                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                <span>KivaroTools Output (Stream Excision + Coupled Balance Lock)</span>
-                            </div>
-                            <pre className="leading-relaxed overflow-x-auto max-w-full">{`// 1. detectFinancialMathLeaks() flags Row #2 coupling automatically:
-Proof: |18380.00 - 18500.00| = 120.00 (Coupled Balances Auto-Locked)
-
-// 2. Output PDF stream after applyPdfRedactionsAndSanitize():
-Row #1 Balance: [REDACTED: PRIVACY REDACTED]
-Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
-// Forensic Check: 0/16 secret tokens recoverable in output PDF`}</pre>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Example 3 */}
-                <div className="space-y-3 pt-2">
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-xs font-mono">Example 3</span>
-                        <span>
-                            Hybrid B2B Tax Invoice (ZATCA TLV Base64 QR &amp; Factur-X XML) → SHA-256 Audit Certificate
-                        </span>
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        When scrubbing a hybrid PDF/A-3 invoice (<code>b2b_hybrid_tax_invoice_facturx_zatca.pdf</code>), KivaroTools
-                        decodes and strips both the Saudi ZATCA TLV Base64 QR payload and the embedded <code>factur-x.xml</code>{' '}
-                        attachment, then issues a cryptographic SHA-256 Compliance Certificate:
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                        On the fictional hybrid PDF/A-3 invoice <code>b2b_hybrid_tax_invoice_facturx_zatca.pdf</code>,{' '}
+                        <strong>12-Surface Deep CDR</strong> decodes the Saudi ZATCA Base64 TLV QR tags and embedded{' '}
+                        <code>factur-x.xml</code> attachment, purges both on export, and records the exact output filename and
+                        SHA-256 hash in <code>*_redaction_certificate.json</code>:
                     </p>
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-slate-200 overflow-x-auto">
                             <div className="text-indigo-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
-                                Decoded ZATCA TLV QR &amp; Factur-X XML Payloads Found in PDF
+                                Decoded Embedded Payloads in Fictional Sample PDF
                             </div>
                             <pre className="leading-relaxed overflow-x-auto max-w-full">{`[ZATCA_TLV_BASE64_QR Decoded Tags 1..5]:
   seller_name_tag1:       "Kivaro Cloud Systems Pvt Ltd"
@@ -710,15 +422,14 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
 
                         <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-amber-300 overflow-x-auto">
                             <div className="text-amber-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
-                                Exported SHA-256 Redaction Compliance Certificate (.json)
+                                Synced Mode A Compliance Certificate Excerpt (.json)
                             </div>
                             <pre className="leading-relaxed overflow-x-auto max-w-full">{`{
   "certificateVersion": "2.0",
   "processingMode": "100% Local Browser Memory (Zero Server Upload)",
-  "redactionSummary": {
-    "activeWorkflowPreset": "freelancer_portfolio_invoice",
-    "totalRedactedEntities": 22,
-    "deepCdrSurfacesPurged": 9
+  "document": {
+    "redactedFileName": "b2b_hybrid_tax_invoice_facturx_zatca_burned_flattened.pdf",
+    "outputMode": "burn_in_flattened"
   },
   "forensicSelfTest": {
     "passedAllChecks": true,
@@ -734,467 +445,341 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
             </section>
 
             {/* ============================================================================
-          SECTION 4: TECHNICAL SPECIFICATION: 12-SURFACE PDF DEEP CDR MATRIX
-          ============================================================================ */}
+                SECTION 5: PRIVACY ARCHITECTURE & 12-SURFACE DEEP CDR MATRIX
+                ============================================================================ */}
             <section
-                aria-labelledby="pdf-scrubber-surface-comparison"
+                aria-labelledby="pdf-scrubber-cdr-matrix"
                 className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
             >
-                <h2
-                    id="pdf-scrubber-surface-comparison"
-                    className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
-                >
-                    Technical Specification: 12-Surface PDF Deep Content Disarm &amp; Reconstruction (CDR) Matrix
-                </h2>
-                <p className="mt-2 w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Inspect how each of the 12 internal PDF object and stream surfaces can leak financial PII and how{' '}
-                    <code>applyPdfRedactionsAndSanitize()</code> neutralizes them during export:
-                </p>
-
-                <div className="w-full mt-6 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
-                    <table className="min-w-[720px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
-                        <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
-                            <tr>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">#</th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold text-blue-600 dark:text-blue-400">
-                                    Internal PDF Surface / Dictionary Key
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold text-rose-600 dark:text-rose-400">
-                                    How Financial PII Leaks in Standard Editors
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold text-emerald-600 dark:text-emerald-400">
-                                    KivaroTools Deep CDR Sanitization Action
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#1</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Page Content Streams (<code>Tj</code>, <code>TJ</code>, <code>&apos;</code>, <code>&quot;</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Visual black rectangles leave underlying account numbers and card PANs selectable via Ctrl+A or{' '}
-                                    <code>pdftotext</code>.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Decompresses <code>/FlateDecode</code> streams, excises matched substrings from text operators, and
-                                    recompiles clean page streams.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#2</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Hidden OCR Text Layer (<code>3 Tr</code> Rendering Mode)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Scanned statements with searchable OCR contain invisible text blocks directly behind the page image.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Detects and purges all <code>3 Tr</code> invisible text rendering blocks during reconstruction.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#3</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Document <code>/Info</code> Dictionary (<code>/Title</code>, <code>/Author</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Banking portals embed strings like <code>Statement_Zayd_Acct_884019283746</code> inside{' '}
-                                    <code>/Title</code> and <code>/Author</code>.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Completely omits the legacy <code>/Info</code> dictionary from the rebuilt trailer.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#4</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    XMP <code>/Metadata</code> XML Stream (<code>&lt;x:xmpmeta&gt;</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Retains Dublin Core author names, titles, and revision history even after <code>/Info</code> is
-                                    cleared.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Strips all XMP <code>/Metadata</code> XML streams from the root <code>/Catalog</code>.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#5</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Bookmarks &amp; Document Outline (<code>/Outlines</code> &amp; <code>/Dests</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Sidebar bookmarks repeat section headers such as <code>Account #884019283746 Summary</code>.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Purges the <code>/Outlines</code> tree and named destination dictionaries.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#6</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Annotations, Sticky Notes, <code>/URI</code> Links &amp; <code>/Redact</code> Marks
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Reviewer sticky notes, portal query URLs (<code>?acct=...</code>), and unapplied{' '}
-                                    <code>/Subtype /Redact</code> objects store raw secrets.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Removes all <code>/Annots</code> arrays, comment dictionaries, and hyperlink action URIs.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#7</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Interactive Form Fields (<code>/AcroForm /V</code>, <code>/DV</code> &amp; <code>/XFA</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Fillable W-2, 1099, and KYC forms store raw SSNs and account numbers inside <code>/V</code> and{' '}
-                                    <code>/DV</code> entries.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Purges <code>/AcroForm</code> and <code>/XFA</code> trees and flattens remaining visible lines.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#8</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Embedded Files &amp; Hybrid E-Invoice XML (<code>/EmbeddedFiles</code> &amp; <code>/AF</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    PDF/A-3 hybrid invoices attach machine-readable <code>factur-x.xml</code> / ZUGFeRD files containing
-                                    unredacted IBANs and totals.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Decodes for X-Ray inspection and strips all <code>/EmbeddedFiles</code> and <code>/AF</code> XML
-                                    streams.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#9</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Embedded JavaScript &amp; Actions (<code>/JS</code>, <code>/OpenAction</code>, <code>/Launch</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Can trigger external network callbacks or store hardcoded validation strings on document open.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Disarms and removes all <code>/JS</code>, <code>/JavaScript</code>, <code>/OpenAction</code>, and{' '}
-                                    <code>/AA</code> triggers.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#10</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Incremental Save History (<code>xref</code> / <code>%%EOF</code>) &amp; <code>/Thumb</code> Bitmaps
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Earlier unredacted object revisions and pre-redaction page thumbnail bitmaps survive before prior{' '}
-                                    <code>%%EOF</code> markers.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Serializes a single-generation <code>xref</code> table (<code>%%EOF count = 1</code>, <code>0 /Prev</code>,{' '}
-                                    <code>0 /Thumb</code>).
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#11</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Tagged PDF Accessibility Tree (<code>/StructTreeRoot /ActualText</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Screen-reader tags retain duplicate plaintext strings inside <code>/ActualText</code> and{' '}
-                                    <code>/Alt</code> attributes.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Purges <code>/StructTreeRoot</code> accessibility trees containing residual plaintext attributes.
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">#12</th>
-                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Font <code>/ToUnicode</code> CMap &amp; Optional Content Groups (<code>/OCProperties</code>)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Custom subset font CMap tables and hidden Optional Content Groups (<code>/OCGs</code>) can leak
-                                    character tables or layers.
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Emits standard <code>WinAnsiEncoding</code> Type1 fonts with zero custom CMap streams or OCG layers.
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-
-            {/* ============================================================================
-          SECTION 5: COMPETITOR COMPARISON MATRIX (KIVAROTOOLS VS MARKET ALTERNATIVES)
-          ============================================================================ */}
-            <section
-                aria-labelledby="pdf-scrubber-competitor-matrix"
-                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-            >
-                <h2
-                    id="pdf-scrubber-competitor-matrix"
-                    className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
-                >
-                    Architectural Scope &amp; Feature Matrix: KivaroTools vs. Common PDF Redaction Workflows
-                </h2>
-                <p className="mt-2 w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Compare how KivaroTools&apos; client-side Deep CDR engine handles privacy, content-stream excision, financial
-                    math coupling, and forensic verification versus traditional redaction approaches:
-                </p>
-
-                <div className="w-full mt-6 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
-                    <table className="min-w-[740px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
-                        <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
-                            <tr>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Capability / Security Axis</th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold text-emerald-600 dark:text-emerald-400">
-                                    KivaroTools (In-Browser Deep CDR Studio)
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
-                                    Visual &quot;Whiteout / Box&quot; Editors
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
-                                    Cloud AI Upload Redactors
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
-                                    Manual Desktop PDF Editors
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Data Processing Location
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    100% Local Browser Memory (Web Worker + Main-Thread Fallback)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400">
-                                    Often uploads PDF to remote servers
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-red-600 dark:text-red-400">
-                                    Transmits PDF text to cloud LLM/NLP APIs
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Local desktop install required ($130–$240/yr)
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Content-Stream Character Excision
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    Yes — Physical Tj/TJ Excision + Burn-In Mode (Passes Ctrl+A Test)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-red-600 dark:text-red-400">
-                                    No — Draws rectangle over selectable text
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Yes (Server-side rewrite)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400">
-                                    Fails if user forgets &quot;Apply Redactions&quot; step
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    12-Surface Deep CDR Sanitization
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    Automatic 1-Step Purge (/Info, XMP, /AcroForm, Factur-X XML, Single xref)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-red-600 dark:text-red-400">
-                                    Leaves metadata &amp; incremental saves intact
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Partial (Varies by vendor)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400">
-                                    Requires separate manual &quot;Sanitize Document&quot; step
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Mathematical Checksum Validators
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    Luhn Mod-10, ISO 13616 Mod-97 IBAN, ABA [3,7,1], GSTIN Mod-36, Verhoeff, ABN Mod-89
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Manual drawing only</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Probabilistic LLM / basic regex</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Basic regex pattern search</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Financial Math Dependency Guard
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    Built-In Running Balance Subtraction &amp; Subtotal+VAT=Total Solver
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Keep-Last-4 &amp; AI Tokenization
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    1-Click Keep-Last-4 (****1234) &amp; Deterministic [IBAN_01] Tokens
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Manual box sizing</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Paid templates only</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Manual character selection</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    ZATCA QR &amp; Factur-X XML Scrub
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    Decodes ZATCA Base64 TLV (Tags 1–5) &amp; Strips /AF Factur-X XML
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Rarely supported</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Manual attachment removal</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Live Forensic Self-Test &amp; Logs
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    In-Browser Unredact Verifier + SHA-256 JSON Cert + .XLSX/.CSV Privilege Log
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Cloud audit log (paid tiers)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-
-            {/* ============================================================================
-          SECTION 6: SUPPORTED EXPORT DELIVERABLES & WORKFLOW PRESETS TABLE
-          ============================================================================ */}
-            <section
-                aria-labelledby="pdf-scrubber-export-targets"
-                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-            >
-                <div className="flex items-center gap-2 mb-2">
-                    <FileSpreadsheet className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                <div className="flex items-center gap-2.5 mb-2">
+                    <Cpu aria-hidden="true" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                     <h2
-                        id="pdf-scrubber-export-targets"
+                        id="pdf-scrubber-cdr-matrix"
                         className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
                     >
-                        Supported Export Deliverables &amp; Financial Workflow Presets
+                        Privacy Architecture &amp; 12-Surface Deep CDR Matrix
                     </h2>
                 </div>
                 <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Every statement or invoice processed in the workbench can be exported into the following verified document,
-                    audit, and eDiscovery deliverables:
+                    Banking portals and ERP suites often duplicate account numbers, customer names, and totals inside hidden PDF
+                    objects that survive visual redaction. Instead of appending an incremental save (which leaves earlier objects
+                    readable before prior <code>%%EOF</code> markers), the engine reconstructs a fresh single-generation{' '}
+                    <code>xref</code> PDF (<code>%%EOF count = 1</code>) and re-parses the compiled output bytes via{' '}
+                    <code>verifyRedactedPdfForensics()</code> (Mode B) or <code>verifyBurnInFlattenedPdfForensics()</code> (Mode A)
+                    to confirm all 12 surfaces are clean:
                 </p>
 
-                <div className="w-full mt-6 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
+                <div className="w-full mt-5 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
                     <table className="min-w-[680px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
                         <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
                             <tr>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Deliverable / Preset</th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Extension / ID</th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Key Security &amp; Formatting Features</th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Primary Compliance Workflow</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">#</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Internal PDF Surface</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Leak Risk</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Sanitization Action</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                             <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Scrubbed PDF (Mode B: Surgical Vector CDR)
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">1</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Page Content Streams (<code>Tj</code>/<code>TJ</code>)</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Text remains selectable under black boxes via Ctrl+A or <code>pdftotext</code>.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Excises target strings (Mode B) or burns 2&times; flat pixels with no text layer (Mode A).</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">2</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Hidden OCR Layer (<code>3 Tr</code>)</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Invisible searchable text sits behind scanned page images.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Detects and strips <code>3 Tr</code> invisible text rendering blocks.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">3</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Document <code>/Info</code> Dictionary</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700"><code>/Title</code> and <code>/Author</code> often contain holder names or account numbers.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Omits the legacy <code>/Info</code> dictionary from the rebuilt trailer.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">4</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">XMP <code>/Metadata</code> XML</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Retains Dublin Core author/title fields even if <code>/Info</code> is cleared.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Strips all XMP <code>/Metadata</code> streams from the root <code>/Catalog</code>.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">5</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Bookmarks (<code>/Outlines</code> &amp; <code>/Dests</code>)</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Sidebar bookmarks repeat sensitive account headers.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Purges <code>/Outlines</code> and named destination trees.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">6</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Annotations, <code>/URI</code> &amp; <code>/Redact</code> Marks</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Sticky notes, portal URLs, and unapplied redaction objects store plaintext.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Removes all <code>/Annots</code> arrays, comments, and hyperlink actions.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">7</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Form Fields (<code>/AcroForm</code> &amp; <code>/XFA</code>)</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Fillable W-2/1099/KYC forms store raw SSNs in <code>/V</code> and <code>/DV</code> keys.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Purges <code>/AcroForm</code> and <code>/XFA</code> trees while keeping unredacted visible lines.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">8</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Embedded Files &amp; Hybrid XML (<code>/AF</code>)</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Factur-X / ZUGFeRD invoices embed unredacted IBANs and totals in XML.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Decodes for inspection and strips all <code>/EmbeddedFiles</code> and <code>/AF</code> streams.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">9</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">JavaScript &amp; Actions (<code>/JS</code>, <code>/OpenAction</code>)</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Triggers scripts or stores hardcoded validation values on open.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Removes all <code>/JS</code>, <code>/JavaScript</code>, <code>/OpenAction</code>, and <code>/AA</code> triggers.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">10</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Incremental History (<code>%%EOF</code>) &amp; <code>/Thumb</code></td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Earlier unredacted revisions and thumbnails survive in prior sections.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Compiles a single-generation <code>xref</code> table (<code>%%EOF = 1</code>, <code>0 /Thumb</code>).</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">11</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Accessibility Tree (<code>/StructTreeRoot</code>)</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700"><code>/ActualText</code> and <code>/Alt</code> tags duplicate original text strings.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Strips <code>/StructTreeRoot</code> trees containing residual plaintext attributes.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">12</th>
+                                <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Font <code>/ToUnicode</code> CMap &amp; <code>/OCProperties</code></td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Custom glyph maps and hidden optional layers can retain obscured text.</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Rebuilds with standard <code>WinAnsiEncoding</code> Type1 fonts and zero OCG layers.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            {/* ============================================================================
+                SECTION 6: PERFORMANCE, LIMITS & HONEST BOUNDARIES
+                ============================================================================ */}
+            <section
+                aria-labelledby="pdf-scrubber-limits"
+                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-4"
+            >
+                <div className="flex items-center gap-2.5">
+                    <FileSpreadsheet aria-hidden="true" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    <h2
+                        id="pdf-scrubber-limits"
+                        className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+                    >
+                        Performance, Limits &amp; Honest Boundaries
+                    </h2>
+                </div>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Because all parsing, SHA-256 hashing, Flate decompression, and Mode A 2&times; canvas rasterization happen inside
+                    your browser tab, speed and maximum practical page counts depend on your device&apos;s available RAM and CPU. The
+                    engine uses zero-copy streaming SHA-256, growable <code>Uint8Array</code> decompression buffers, and 120 ms
+                    debounced updates to stay responsive, while enforcing clear safety boundaries:
+                </p>
+                <ul className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm text-slate-600 dark:text-slate-400 list-disc pl-5">
+                    <li>
+                        <strong>Hard size &amp; page caps:</strong> Maximum <code>250 MB</code> input file size,{' '}
+                        <code>250 MB</code> decompressed stream ceiling (Zlib bomb guard), and <code>2,000 pages</code> per document.
+                    </li>
+                    <li>
+                        <strong>Encrypted PDFs (<code>/Encrypt</code>):</strong> Password-protected or permissions-locked PDFs are
+                        rejected until unlocked so every stream and metadata surface can be inspected deterministically.
+                    </li>
+                    <li>
+                        <strong>Scanned image-only PDFs (no built-in OCR):</strong> Files with no embedded text or OCR layer cannot be
+                        auto-detected by checksum; use <strong>Visual PDF Canvas</strong> click-and-drag zones and export in{' '}
+                        <strong>Mode A</strong>.
+                    </li>
+                    <li>
+                        <strong>Mode A renderer dependency:</strong> Mode A pixel burn-in relies on browser PDF.js canvas rendering;
+                        if a malformed PDF cannot be rasterized, export aborts with an alert rather than falling back silently.
+                    </li>
+                    <li>
+                        <strong>Custom Regex safety cap:</strong> Regex patterns are capped at <code>200 characters</code> and block
+                        nested or catastrophic quantifiers to prevent ReDoS tab freezes.
+                    </li>
+                    <li>
+                        <strong>Unanchored short numbers:</strong> 4-to-5-digit internal branch or reference codes without banking
+                        context are not auto-flagged to avoid false positives; add them via the Custom Pattern rule box.
+                    </li>
+                </ul>
+            </section>
+
+            {/* ============================================================================
+                SECTION 7: PRACTICAL TIPS & COMMON REDACTION MISTAKES
+                ============================================================================ */}
+            <section
+                aria-labelledby="pdf-scrubber-tips"
+                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-5"
+            >
+                <div className="flex items-center gap-2.5">
+                    <AlertTriangle aria-hidden="true" className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                    <h2
+                        id="pdf-scrubber-tips"
+                        className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+                    >
+                        Practical Tips &amp; Common Redaction Mistakes to Avoid
+                    </h2>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-1.5 min-w-0">
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                            1. Test Ctrl+A Copy-Paste Before Sending Any Redacted PDF
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                            Whether you use KivaroTools or another editor, always open the exported PDF, press <code>Ctrl+A</code> and{' '}
+                            <code>Ctrl+C</code>, and paste into a plain text editor. Inside this workbench,{' '}
+                            <strong>Forensic Proof &amp; SHA-256</strong> runs that verification automatically on the compiled bytes.
+                        </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-1.5 min-w-0">
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                            2. Do Not Leave Adjacent Running Balances Exposed
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                            Hiding a single withdrawal while leaving the prior and current Running Balance visible lets anyone subtract
+                            the two numbers to recover the hidden spend. Keep <strong>Auto-Mask Coupled Math</strong> enabled or click{' '}
+                            <strong>Lock All Coupled Balances &amp; Totals</strong> in <strong>Transactions &amp; Math Guard</strong>.
+                        </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-1.5 min-w-0">
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                            3. Keep Last-4 Digits &amp; Bank Headers When Proof of Authenticity Matters
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                            Landlords and mortgage underwriters typically reject statements if your name, statement dates, or bank
+                            branding are blacked out. Use <strong>Landlord / Rental Proof-of-Income</strong> or{' '}
+                            <strong>Mortgage &amp; Loan Underwriter</strong> with <code>Keep Last-4</code> masking and Mode A to keep
+                            bank logos intact.
+                        </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30 space-y-1.5 min-w-0">
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                            4. Check Hybrid E-Invoices for Attached XML &amp; QR Payloads
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                            Redacting visible text on a European Factur-X / ZUGFeRD invoice or a Saudi ZATCA invoice does not remove
+                            embedded <code>/AF</code> XML attachments or Base64 TLV QR codes. Verify in{' '}
+                            <strong>12-Surface Deep CDR</strong> that both are purged—and draw a Visual PDF Canvas box over any
+                            raster QR graphic.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            {/* ============================================================================
+                SECTION 8: NEUTRAL COMPETITOR COMPARISON TABLE (VERIFIED 2026-12-10)
+                ============================================================================ */}
+            <section
+                aria-labelledby="pdf-scrubber-comparison"
+                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+            >
+                <div className="flex items-center gap-2.5 mb-2">
+                    <Scale aria-hidden="true" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    <h2
+                        id="pdf-scrubber-comparison"
+                        className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+                    >
+                        How KivaroTools Compares to Other PDF Redaction Tools
+                    </h2>
+                </div>
+                <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
+                    A neutral comparison of processing model, pricing tiers, sign-up requirements, and verified capabilities across
+                    widely used PDF redaction tools (pricing and tier details checked against each vendor&apos;s public pages):
+                </p>
+
+                <div className="w-full mt-5 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
+                    <table className="min-w-[740px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
+                        <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
+                            <tr>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Tool</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Processing Model</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Pricing &amp; Free Tier</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Sign-Up</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Verified Redaction Scope</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                            <tr>
+                                <th scope="row" className="p-3 font-bold text-emerald-700 dark:text-emerald-400 border border-slate-200 dark:border-slate-700">
+                                    KivaroTools PDF Scrubber
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 font-mono text-emerald-600 dark:text-emerald-400">
-                                    _scrubbed_verified.pdf
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">
+                                    Local browser memory (Web Worker); no file upload
                                 </td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Excises target characters from content streams, keeps unredacted text sharp &amp; searchable, purges
-                                    all 12 surfaces, single <code>xref</code> (<code>%%EOF = 1</code>)
+                                    Free; no daily download cap (250 MB / 2,000-page client-side cap)
                                 </td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">No</td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Mortgage underwriting, rental applications, tax audits &amp; AI/LLM analysis
+                                    Checksum PII detection, 6 financial presets, Math Leak Guard, 12-surface Deep CDR, click-drag canvas zones, Mode A/B export, SHA-256 cert, <code>.xlsx</code>/<code>.csv</code> log, <code>.kivaro-vault</code>
                                 </td>
                             </tr>
                             <tr>
                                 <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Scrubbed PDF (Mode A: Burn-In Flattened)
+                                    Smallpdf Redact PDF
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 font-mono text-blue-600 dark:text-blue-400">
-                                    _scrubbed_verified.pdf
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">
+                                    Cloud server processing (TLS encrypted; files auto-deleted after 1 hour per FAQ)
                                 </td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Replaces redacted substrings with empty content and draws opaque vector blackout/whiteout bars with
-                                    anti-inference width jitter
+                                    Free tier with limited downloads; Pro &amp; Team paid plans (Team listed at $12/mo per seat billed annually)
                                 </td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">No for basic free use</td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Strict FOIA responses, litigation productions &amp; public filings
+                                    Permanent text/area redaction, metadata removal, optional watermarks and passwords
                                 </td>
                             </tr>
                             <tr>
                                 <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    SHA-256 Compliance Audit Certificate
+                                    iLovePDF Redact PDF
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 font-mono text-indigo-600 dark:text-indigo-400">
-                                    _redaction_certificate.json
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">
+                                    Cloud server upload
                                 </td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Input/output SHA-256 hashes, category counts, 12-surface pass verification, non-alteration
-                                    attestation, zero raw PII logged
+                                    Free tier with limited document processing; Premium $9/mo monthly or $60/yr ($5/mo annually)
                                 </td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">No for basic free use</td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    PCI-DSS v4.0 Req 3.4, GDPR Art. 17/32, HIPAA Safe Harbor &amp; FRCP Rule 5.2 proof
+                                    Manual redaction + Basic detection (Text, Credit Card, Phone, Email); Smart Redact uses Premium AI credits (200-page cap)
                                 </td>
                             </tr>
                             <tr>
                                 <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Native Excel eDiscovery Privilege Log
+                                    Xodo Web / PDF Studio
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 font-mono text-emerald-600 dark:text-emerald-400">
-                                    _privilege_log.xlsx
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">
+                                    Web app + offline desktop app (Xodo PDF Studio)
                                 </td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    PKZIP Office Open XML workbook with bold header row, Redaction ID, Page, Category, Masked Preview,
-                                    Statutory Reason Code &amp; CWE-1236 formula guard
+                                    Xodo Web Free: 1 action/download per day; Xodo Web $7.99/mo (annual) / $10.99/mo (monthly); PDF Studio $9.99/mo (annual) or $240 perpetual
                                 </td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Account required for paid plans</td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Legal eDiscovery privilege logs, FOIA exemption schedules &amp; audit binders
+                                    PDF redaction, document sanitization, OCR, and side-by-side comparison across web, desktop, and mobile
                                 </td>
                             </tr>
                             <tr>
                                 <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    RFC 4180 CSV Privilege Log
+                                    Adobe Acrobat Pro
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 font-mono text-blue-600 dark:text-blue-400">
-                                    _privilege_log.csv
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">
+                                    Desktop application (Windows &amp; macOS)
                                 </td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    UTF-8 BOM (<code>\uFEFF</code>) prepended for Windows Excel + CWE-1236 formula injection
-                                    neutralization
+                                    US$19.99/mo annual paid monthly (US$239.88/yr); free trial available
                                 </td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Yes (Adobe account)</td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Case management imports, compliance ticketing &amp; spreadsheet review
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Reversible Encrypted Redaction Vault
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 font-mono text-amber-600 dark:text-amber-400">
-                                    .kivaro-vault (JSON)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Passphrase-derived <code>SHA256-CTR-HMAC</code> keystream encryption with tamper-evident HMAC-SHA256
-                                    verification tag
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Internal team restoration of redaction selections without storing PII in the shared PDF
+                                    Permanent Redact Text &amp; Images, Find Text &amp; Redact, US Privacy Act / FOIA overlay codes, Sanitize Document
                                 </td>
                             </tr>
                         </tbody>
@@ -1203,205 +788,16 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
             </section>
 
             {/* ============================================================================
-          SECTION 7: TROUBLESHOOTING & FORENSIC EDGE-CASE GUIDE
-          ============================================================================ */}
+                SECTION 9: FREQUENTLY ASKED QUESTIONS (9 INTERACTIVE ACCORDIONS)
+                ============================================================================ */}
             <section
-                aria-labelledby="pdf-scrubber-troubleshooting-guide"
-                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-            >
-                <h2
-                    id="pdf-scrubber-troubleshooting-guide"
-                    className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
-                >
-                    Common PDF Redaction Failures, Forensic Edge Cases &amp; Fixes
-                </h2>
-                <p className="mt-2 w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Diagnose and prevent the 6 most dangerous document redaction failures encountered when sharing bank
-                    statements, invoices, and tax filings:
-                </p>
-
-                <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                            1. Text Under Black Boxes Still Copy-Pasteable (Ctrl+A Leak)
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            <strong>Cause:</strong> Drawing a black shape in a general PDF editor only adds a graphic overlay while
-                            leaving the underlying <code>(Account: 884019283746) Tj</code> operator untouched.
-                            <br />
-                            <strong>Fix:</strong> Process the file through KivaroTools and check Tab 4 (
-                            <strong>Forensic Unredact Self-Test</strong>) to verify <code>0 / N</code> secret tokens remain in the
-                            output text stream.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                            2. Redacted Spend Solved from Visible Running Balances
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            <strong>Cause:</strong> Redacting a single transaction amount while leaving the prior and current Running
-                            Balance columns visible allows trivial subtraction (<code>Balance[i-1] - Balance[i]</code>).
-                            <br />
-                            <strong>Fix:</strong> Keep <strong>Auto-Mask Coupled Math</strong> enabled or click{' '}
-                            <strong>Lock All Coupled Balances &amp; Totals</strong> in Tab 2.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                            3. Account Numbers Leaking in /Info, XMP or Bookmarks
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            <strong>Cause:</strong> Automated banking statements often write the customer&apos;s name and account
-                            number into the PDF <code>/Title</code>, XMP <code>dc:title</code> packet, and sidebar{' '}
-                            <code>/Outlines</code> bookmarks.
-                            <br />
-                            <strong>Fix:</strong> Our 12-Surface Deep CDR compiler automatically strips <code>/Info</code>, XMP{' '}
-                            <code>/Metadata</code>, and <code>/Outlines</code> on every export.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                            4. Incremental Save Revisions (Multiple %%EOF Markers)
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            <strong>Cause:</strong> Saving a PDF incrementally appends a second <code>xref</code> table at the end of
-                            the file while leaving the original unredacted page objects intact earlier in the byte buffer.
-                            <br />
-                            <strong>Fix:</strong> Verify in Tab 4 that <code>Single-Generation xref Verified</code> is green and{' '}
-                            <code>%%EOF Count = 1</code>.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                            5. Password-Protected PDFs (/Encrypt Dictionary Rejected)
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            <strong>Cause:</strong> Bank statements protected with an open or permissions password encrypt internal
-                            streams, preventing deterministic inspection across all 12 surfaces.
-                            <br />
-                            <strong>Fix:</strong> Unlock or print-to-unencrypted PDF in your browser first, then load the unlocked PDF
-                            into the scrubber.
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
-                        <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                            6. Hybrid Factur-X XML &amp; ZATCA QR Code Leaks on Invoices
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            <strong>Cause:</strong> Redacting visible text on a PDF/A-3 e-invoice leaves the attached{' '}
-                            <code>factur-x.xml</code> file and Base64 TLV QR payload intact with the seller&apos;s VAT TIN, IBAN, and
-                            grand total.
-                            <br />
-                            <strong>Fix:</strong> Inspect decoded QR/XML fields in Tab 3; the exporter automatically purges{' '}
-                            <code>/EmbeddedFiles</code> and <code>/AF</code> XML attachments.
-                        </p>
-                    </div>
-                </div>
-            </section>
-
-            {/* ============================================================================
-          SECTION 8: SEARCH INTENT & SUPPORTED WORKFLOW COVERAGE (32 TARGET KEYWORDS)
-          ============================================================================ */}
-            <section
-                aria-labelledby="pdf-scrubber-workflow-coverage"
-                className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-            >
-                <div className="flex items-center gap-2 mb-2">
-                    <Search className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                    <h2
-                        id="pdf-scrubber-workflow-coverage"
-                        className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
-                    >
-                        Supported Financial Redaction, Compliance &amp; Deep CDR Workflows
-                    </h2>
-                </div>
-                <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Whether you are preparing bank statements for a mortgage or apartment application, anonymizing B2B invoices for
-                    portfolio sharing, or sanitizing tax documents for AI analysis, this workbench consolidates 32+ specialized
-                    privacy workflows into one browser tab:
-                </p>
-
-                <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                    <div className="p-4 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-1.5 min-w-0">
-                        <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                            Bank Statement, Mortgage &amp; Rental Workflows
-                        </h3>
-                        <ul className="space-y-1 text-slate-600 dark:text-slate-400 list-disc pl-4">
-                            <li>PDF bank statement scrubber online free (zero upload)</li>
-                            <li>Redact bank statement PDF for rental application</li>
-                            <li>Redact bank statement for mortgage loan underwriter</li>
-                            <li>Redact account number keep last 4 digits PDF</li>
-                            <li>Hide personal spend on bank statement PDF</li>
-                            <li>Prevent running balance subtraction leak in PDF</li>
-                            <li>Redact IBAN and SWIFT BIC code from PDF</li>
-                            <li>Mask credit card PAN with Luhn check in PDF</li>
-                            <li>Redact US ABA routing and check MICR line PDF</li>
-                            <li>Redact payslip and salary statement PDF free</li>
-                        </ul>
-                    </div>
-
-                    <div className="p-4 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-1.5 min-w-0">
-                        <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                            Invoice, Tax Form &amp; Regional ID Workflows
-                        </h3>
-                        <ul className="space-y-1 text-slate-600 dark:text-slate-400 list-disc pl-4">
-                            <li>Scrub sensitive data from PDF invoice online</li>
-                            <li>Redact unit price and total on sample invoice PDF</li>
-                            <li>Redact W-2 and 1099 tax form PDF online</li>
-                            <li>Redact SSN, EIN, and tax ID from PDF online</li>
-                            <li>Redact Pakistan CNIC, NTN, and IBAN in PDF</li>
-                            <li>Redact Indian GSTIN, PAN, and Aadhaar in PDF</li>
-                            <li>Scrub ZATCA QR code and VAT TIN in PDF invoice</li>
-                            <li>Remove embedded Factur-X &amp; ZUGFeRD XML in PDF</li>
-                            <li>Validate Australian ABN (Mod-89) &amp; BSB in PDF</li>
-                            <li>Permanent PDF redactor without Adobe Acrobat</li>
-                        </ul>
-                    </div>
-
-                    <div className="p-4 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-1.5 min-w-0">
-                        <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                            Deep CDR, Forensic Proof &amp; AI/eDiscovery Workflows
-                        </h3>
-                        <ul className="space-y-1 text-slate-600 dark:text-slate-400 list-disc pl-4">
-                            <li>Client-side PDF PII redactor (no server upload)</li>
-                            <li>Anonymize bank statement PDF for ChatGPT &amp; AI</li>
-                            <li>Tokenize PII in financial PDF for LLM RAG pipelines</li>
-                            <li>Remove hidden metadata from bank statement PDF</li>
-                            <li>PDF Deep CDR sanitizer (remove XMP &amp; AcroForm)</li>
-                            <li>Strip incremental save history (<code>xref</code>) in PDF</li>
-                            <li>Remove hidden OCR text layer (<code>3 Tr</code>) from scanned PDF</li>
-                            <li>Verify if PDF redaction is permanent online</li>
-                            <li>Test PDF redaction Ctrl+A copy-paste leak</li>
-                            <li>Export PDF redaction privilege log to <code>.xlsx</code> &amp; <code>.csv</code></li>
-                            <li>PDF redaction SHA-256 audit certificate (<code>.json</code>)</li>
-                            <li>Reversible encrypted PDF redaction vault (<code>.kivaro-vault</code>)</li>
-                        </ul>
-                    </div>
-                </div>
-            </section>
-
-            {/* ============================================================================
-          SECTION 9: FREQUENTLY ASKED QUESTIONS (16 INTERACTIVE ACCORDIONS)
-          ============================================================================ */}
-            <section
-                aria-labelledby="pdf-scrubber-frequently-asked-questions"
+                aria-labelledby="pdf-scrubber-faq"
                 className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
             >
                 <div className="flex items-center gap-2 mb-4">
-                    <HelpCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    <HelpCircle aria-hidden="true" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                     <h2
-                        id="pdf-scrubber-frequently-asked-questions"
+                        id="pdf-scrubber-faq"
                         className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
                     >
                         Frequently Asked Questions
@@ -1416,7 +812,10 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
                         >
                             <summary className="font-semibold text-slate-900 dark:text-slate-100 text-sm sm:text-base cursor-pointer select-none list-none flex items-center justify-between gap-3">
                                 <span>{faq.question}</span>
-                                <span className="ml-2 text-slate-400 group-open:rotate-180 transition-transform shrink-0">
+                                <span
+                                    aria-hidden="true"
+                                    className="ml-2 text-slate-500 dark:text-slate-400 group-open:rotate-180 transition-transform shrink-0"
+                                >
                                     &#9662;
                                 </span>
                             </summary>
@@ -1429,50 +828,35 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
             </section>
 
             {/* ============================================================================
-          SECTION 10: INTERNAL CROSS-LINKING TO RELATED DOCUMENT & DEVELOPER TOOLS
-          ============================================================================ */}
+                SECTION 10: RELATED DOCUMENT & FINANCIAL TOOLS (6 VERIFIED INTERNAL LINKS)
+                ============================================================================ */}
             <section
-                aria-labelledby="pdf-scrubber-related-utilities"
+                aria-labelledby="pdf-scrubber-related-tools"
                 className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 md:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900"
             >
                 <div className="flex items-center gap-2 mb-2">
-                    <Layers className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    <Layers aria-hidden="true" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                     <h2
-                        id="pdf-scrubber-related-utilities"
+                        id="pdf-scrubber-related-tools"
                         className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white"
                     >
-                        Related Client-Side Document, Financial &amp; Data Engineering Utilities
+                        Related Document &amp; Financial Tools
                     </h2>
                 </div>
                 <p className="w-full text-xs sm:text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed break-words">
-                    Continue your financial document preparation, table extraction, and data sanitization workflow with our
-                    integrated browser tools:
+                    Pair your scrubbed bank statements and invoices with these client-side KivaroTools utilities:
                 </p>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <Link
-                        href="/document/excel-to-pdf"
-                        className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-emerald-400 dark:border-slate-800 dark:hover:border-emerald-700 min-w-0"
-                    >
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-600 dark:text-white dark:group-hover:text-emerald-400">
-                            Excel (.xlsx / .csv) to PDF Report Converter →
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Convert exported eDiscovery Privilege Logs (.xlsx / .csv) and accounting sheets into auto-fitted vector
-                            PDF tables.
-                        </p>
-                    </Link>
-
                     <Link
                         href="/document/pdf-merge-split"
                         className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-emerald-400 dark:border-slate-800 dark:hover:border-emerald-700 min-w-0"
                     >
                         <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-600 dark:text-white dark:group-hover:text-emerald-400">
-                            PDF Merge &amp; Split (Up to 750 MB) →
+                            PDF Merge &amp; Split &rarr;
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Combine multi-month scrubbed bank statements into a single underwriting packet or extract specific pages
-                            locally.
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                            Combine multi-month scrubbed bank statements into a single underwriting packet or extract specific pages locally.
                         </p>
                     </Link>
 
@@ -1481,47 +865,34 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
                         className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-emerald-400 dark:border-slate-800 dark:hover:border-emerald-700 min-w-0"
                     >
                         <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-600 dark:text-white dark:group-hover:text-emerald-400">
-                            PDF to Excel (.XLSX) &amp; CSV Table Extractor →
+                            PDF to Excel (.XLSX) &amp; CSV Table Extractor &rarr;
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Extract tabular bank statement transactions and invoice line items into clean spreadsheets in your
-                            browser.
-                        </p>
-                    </Link>
-
-                    <Link
-                        href="/developer/cron-expression-generator"
-                        className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-indigo-400 dark:border-slate-800 dark:hover:border-indigo-700 min-w-0"
-                    >
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
-                            7-Dialect Cron Expression Generator &amp; DST Simulator →
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Build, explain, and simulate POSIX, Kubernetes, Quartz, AWS EventBridge, and Jenkins cron schedules across 12 timezones locally.
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                            Extract statement transaction tables and invoice line items into spreadsheets in your browser.
                         </p>
                     </Link>
 
                     <Link
                         href="/document/pdf-signer-bates-stamper"
-                        className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-indigo-400 dark:border-slate-800 dark:hover:border-indigo-700 min-w-0"
+                        className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-emerald-400 dark:border-slate-800 dark:hover:border-emerald-700 min-w-0"
                     >
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
-                            PDF Digital Signer, Watermark &amp; Bates Stamper →
+                        <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-600 dark:text-white dark:group-hover:text-emerald-400">
+                            PDF Digital Signer, Watermark &amp; Bates Stamper &rarr;
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Sign PDFs with /ByteRange &amp; SHA-256 audit pages, add tiled underlay watermarks, and stamp multi-PDF Bates numbers locally.
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                            Apply Bates numbering, underlay watermarks, and SHA-256 signature audit pages to redacted discovery packets.
                         </p>
                     </Link>
 
                     <Link
-                        href="/finance/invoice-generator"
+                        href="/document/excel-to-pdf"
                         className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-emerald-400 dark:border-slate-800 dark:hover:border-emerald-700 min-w-0"
                     >
                         <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-600 dark:text-white dark:group-hover:text-emerald-400">
-                            Free PDF Invoice Generator →
+                            Excel (.XLSX / .CSV) to PDF Report Converter &rarr;
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Create professional, print-ready B2B tax and freelance invoices locally with zero watermarks.
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                            Convert exported eDiscovery Privilege Logs (.xlsx or .csv) into clean vector PDF tables for audit binders.
                         </p>
                     </Link>
 
@@ -1530,48 +901,22 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
                         className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-emerald-400 dark:border-slate-800 dark:hover:border-emerald-700 min-w-0"
                     >
                         <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-600 dark:text-white dark:group-hover:text-emerald-400">
-                            PDF to Word (.DOCX) Document Converter →
+                            PDF to Word (.DOCX) Document Converter &rarr;
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Convert unencrypted PDF reports and agreements into editable Microsoft Word (.docx) documents client-side.
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                            Convert unencrypted PDF agreements and reports into editable Word (.docx) files locally.
                         </p>
                     </Link>
 
                     <Link
-                        href="/developer/parquet-viewer"
+                        href="/finance/invoice-generator"
                         className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-emerald-400 dark:border-slate-800 dark:hover:border-emerald-700 min-w-0"
                     >
                         <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-600 dark:text-white dark:group-hover:text-emerald-400">
-                            Parquet, Avro &amp; Feather Viewer + CSV/XLSX →
+                            Free PDF Invoice Generator &rarr;
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Inspect columnar lakehouse files locally with 64-bit BigInt exactness, SQL DDL generation, and CWE-1236
-                            safe Excel export.
-                        </p>
-                    </Link>
-
-                    <Link
-                        href="/developer/har-analyzer"
-                        className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-blue-400 dark:border-slate-800 dark:hover:border-blue-700 min-w-0"
-                    >
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-blue-600 dark:text-white dark:group-hover:text-blue-400">
-                            HAR File Analyzer, Waterfall Viewer &amp; Sanitizer →
-                        </div>
-                        <p className="mt-1 text
-                        -xs text-slate-500 dark:text-slate-400">
-                            Inspect 7-phase HTTP waterfalls, decode JWT &amp; SAML 2.0 assertions, scrub secrets across 14 surfaces, and export to k6, Playwright &amp; OpenAPI 3.1.
-                        </p>
-                    </Link>
-
-                    <Link
-                        href="/seo/llms-txt-generator"
-                        className="group rounded-2xl border border-slate-200/80 p-4 transition-colors hover:border-indigo-400 dark:border-slate-800 dark:hover:border-indigo-700 min-w-0"
-                    >
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
-                            llms.txt, llms-full.txt &amp; AI Crawler (robots.txt) Studio →
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            Build llmstxt.org v2 compliant llms.txt &amp; llms-full.txt indexes, configure 45 AI crawler bots, fix RFC 9309 leaks, and export W3C tdmrep.json locally.
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                            Create print-ready B2B tax and freelance invoices locally with zero watermarks before sharing.
                         </p>
                     </Link>
                 </div>
@@ -1579,3 +924,4 @@ Row #2:         2026-10-08 | [TRANSACTION ROW REDACTED]
         </article>
     );
 }
+// END OF FILE: components/tools/PdfScrubberSeo.tsx

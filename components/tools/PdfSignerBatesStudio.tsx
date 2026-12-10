@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
     FileSignature,
     Stamp,
@@ -24,6 +24,15 @@ import {
     Trash2,
     Archive,
     AlertTriangle,
+    ArrowUp,
+    ArrowDown,
+    Undo2,
+    Redo2,
+    Save,
+    Database,
+    ChevronLeft,
+    ChevronRight,
+    FileSearch,
 } from 'lucide-react';
 
 import {
@@ -34,6 +43,9 @@ import {
     verifySignedPdfIntegrity,
     exportBatesProductionCsv,
     exportBatesProductionXlsx,
+    exportBatesProductionConcordanceDat,
+    appendIncrementalSigSealToPdf,
+    computeSha256Hex,
     expandForensicMacros,
     exportBatchSignedZipArchive,
     getRgbTuple0to1,
@@ -50,6 +62,7 @@ import {
     type PdfInputFileItem,
     type StampedPageBatesRecord,
     type StampedPdfOutputItem,
+    type SignatureVerificationResult,
     type PdfStudioConfig,
 } from '@/lib/pdfSignerBatesEngine';
 
@@ -191,11 +204,21 @@ async function stampOriginalPdfPreservingLayout(
         const [wR, wG, wB] = getRgbTuple0to1(config.watermarkColor);
         const [sR, sG, sB] = getRgbTuple0to1(config.signatureColor);
         const pages = pdfDoc.getPages();
-        const filePageRecs = pageRecords.filter((r) => r.fileName === inputFile.fileName);
+        const filePageRecs = pageRecords.filter((r) =>
+            r.fileId ? r.fileId === inputFile.id : r.fileName === inputFile.fileName
+        );
 
         for (let idx = 0; idx < pages.length; idx++) {
             const page = pages[idx];
             const { width, height } = page.getSize();
+            if (config.shrinkPageToFitSafeMargins) {
+                try {
+                    page.scaleContent(0.94, 0.94);
+                    page.translateContent(width * 0.03, height * 0.03);
+                } catch {
+                    // Preserve original content stream if scaling is unsupported on an exotic page
+                }
+            }
             const rec = filePageRecs[idx];
             const batesLabel = rec?.assignedBatesId || '';
             const isFirst = idx === 0;
@@ -216,7 +239,11 @@ async function stampOriginalPdfPreservingLayout(
                         timeStr: `${stampedMeta.signingTimestampIso.slice(11, 19)} UTC`,
                     })
                 );
-                const opacity = Math.max(0.05, Math.min(0.85, config.watermarkOpacityPercent / 100));
+                const baseOpacity = Math.max(0.05, Math.min(0.85, config.watermarkOpacityPercent / 100));
+                const opacity =
+                    config.watermarkLayer === 'UNDERLAY_BEHIND_TEXT'
+                        ? Math.max(0.05, Number((baseOpacity * 0.72).toFixed(2)))
+                        : baseOpacity;
                 const wmSize = Math.max(10, Math.min(48, config.watermarkFontSizePt));
 
                 if (config.watermarkLayout === 'SINGLE_TOP_BANNER') {
@@ -283,9 +310,10 @@ async function stampOriginalPdfPreservingLayout(
                 });
             }
 
-            if (config.confidentialityFooterText.trim()) {
+            if (config.enableBatesStamping && config.confidentialityFooterText.trim()) {
+                const confX = config.batesPosition === 'BOTTOM_LEFT' ? Math.min(width - 140, 210) : 24;
                 page.drawText(toWinAnsiSafe(config.confidentialityFooterText).slice(0, 90), {
-                    x: 24,
+                    x: Math.max(24, confX),
                     y: 10,
                     size: 7,
                     font: fontReg,
@@ -368,6 +396,40 @@ async function stampOriginalPdfPreservingLayout(
                             });
                         }
                     }
+                } else if (config.signatureStyle === 'CORPORATE_ROUND_SEAL') {
+                    const cx = sigX + 34;
+                    const cy = sigY + 54;
+                    page.drawCircle({
+                        x: cx,
+                        y: cy,
+                        size: 20,
+                        borderColor: rgb(sR, sG, sB),
+                        borderWidth: 1.8,
+                    });
+                    page.drawCircle({
+                        x: cx,
+                        y: cy,
+                        size: 15,
+                        borderColor: rgb(sR, sG, sB),
+                        borderWidth: 0.8,
+                    });
+                    const sealInitials = toWinAnsiSafe(
+                        (config.signerInitials || config.signerFullName.slice(0, 2) || 'OK').toUpperCase().slice(0, 4)
+                    );
+                    page.drawText(sealInitials, {
+                        x: cx - Math.min(12, sealInitials.length * 3.2),
+                        y: cy - 3.5,
+                        size: 9,
+                        font: fontBold,
+                        color: rgb(sR, sG, sB),
+                    });
+                    page.drawText(toWinAnsiSafe(config.signerFullName || 'OFFICIAL SEAL').slice(0, 24), {
+                        x: sigX + 60,
+                        y: sigY + 50,
+                        size: 10.5,
+                        font: fontBold,
+                        color: rgb(sR, sG, sB),
+                    });
                 } else {
                     page.drawText(toWinAnsiSafe(config.signerFullName).slice(0, 34), {
                         x: sigX + 10,
@@ -411,7 +473,7 @@ async function stampOriginalPdfPreservingLayout(
         }
 
         // 5. Append Execution & Integrity Certificate Page
-        if (config.appendAuditCertificatePage) {
+        if (config.enableDigitalSignature && config.appendAuditCertificatePage) {
             const certPage = pdfDoc.addPage([612, 792]);
             const rows = [
                 'KIVAROTOOLS EXECUTION & INTEGRITY AUDIT CERTIFICATE',
@@ -448,7 +510,9 @@ async function stampOriginalPdfPreservingLayout(
             pdfDoc.setProducer('KivaroTools Client-Side PDF Signer & Bates Studio');
         }
 
-        return await pdfDoc.save();
+        const rawSaved = await pdfDoc.save({ useObjectStreams: false });
+        const sealed = appendIncrementalSigSealToPdf(rawSaved, config);
+        return sealed.sealedBytes;
     } catch {
         return null;
     }
@@ -466,13 +530,151 @@ export default function PdfSignerBatesStudio() {
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [statusNotice, setStatusNotice] = useState<string | null>(null);
     const [errorNotice, setErrorNotice] = useState<string | null>(null);
+    const [isDragActive, setIsDragActive] = useState<boolean>(false);
+    const [isExporting, setIsExporting] = useState<boolean>(false);
+    const [padInkColor, setPadInkColor] = useState<'#1e3a8a' | '#0f172a' | '#991b1b'>('#1e3a8a');
+    const [undoStack, setUndoStack] = useState<PdfStudioConfig[]>([]);
+    const [redoStack, setRedoStack] = useState<PdfStudioConfig[]>([]);
+    const [hasSavedProfile, setHasSavedProfile] = useState<boolean>(false);
+    const [externalVerifyFileName, setExternalVerifyFileName] = useState<string | null>(null);
+    const [externalVerifyResult, setExternalVerifyResult] = useState<SignatureVerificationResult | null>(null);
 
     const pdfInputRef = useRef<HTMLInputElement | null>(null);
+    const verifyPdfInputRef = useRef<HTMLInputElement | null>(null);
     const sigImgInputRef = useRef<HTMLInputElement | null>(null);
     const sigCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const activeStrokeRef = useRef<{ x: number; y: number }[]>([]);
 
-    const report = useMemo(() => analyzeAndCompilePdfStudio(files, config), [files, config]);
+    // Debounce config edits (220ms) so typing never blocks the main thread on large PDFs
+    const [debouncedConfig, setDebouncedConfig] = useState<PdfStudioConfig>(config);
+    useEffect(() => {
+        const timer = setTimeout(() => setDebouncedConfig(config), 220);
+        return () => clearTimeout(timer);
+    }, [config]);
+
+    const SIGNER_PROFILE_STORAGE_KEY = 'kivaro_pdf_signer_profile_v1';
+    useEffect(() => {
+        try {
+            const raw = window.localStorage.getItem(SIGNER_PROFILE_STORAGE_KEY);
+            if (raw) setHasSavedProfile(true);
+        } catch {
+            // Storage unavailable
+        }
+    }, []);
+
+    const updateConfigWithHistory = useCallback(
+        (updater: (prev: PdfStudioConfig) => PdfStudioConfig) => {
+            setConfig((prev) => {
+                const next = updater(prev);
+                setUndoStack((hist) => [...hist.slice(-19), prev]);
+                setRedoStack([]);
+                return next;
+            });
+        },
+        []
+    );
+
+    const handleUndoConfig = () => {
+        if (undoStack.length === 0) return;
+        const previous = undoStack[undoStack.length - 1];
+        setUndoStack((hist) => hist.slice(0, -1));
+        setRedoStack((hist) => [...hist.slice(-19), config]);
+        setConfig(previous);
+        setStatusNotice('Undid last configuration change.');
+    };
+
+    const handleRedoConfig = () => {
+        if (redoStack.length === 0) return;
+        const next = redoStack[redoStack.length - 1];
+        setRedoStack((hist) => hist.slice(0, -1));
+        setUndoStack((hist) => [...hist.slice(-19), config]);
+        setConfig(next);
+        setStatusNotice('Redid configuration change.');
+    };
+
+    const handleSaveSignerProfile = () => {
+        try {
+            const payload = {
+                signerFullName: config.signerFullName,
+                signerTitleRole: config.signerTitleRole,
+                signerEmail: config.signerEmail,
+                signerInitials: config.signerInitials,
+                signingReason: config.signingReason,
+                signingLocation: config.signingLocation,
+                batesPrefix: config.batesPrefix,
+            };
+            window.localStorage.setItem(SIGNER_PROFILE_STORAGE_KEY, JSON.stringify(payload));
+            setHasSavedProfile(true);
+            setStatusNotice('Saved your signer identity & Bates prefix locally in this browser (no PDF data stored).');
+        } catch {
+            setErrorNotice('Could not save profile to localStorage in this browser context.');
+        }
+    };
+
+    const handleLoadSignerProfile = () => {
+        try {
+            const raw = window.localStorage.getItem(SIGNER_PROFILE_STORAGE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw) as Partial<PdfStudioConfig>;
+            updateConfigWithHistory((prev) => ({
+                ...prev,
+                signerFullName: typeof parsed.signerFullName === 'string' ? parsed.signerFullName : prev.signerFullName,
+                signerTitleRole: typeof parsed.signerTitleRole === 'string' ? parsed.signerTitleRole : prev.signerTitleRole,
+                signerEmail: typeof parsed.signerEmail === 'string' ? parsed.signerEmail : prev.signerEmail,
+                signerInitials: typeof parsed.signerInitials === 'string' ? parsed.signerInitials : prev.signerInitials,
+                signingReason: typeof parsed.signingReason === 'string' ? parsed.signingReason : prev.signingReason,
+                signingLocation: typeof parsed.signingLocation === 'string' ? parsed.signingLocation : prev.signingLocation,
+                batesPrefix: typeof parsed.batesPrefix === 'string' ? parsed.batesPrefix : prev.batesPrefix,
+            }));
+            setStatusNotice('Loaded your saved local signer profile.');
+        } catch {
+            setErrorNotice('Could not read saved signer profile.');
+        }
+    };
+
+    const handleClearSignerProfile = () => {
+        try {
+            window.localStorage.removeItem(SIGNER_PROFILE_STORAGE_KEY);
+            setHasSavedProfile(false);
+            setStatusNotice('Cleared saved signer profile from local browser storage.');
+        } catch {
+            // ignore
+        }
+    };
+
+    const handleMoveFile = (index: number, direction: -1 | 1) => {
+        const target = index + direction;
+        if (target < 0 || target >= files.length) return;
+        setFiles((prev) => {
+            const next = [...prev];
+            const [item] = next.splice(index, 1);
+            next.splice(target, 0, item);
+            return next;
+        });
+        setStatusNotice('Updated batch PDF order — continuous Bates numbering recalculated.');
+    };
+
+    const handleRemoveFile = (fileId: string) => {
+        setFiles((prev) => prev.filter((f) => f.id !== fileId));
+        setConfig((prev) => ({ ...prev, previewPageIndex: 0 }));
+        setStatusNotice('Removed PDF from batch queue.');
+    };
+
+    const handleExternalPdfVerify = async (fileList: FileList | null) => {
+        const f = fileList?.[0];
+        if (!f) return;
+        try {
+            const ab = await f.arrayBuffer();
+            const res = verifySignedPdfIntegrity(new Uint8Array(ab));
+            setExternalVerifyFileName(f.name);
+            setExternalVerifyResult(res);
+            setStatusNotice(`Verified external PDF "${f.name}" locally in browser memory.`);
+        } catch {
+            setErrorNotice(`Could not inspect "${f.name}" for /Type /Sig integrity.`);
+        }
+    };
+
+    const report = useMemo(() => analyzeAndCompilePdfStudio(files, debouncedConfig), [files, debouncedConfig]);
 
     const activeVerification = useMemo(() => {
         if (!simulateTamperTest || report.stampedFiles.length === 0) {
@@ -501,7 +703,7 @@ export default function PdfSignerBatesStudio() {
         setActivePresetId(presetId);
         setErrorNotice(null);
         setFiles(scenario.files);
-        setConfig(scenario.config);
+        updateConfigWithHistory(() => scenario.config);
         if (presetId === 'compliance_defect_linter_demo') {
             setActiveDeepTab('compliance_linter_12');
         } else if (presetId === 'multi_pdf_continuous_bates_batch') {
@@ -556,29 +758,34 @@ export default function PdfSignerBatesStudio() {
         if (!f) return;
         try {
             const bmp = await createImageBitmap(f);
+            const scale = Math.min(360 / Math.max(1, bmp.width), 140 / Math.max(1, bmp.height), 1);
             const canvas = document.createElement('canvas');
-            canvas.width = Math.min(360, bmp.width);
-            canvas.height = Math.min(140, bmp.height);
+            canvas.width = Math.max(1, Math.round(bmp.width * scale));
+            canvas.height = Math.max(1, Math.round(bmp.height * scale));
             const ctx = canvas.getContext('2d');
-            if (ctx) {
-                ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                const { cleanedRgba, transparentPixelsCount } = removeWhiteBackgroundFromRgba(
-                    new Uint8Array(imgData.data.buffer),
-                    228
-                );
-                const outData = new ImageData(new Uint8ClampedArray(cleanedRgba), canvas.width, canvas.height);
-                ctx.putImageData(outData, 0, 0);
-                const dataUri = canvas.toDataURL('image/png');
-                setWetInkRemovedPixels(transparentPixelsCount);
-                setConfig((prev) => ({
-                    ...prev,
-                    signatureStyle: 'UPLOADED_WET_INK_PNG',
-                    uploadedSignatureDataUri: dataUri,
-                }));
-                setStatusNotice(
-                    `Uploaded wet-ink signature "${f.name}" and automatically removed ${transparentPixelsCount.toLocaleString()} white paper background pixels.`
-                );
+            try {
+                if (ctx) {
+                    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+                    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const { cleanedRgba, transparentPixelsCount } = removeWhiteBackgroundFromRgba(
+                        new Uint8Array(imgData.data.buffer),
+                        228
+                    );
+                    const outData = new ImageData(new Uint8ClampedArray(cleanedRgba), canvas.width, canvas.height);
+                    ctx.putImageData(outData, 0, 0);
+                    const dataUri = canvas.toDataURL('image/png');
+                    setWetInkRemovedPixels(transparentPixelsCount);
+                    setConfig((prev) => ({
+                        ...prev,
+                        signatureStyle: 'UPLOADED_WET_INK_PNG',
+                        uploadedSignatureDataUri: dataUri,
+                    }));
+                    setStatusNotice(
+                        `Uploaded wet-ink signature "${f.name}" and automatically removed ${transparentPixelsCount.toLocaleString()} white paper background pixels.`
+                    );
+                }
+            } finally {
+                bmp.close();
             }
         } catch {
             setErrorNotice('Invalid signature image file — please upload a valid PNG, JPG, or WebP image.');
@@ -588,8 +795,11 @@ export default function PdfSignerBatesStudio() {
 
     const handleAutoFix = () => {
         setErrorNotice(null);
-        const { nextConfig, fixSummary } = autoFixPdfSigningIssues(config);
-        setConfig(nextConfig);
+        const { nextConfig, fixSummary, missingSignerFields } = autoFixPdfSigningIssues(config);
+        updateConfigWithHistory(() => nextConfig);
+        if (missingSignerFields.length > 0) {
+            setErrorNotice(`Please enter your real ${missingSignerFields.join(', ')} to complete signer attestation.`);
+        }
         setStatusNotice(fixSummary);
     };
 
@@ -604,47 +814,64 @@ export default function PdfSignerBatesStudio() {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+
+    const buildUnifiedStampedFile = async (sf: StampedPdfOutputItem): Promise<StampedPdfOutputItem> => {
+        const origFile = files.find((f) => f.id === sf.id);
+        if (!origFile) return sf;
+        const preservedBytes = await stampOriginalPdfPreservingLayout(
+            origFile,
+            sf,
+            report.pageBatesIndex,
+            config
+        );
+        if (preservedBytes && preservedBytes.length > 0) {
+            const verified = verifySignedPdfIntegrity(preservedBytes);
+            return {
+                ...sf,
+                stampedPdfBytes: preservedBytes,
+                stampedByteLength: preservedBytes.length,
+                stampedSha256Hex: computeSha256Hex(preservedBytes),
+                byteRangeArray: verified.byteRange || sf.byteRangeArray,
+            };
+        }
+        return sf;
     };
 
     const handleDownloadPrimaryPdf = async () => {
-        if (report.stampedFiles.length === 0) return;
-        const sf = report.stampedFiles[0];
-        const origFile = files.find((f) => f.id === sf.id);
-        if (origFile) {
-            const preservedBytes = await stampOriginalPdfPreservingLayout(
-                origFile,
-                sf,
-                report.pageBatesIndex,
-                config
-            );
-            if (preservedBytes && preservedBytes.length > 0) {
-                triggerBinaryDownload(preservedBytes, sf.outputFileName, 'application/pdf');
-                return;
-            }
+        if (report.stampedFiles.length === 0 || isExporting) return;
+        setIsExporting(true);
+        try {
+            const unified = await buildUnifiedStampedFile(report.stampedFiles[0]);
+            triggerBinaryDownload(unified.stampedPdfBytes, unified.outputFileName, 'application/pdf');
+            setStatusNotice(`Downloaded "${unified.outputFileName}" (SHA-256: ${unified.stampedSha256Hex.slice(0, 16)}…).`);
+        } finally {
+            setIsExporting(false);
         }
-        triggerBinaryDownload(sf.stampedPdfBytes, sf.outputFileName, 'application/pdf');
     };
 
     const handleDownloadBatchZip = async () => {
-        if (report.stampedFiles.length === 0) return;
-        const upgradedFiles = await Promise.all(
-            report.stampedFiles.map(async (sf) => {
-                const origFile = files.find((f) => f.id === sf.id);
-                if (!origFile) return sf;
-                const preservedBytes = await stampOriginalPdfPreservingLayout(
-                    origFile,
-                    sf,
-                    report.pageBatesIndex,
-                    config
-                );
-                return preservedBytes && preservedBytes.length > 0
-                    ? { ...sf, stampedPdfBytes: preservedBytes, stampedByteLength: preservedBytes.length }
-                    : sf;
-            })
-        );
-        const zipBytes = exportBatchSignedZipArchive({ ...report, stampedFiles: upgradedFiles });
-        triggerBinaryDownload(zipBytes, 'kivarotools-signed-bates-production-batch.zip', 'application/zip');
+        if (report.stampedFiles.length === 0 || isExporting) return;
+        setIsExporting(true);
+        try {
+            const upgradedFiles = await Promise.all(
+                report.stampedFiles.map((sf) => buildUnifiedStampedFile(sf))
+            );
+            const primaryVerification =
+                upgradedFiles.length > 0
+                    ? verifySignedPdfIntegrity(upgradedFiles[0].stampedPdfBytes)
+                    : report.signatureVerification;
+            const zipBytes = exportBatchSignedZipArchive({
+                ...report,
+                stampedFiles: upgradedFiles,
+                signatureVerification: primaryVerification,
+            });
+            triggerBinaryDownload(zipBytes, 'kivarotools-signed-bates-production-batch.zip', 'application/zip');
+            setStatusNotice(`Downloaded batch ZIP (${upgradedFiles.length} PDFs + synchronized CSV & JSON audit hashes).`);
+        } finally {
+            setIsExporting(false);
+        }
     };
 
     const handleDownloadXlsx = () => {
@@ -665,24 +892,43 @@ export default function PdfSignerBatesStudio() {
         );
     };
 
-    const handleDownloadAuditJson = () => {
-        const json = JSON.stringify(
-            {
-                engineVersion: report.engineVersion,
-                globalBatesRange: `${report.globalFirstBatesId} .. ${report.globalLastBatesId}`,
-                complianceScore: report.complianceScore,
-                complianceGrade: report.complianceGrade,
-                signatureVerification: report.signatureVerification,
-                pageBatesIndex: report.pageBatesIndex,
-            },
-            null,
-            2
-        );
+    const handleDownloadConcordanceDat = () => {
+        const dat = exportBatesProductionConcordanceDat(report);
         triggerBinaryDownload(
-            new TextEncoder().encode(json),
-            'kivarotools-pdf-cryptographic-audit-certificate.json',
-            'application/json;charset=utf-8'
+            new TextEncoder().encode(dat),
+            'kivarotools-relativity-concordance-bates.dat',
+            'text/plain;charset=utf-8'
         );
+    };
+
+    const handleDownloadAuditJson = async () => {
+        if (report.stampedFiles.length === 0 || isExporting) return;
+        setIsExporting(true);
+        try {
+            const unifiedPrimary = await buildUnifiedStampedFile(report.stampedFiles[0]);
+            const syncedVerification = verifySignedPdfIntegrity(unifiedPrimary.stampedPdfBytes);
+            const json = JSON.stringify(
+                {
+                    engineVersion: report.engineVersion,
+                    globalBatesRange: `${report.globalFirstBatesId} .. ${report.globalLastBatesId}`,
+                    complianceScore: report.complianceScore,
+                    complianceGrade: report.complianceGrade,
+                    primaryOutputFileName: unifiedPrimary.outputFileName,
+                    primaryOutputSha256Hex: unifiedPrimary.stampedSha256Hex,
+                    signatureVerification: syncedVerification,
+                    pageBatesIndex: report.pageBatesIndex,
+                },
+                null,
+                2
+            );
+            triggerBinaryDownload(
+                new TextEncoder().encode(json),
+                'kivarotools-pdf-cryptographic-audit-certificate.json',
+                'application/json;charset=utf-8'
+            );
+        } finally {
+            setIsExporting(false);
+        }
     };
 
     // HTML5 Signature Pad Drawing Handlers (with exact CSS-to-Canvas coordinate scaling & full stroke point recording)
@@ -696,9 +942,43 @@ export default function PdfSignerBatesStudio() {
         };
     };
 
+    const redrawSignaturePad = (strokes: { x: number; y: number }[][], strokeColor = padInkColor) => {
+        const canvas = sigCanvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (const stroke of strokes) {
+            if (stroke.length === 0) continue;
+            ctx.beginPath();
+            ctx.moveTo(stroke[0].x, stroke[0].y);
+            for (let i = 1; i < stroke.length; i++) {
+                ctx.lineTo(stroke[i].x, stroke[i].y);
+            }
+            ctx.stroke();
+        }
+    };
+
+    const handleUndoLastStroke = () => {
+        setConfig((prev) => {
+            const nextStrokes = prev.drawnSignaturePoints.slice(0, -1);
+            redrawSignaturePad(nextStrokes, padInkColor);
+            return { ...prev, drawnSignaturePoints: nextStrokes };
+        });
+    };
+
     const handlePadPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = sigCanvasRef.current;
         if (!canvas) return;
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+            // Pointer capture unavailable
+        }
         const pt = getScaledCanvasCoords(e, canvas);
         activeStrokeRef.current = [pt];
         setIsDrawingPad(true);
@@ -709,7 +989,7 @@ export default function PdfSignerBatesStudio() {
         }));
         const ctx = canvas.getContext('2d');
         if (ctx) {
-            ctx.strokeStyle = '#1e3a8a';
+            ctx.strokeStyle = padInkColor;
             ctx.lineWidth = 2.4;
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
@@ -826,8 +1106,47 @@ export default function PdfSignerBatesStudio() {
                         )}
                         <button
                             type="button"
+                            onClick={handleUndoConfig}
+                            disabled={undoStack.length === 0}
+                            aria-label="Undo last configuration change"
+                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-400 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                        >
+                            <Undo2 className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden sm:inline">Undo</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleRedoConfig}
+                            disabled={redoStack.length === 0}
+                            aria-label="Redo configuration change"
+                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-400 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                        >
+                            <Redo2 className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden sm:inline">Redo</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={hasSavedProfile ? handleLoadSignerProfile : handleSaveSignerProfile}
+                            title="Save or load your signer identity locally in browser storage"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                        >
+                            <Save className="w-3.5 h-3.5 shrink-0" />
+                            <span>{hasSavedProfile ? 'Load Profile' : 'Save Profile'}</span>
+                        </button>
+                        {hasSavedProfile && (
+                            <button
+                                type="button"
+                                onClick={handleClearSignerProfile}
+                                aria-label="Clear saved signer profile"
+                                className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2.5 py-2 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                            >
+                                <span>Clear Profile</span>
+                            </button>
+                        )}
+                        <button
+                            type="button"
                             onClick={handleResetToZero}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition cursor-pointer"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             title="Reset workspace and all counters to 0"
                         >
                             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
@@ -892,7 +1211,7 @@ export default function PdfSignerBatesStudio() {
                 </div>
 
                 {errorNotice && (
-                    <div
+                    <div aria-live="assertive"
                         role="alert"
                         className="rounded-xl border border-rose-300 dark:border-rose-900/80 bg-rose-50/90 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-start sm:items-center justify-between gap-3 text-xs text-rose-950 dark:text-rose-200"
                     >
@@ -911,7 +1230,7 @@ export default function PdfSignerBatesStudio() {
                 )}
 
                 {statusNotice && (
-                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/80 bg-indigo-50/80 dark:bg-indigo-950/40 px-3.5 py-2.5 flex items-start sm:items-center justify-between gap-3 text-xs text-indigo-950 dark:text-indigo-200">
+                    <div role="status" aria-live="polite" className="rounded-xl border border-indigo-200 dark:border-indigo-900/80 bg-indigo-50/80 dark:bg-indigo-950/40 px-3.5 py-2.5 flex items-start sm:items-center justify-between gap-3 text-xs text-indigo-950 dark:text-indigo-200">
                         <div className="flex items-start sm:items-center gap-2 min-w-0">
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
                             <span className="break-words">{statusNotice}</span>
@@ -1131,45 +1450,185 @@ export default function PdfSignerBatesStudio() {
                                 <span>Live Page Stream Preview</span>
                             </span>
                             <span className="text-[11px] font-mono text-slate-500">
-                                {isLoaded ? `${files[0].fileName} (612×792 pt)` : '0 Pages'}
+                                {isLoaded
+                                    ? `${activePreviewPageRec?.fileName || files[0].fileName} (${Math.round(
+                                        activePreviewPageRec?.pageWidthPt || files[0].pageWidthPt || 612
+                                    )}×${Math.round(
+                                        activePreviewPageRec?.pageHeightPt || files[0].pageHeightPt || 792
+                                    )} pt)`
+                                    : '0 Pages'}
                             </span>
                         </div>
 
                         {!isLoaded ? (
                             <div
+                                role="button"
+                                tabIndex={0}
+                                aria-label="Upload or drop PDF files"
                                 onClick={() => pdfInputRef.current?.click()}
-                                className="rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center cursor-pointer hover:border-indigo-500 transition space-y-2"
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        pdfInputRef.current?.click();
+                                    }
+                                }}
+                                onDragOver={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setIsDragActive(true);
+                                }}
+                                onDragLeave={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setIsDragActive(false);
+                                }}
+                                onDrop={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setIsDragActive(false);
+                                    void handlePdfFilesSelected(e.dataTransfer.files);
+                                }}
+                                className={`rounded-xl border-2 border-dashed p-8 text-center cursor-pointer transition motion-reduce:transition-none space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isDragActive
+                                        ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40'
+                                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-500'
+                                    }`}
                             >
                                 <Upload className="w-7 h-7 text-indigo-600 mx-auto" />
                                 <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
                                     Drop .PDF Files Here or Click a Scenario Preset Above
                                 </div>
                                 <p className="text-[11px] text-slate-500">
-                                    Supports Single or Multi-PDF Batch Continuous Bates Stamping, Watermarking &amp; Signing
+                                    Supports Single or Multi-PDF Batch Continuous Bates Stamping, Watermarking &amp; Signing (Max 50 MB / 500 pages per file)
                                 </p>
                             </div>
                         ) : (
-                            <div className="space-y-3">
-                                {report.pageBatesIndex.length > 1 && (
-                                    <div className="flex flex-wrap items-center gap-1">
-                                        {report.pageBatesIndex.slice(0, 9).map((pgRec, idx) => {
-                                            const isActivePg = (config.previewPageIndex || 0) === idx;
+                            <div
+                                className="space-y-3"
+                                onDragOver={(e) => {
+                                    e.preventDefault();
+                                    setIsDragActive(true);
+                                }}
+                                onDragLeave={() => setIsDragActive(false)}
+                                onDrop={(e) => {
+                                    e.preventDefault();
+                                    setIsDragActive(false);
+                                    void handlePdfFilesSelected(e.dataTransfer.files);
+                                }}
+                            >
+                                {/* Multi-PDF Batch Queue Manager */}
+                                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 space-y-1.5">
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                        <span>Batch Queue ({files.length} {files.length === 1 ? 'File' : 'Files'})</span>
+                                        <span className="font-mono text-[10px] text-slate-400">Reorder to adjust Bates sequence</span>
+                                    </div>
+                                    <ul className="space-y-1 max-h-36 overflow-y-auto">
+                                        {files.map((f, fIdx) => {
+                                            const sf = report.stampedFiles.find((s) => s.id === f.id);
                                             return (
-                                                <button
-                                                    key={pgRec.globalPageNumber}
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setConfig((p) => ({ ...p, previewPageIndex: idx }))
-                                                    }
-                                                    className={`px-2 py-1 rounded text-[10px] font-bold transition cursor-pointer ${isActivePg
-                                                        ? 'bg-indigo-600 text-white'
-                                                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
-                                                        }`}
+                                                <li
+                                                    key={f.id}
+                                                    className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 text-[11px]"
                                                 >
-                                                    Pg {pgRec.globalPageNumber}
-                                                </button>
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                                            {fIdx + 1}. {f.fileName}
+                                                        </div>
+                                                        <div className="text-[10px] font-mono text-slate-500">
+                                                            {f.pageCount} pg • {Math.round(f.pageWidthPt)}×{Math.round(f.pageHeightPt)} pt
+                                                            {sf && sf.firstBatesNumber !== '—'
+                                                                ? ` • ${sf.firstBatesNumber} → ${sf.lastBatesNumber}`
+                                                                : ''}
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-1 shrink-0">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleMoveFile(fIdx, -1)}
+                                                            disabled={fIdx === 0}
+                                                            aria-label={`Move ${f.fileName} up in batch order`}
+                                                            className="min-h-[36px] min-w-[36px] sm:min-h-[26px] sm:min-w-[26px] inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                        >
+                                                            <ArrowUp className="w-3 h-3" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleMoveFile(fIdx, 1)}
+                                                            disabled={fIdx === files.length - 1}
+                                                            aria-label={`Move ${f.fileName} down in batch order`}
+                                                            className="min-h-[36px] min-w-[36px] sm:min-h-[26px] sm:min-w-[26px] inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                        >
+                                                            <ArrowDown className="w-3 h-3" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemoveFile(f.id)}
+                                                            aria-label={`Remove ${f.fileName} from batch`}
+                                                            className="min-h-[36px] min-w-[36px] sm:min-h-[26px] sm:min-w-[26px] inline-flex items-center justify-center rounded border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                                                        >
+                                                            <Trash2 className="w-3 h-3" />
+                                                        </button>
+                                                    </div>
+                                                </li>
                                             );
                                         })}
+                                    </ul>
+                                </div>
+
+                                {report.pageBatesIndex.length > 1 && (
+                                    <div className="flex items-center justify-between gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setConfig((p) => ({
+                                                    ...p,
+                                                    previewPageIndex: Math.max(0, (p.previewPageIndex || 0) - 1),
+                                                }))
+                                            }
+                                            disabled={(config.previewPageIndex || 0) <= 0}
+                                            aria-label="Previous preview page"
+                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                        >
+                                            <ChevronLeft className="w-3.5 h-3.5" />
+                                            <span>Prev</span>
+                                        </button>
+                                        <select
+                                            aria-label="Select preview page"
+                                            value={Math.min(
+                                                report.pageBatesIndex.length - 1,
+                                                Math.max(0, config.previewPageIndex || 0)
+                                            )}
+                                            onChange={(e) =>
+                                                setConfig((p) => ({
+                                                    ...p,
+                                                    previewPageIndex: Number(e.target.value),
+                                                }))
+                                            }
+                                            className="min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-base sm:text-xs font-mono font-bold bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                        >
+                                            {report.pageBatesIndex.map((pgRec, idx) => (
+                                                <option key={pgRec.globalPageNumber} value={idx}>
+                                                    Page {pgRec.globalPageNumber} / {report.pageBatesIndex.length} ({pgRec.assignedBatesId})
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setConfig((p) => ({
+                                                    ...p,
+                                                    previewPageIndex: Math.min(
+                                                        report.pageBatesIndex.length - 1,
+                                                        (p.previewPageIndex || 0) + 1
+                                                    ),
+                                                }))
+                                            }
+                                            disabled={(config.previewPageIndex || 0) >= report.pageBatesIndex.length - 1}
+                                            aria-label="Next preview page"
+                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                        >
+                                            <span>Next</span>
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                        </button>
                                     </div>
                                 )}
 
@@ -1199,7 +1658,7 @@ export default function PdfSignerBatesStudio() {
                                                 : activePreviewPageRec?.hasFullSignatureBox
                                                     ? 'Full Signature + Seal'
                                                     : activePreviewPageRec?.hasInitialsStamp
-                                                        ? `Initialed (${config.signerInitials || 'EV'})`
+                                                        ? `Initialed (${config.signerInitials.trim() || config.signerFullName.trim().slice(0, 2).toUpperCase() || 'SIGN'})`
                                                         : 'Standard Page'}
                                         </span>
                                     </div>
@@ -1787,11 +2246,19 @@ export default function PdfSignerBatesStudio() {
           SECTION 5: 5 DEEP-DIVE ENTERPRISE STUDIO TABS
           ============================================================================ */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
-                <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2 flex flex-wrap gap-1.5">
+                <div
+                    role="tablist"
+                    aria-label="PDF Studio Deep Inspection Tabs"
+                    className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2 flex flex-wrap gap-1.5"
+                >
                     <button
                         type="button"
+                        role="tab"
+                        id="tab-signature_pad_seal"
+                        aria-selected={activeDeepTab === 'signature_pad_seal'}
+                        aria-controls="panel-signature_pad_seal"
                         onClick={() => setActiveDeepTab('signature_pad_seal')}
-                        className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${activeDeepTab === 'signature_pad_seal'
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'signature_pad_seal'
                             ? 'bg-indigo-600 text-white shadow-2xs'
                             : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                             }`}
@@ -1802,8 +2269,12 @@ export default function PdfSignerBatesStudio() {
 
                     <button
                         type="button"
+                        role="tab"
+                        id="tab-bates_batch_index"
+                        aria-selected={activeDeepTab === 'bates_batch_index'}
+                        aria-controls="panel-bates_batch_index"
                         onClick={() => setActiveDeepTab('bates_batch_index')}
-                        className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${activeDeepTab === 'bates_batch_index'
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'bates_batch_index'
                             ? 'bg-indigo-600 text-white shadow-2xs'
                             : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                             }`}
@@ -1814,8 +2285,12 @@ export default function PdfSignerBatesStudio() {
 
                     <button
                         type="button"
+                        role="tab"
+                        id="tab-compliance_linter_12"
+                        aria-selected={activeDeepTab === 'compliance_linter_12'}
+                        aria-controls="panel-compliance_linter_12"
                         onClick={() => setActiveDeepTab('compliance_linter_12')}
-                        className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${activeDeepTab === 'compliance_linter_12'
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'compliance_linter_12'
                             ? 'bg-indigo-600 text-white shadow-2xs'
                             : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                             }`}
@@ -1826,8 +2301,12 @@ export default function PdfSignerBatesStudio() {
 
                     <button
                         type="button"
+                        role="tab"
+                        id="tab-byterange_sha256_verifier"
+                        aria-selected={activeDeepTab === 'byterange_sha256_verifier'}
+                        aria-controls="panel-byterange_sha256_verifier"
                         onClick={() => setActiveDeepTab('byterange_sha256_verifier')}
-                        className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${activeDeepTab === 'byterange_sha256_verifier'
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'byterange_sha256_verifier'
                             ? 'bg-indigo-600 text-white shadow-2xs'
                             : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                             }`}
@@ -1838,8 +2317,12 @@ export default function PdfSignerBatesStudio() {
 
                     <button
                         type="button"
+                        role="tab"
+                        id="tab-ediscovery_audit_exports"
+                        aria-selected={activeDeepTab === 'ediscovery_audit_exports'}
+                        aria-controls="panel-ediscovery_audit_exports"
                         onClick={() => setActiveDeepTab('ediscovery_audit_exports')}
-                        className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${activeDeepTab === 'ediscovery_audit_exports'
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'ediscovery_audit_exports'
                             ? 'bg-indigo-600 text-white shadow-2xs'
                             : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                             }`}
@@ -1849,7 +2332,7 @@ export default function PdfSignerBatesStudio() {
                     </button>
                 </div>
 
-                <div className="p-4 sm:p-6 space-y-5">
+                <div role="tabpanel" id={`panel-${activeDeepTab}`} aria-labelledby={`tab-${activeDeepTab}`} className="p-4 sm:p-6 space-y-5">
                     {/* ====================================================================
               TAB 1: INTERACTIVE SIGNATURE PAD & WET-INK BACKGROUND REMOVER
               ==================================================================== */}
@@ -1860,23 +2343,60 @@ export default function PdfSignerBatesStudio() {
                                     <span className="font-bold text-slate-900 dark:text-white">
                                         Draw Handwritten Signature (Touch / Mouse / Stylus Pad)
                                     </span>
-                                    <button
-                                        type="button"
-                                        onClick={handleClearSignaturePad}
-                                        className="inline-flex items-center gap-1 text-rose-600 hover:underline font-semibold cursor-pointer"
-                                    >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                        <span>Clear Pad</span>
-                                    </button>
+                                    <div className="flex items-center gap-2">
+                                        <div className="inline-flex items-center gap-1" role="group" aria-label="Signature ink color">
+                                            {(
+                                                [
+                                                    { hex: '#1e3a8a', label: 'Navy' },
+                                                    { hex: '#0f172a', label: 'Black' },
+                                                    { hex: '#991b1b', label: 'Crimson' },
+                                                ] as const
+                                            ).map((ink) => (
+                                                <button
+                                                    key={ink.hex}
+                                                    type="button"
+                                                    aria-label={`${ink.label} ink`}
+                                                    aria-pressed={padInkColor === ink.hex}
+                                                    onClick={() => {
+                                                        setPadInkColor(ink.hex);
+                                                        redrawSignaturePad(config.drawnSignaturePoints, ink.hex);
+                                                    }}
+                                                    style={{ backgroundColor: ink.hex }}
+                                                    className={`w-5 h-5 rounded-full border-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${padInkColor === ink.hex
+                                                            ? 'border-indigo-500 scale-110'
+                                                            : 'border-white dark:border-slate-700'
+                                                        }`}
+                                                />
+                                            ))}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={handleUndoLastStroke}
+                                            disabled={config.drawnSignaturePoints.length === 0}
+                                            className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:underline font-semibold disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                                        >
+                                            <Undo2 className="w-3.5 h-3.5" />
+                                            <span>Undo Stroke</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleClearSignaturePad}
+                                            className="inline-flex items-center gap-1 text-rose-600 hover:underline font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded"
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                            <span>Clear Pad</span>
+                                        </button>
+                                    </div>
                                 </div>
                                 <canvas
                                     ref={sigCanvasRef}
                                     width={340}
                                     height={110}
+                                    aria-label="Handwritten signature drawing pad"
                                     onPointerDown={handlePadPointerDown}
                                     onPointerMove={handlePadPointerMove}
                                     onPointerUp={handlePadPointerUp}
-                                    onPointerLeave={handlePadPointerUp}
+                                    onPointerCancel={handlePadPointerUp}
                                     className="w-full h-28 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-800 bg-white cursor-crosshair touch-none"
                                 />
                                 <p className="text-[11px] text-slate-500">
@@ -2141,6 +2661,56 @@ export default function PdfSignerBatesStudio() {
                                     </div>
                                 </div>
                             </div>
+
+                            {/* Standalone External Signed PDF Verifier */}
+                            <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                        <FileSearch className="w-4 h-4 text-indigo-600 shrink-0" />
+                                        <span>Standalone External Signed PDF Integrity Verifier (100% Local)</span>
+                                    </div>
+                                    <input
+                                        ref={verifyPdfInputRef}
+                                        type="file"
+                                        accept=".pdf,application/pdf"
+                                        onChange={(e) => {
+                                            void handleExternalPdfVerify(e.target.files);
+                                            e.target.value = '';
+                                        }}
+                                        className="hidden"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => verifyPdfInputRef.current?.click()}
+                                        className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                    >
+                                        <Upload className="w-3.5 h-3.5" />
+                                        <span>Inspect Any Signed .PDF</span>
+                                    </button>
+                                </div>
+                                {externalVerifyResult ? (
+                                    <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800 space-y-1">
+                                        <div className="font-semibold text-slate-700 dark:text-slate-300">
+                                            File: <span className="font-mono">{externalVerifyFileName}</span>
+                                        </div>
+                                        <div
+                                            className={`font-mono font-bold ${externalVerifyResult.isByteRangeIntactAndTamperFree
+                                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                                    : 'text-rose-600 dark:text-rose-400'
+                                                }`}
+                                        >
+                                            {externalVerifyResult.verificationSummary}
+                                        </div>
+                                        <div className="font-mono text-[11px] text-slate-500 break-all">
+                                            Signer: {externalVerifyResult.signerName} • SHA-256: {externalVerifyResult.computedByteRangeSha256Hex}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="text-[11px] text-slate-500">
+                                        Upload any previously sealed PDF to independently verify its ISO 32000-1 /Type /Sig dictionary and /ByteRange SHA-256 digest without uploading to any server.
+                                    </p>
+                                )}
+                            </div>
                         </div>
                     )}
 
@@ -2148,7 +2718,7 @@ export default function PdfSignerBatesStudio() {
               TAB 5: EXPORT STAMPED .PDF, BATCH .ZIP, BATES .XLSX/.CSV & .JSON
               ==================================================================== */}
                     {activeDeepTab === 'ediscovery_audit_exports' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadPrimaryPdf()}
@@ -2211,16 +2781,31 @@ export default function PdfSignerBatesStudio() {
 
                             <button
                                 type="button"
-                                onClick={handleDownloadAuditJson}
+                                onClick={handleDownloadConcordanceDat}
                                 disabled={!isLoaded}
-                                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 text-left hover:border-slate-500 disabled:opacity-40 transition cursor-pointer space-y-1"
+                                className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/40 p-4 text-left hover:border-amber-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                            >
+                                <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
+                                    <Database className="w-4 h-4 text-amber-600 shrink-0" />
+                                    <span>Export Relativity .DAT</span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                    Concordance thorn-delimited (.DAT) eDiscovery Bates production load file.
+                                </p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadAuditJson()}
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 text-left hover:border-slate-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-slate-200">
                                     <FileCode className="w-4 h-4 text-slate-600 shrink-0" />
                                     <span>Export Audit .JSON</span>
                                 </div>
                                 <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                                    Cryptographic /ByteRange verification &amp; SHA-256 audit certificate.
+                                    Synchronized /ByteRange verification &amp; exact output SHA-256 certificate.
                                 </p>
                             </button>
                         </div>
