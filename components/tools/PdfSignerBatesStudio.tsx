@@ -1172,6 +1172,38 @@ export default function PdfSignerBatesStudio() {
 
     const isLoaded = !report.isIdleEmpty;
 
+    const willAddItems = useMemo(() => {
+        const items: string[] = [];
+        if (config.enableDigitalSignature) items.push('Signature');
+        if (config.enableWatermark) items.push('Watermark');
+        if (config.enableBatesStamping) {
+            items.push(
+                isLoaded && report.globalFirstBatesId && report.globalFirstBatesId !== '—'
+                    ? `Bates (${report.globalFirstBatesId} → ${report.globalLastBatesId})`
+                    : 'Bates Numbers'
+            );
+        }
+        if (config.enableExhibitStickerPage1) {
+            items.push(`Exhibit Sticker (${config.exhibitStickerLabel.trim() || 'EXHIBIT A'})`);
+        }
+        if (config.enableDigitalSignature && config.appendAuditCertificatePage) {
+            items.push('SHA-256 Audit Page');
+        }
+        return items;
+    }, [
+        config.enableDigitalSignature,
+        config.enableWatermark,
+        config.enableBatesStamping,
+        config.enableExhibitStickerPage1,
+        config.exhibitStickerLabel,
+        config.appendAuditCertificatePage,
+        isLoaded,
+        report.globalFirstBatesId,
+        report.globalLastBatesId,
+    ]);
+
+    const willAddSummary = willAddItems.length > 0 ? `Will add: ${willAddItems.join(' • ')}` : 'Will add: Nothing selected (enable at least one option)';
+
     return (
         <div className="space-y-6 w-full min-w-0 max-w-full overflow-x-hidden text-slate-900 dark:text-slate-100">
             {/* ============================================================================
@@ -1280,6 +1312,19 @@ export default function PdfSignerBatesStudio() {
                             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                             <span>Reset (0)</span>
                         </button>
+                    </div>
+
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2 text-xs"
+                    >
+                        <span className="font-semibold text-slate-700 dark:text-slate-200 break-words">
+                            {willAddSummary}
+                        </span>
+                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                            100% local in browser RAM
+                        </span>
                     </div>
                 </div>
 
@@ -1622,8 +1667,8 @@ export default function PdfSignerBatesStudio() {
                                     void handlePdfFilesSelected(e.dataTransfer.files);
                                 }}
                                 className={`rounded-xl border-2 border-dashed p-8 text-center cursor-pointer transition motion-reduce:transition-none space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isDragActive
-                                        ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40'
-                                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-500'
+                                    ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40'
+                                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-500'
                                     }`}
                             >
                                 <Upload className="w-7 h-7 text-indigo-600 mx-auto" />
@@ -2512,8 +2557,8 @@ export default function PdfSignerBatesStudio() {
                                                     <span
                                                         style={{ backgroundColor: ink.hex }}
                                                         className={`w-5 h-5 rounded-full border-2 block ${padInkColor === ink.hex
-                                                                ? 'border-indigo-500 scale-110'
-                                                                : 'border-white dark:border-slate-700'
+                                                            ? 'border-indigo-500 scale-110'
+                                                            : 'border-white dark:border-slate-700'
                                                             }`}
                                                     />
                                                 </button>
@@ -2858,8 +2903,8 @@ export default function PdfSignerBatesStudio() {
                                         </div>
                                         <div
                                             className={`font-mono font-bold ${externalVerifyResult.isByteRangeIntactAndTamperFree
-                                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                                    : 'text-rose-600 dark:text-rose-400'
+                                                ? 'text-emerald-600 dark:text-emerald-400'
+                                                : 'text-rose-600 dark:text-rose-400'
                                                 }`}
                                         >
                                             {externalVerifyResult.verificationSummary}

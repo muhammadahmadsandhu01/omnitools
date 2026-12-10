@@ -2388,9 +2388,9 @@ export function exportBatesProductionXlsx(report: ComprehensivePdfStudioReport):
 export function getDefaultPdfStudioConfig(): PdfStudioConfig {
     return {
         enableDigitalSignature: true,
-        enableWatermark: true,
-        enableBatesStamping: true,
-        enableExhibitStickerPage1: true,
+        enableWatermark: false,
+        enableBatesStamping: false,
+        enableExhibitStickerPage1: false,
 
         batesPrefix: 'ACME-PROD-',
         batesStartNumber: 1,
@@ -2426,7 +2426,7 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         signerInitials: '',
         flattenFormFieldsAndAnnotations: true,
         scrubDocumentInfoMetadata: true,
-        appendAuditCertificatePage: true,
+        appendAuditCertificatePage: false,
         signingSecretPassphrase: 'kivaro-2026-pades-seal-key',
         drawnSignaturePoints: [],
         uploadedSignatureDataUri: null,
@@ -2540,6 +2540,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
                 enableWatermark: true,
                 enableBatesStamping: true,
                 enableExhibitStickerPage1: true,
+                appendAuditCertificatePage: true,
             },
             description:
                 'Loaded All-in-One Board Resolution: Simultaneously applies 6-digit Bates numbering (94% Shrink-to-Fit), Page 1 EXHIBIT A sticker, Tiled Background Watermark, Page Initials, Final Signature, and Appended SHA-256 Audit Certificate!',
@@ -2554,6 +2555,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
                 enableDigitalSignature: true,
                 enableWatermark: true,
                 enableBatesStamping: true,
+                enableExhibitStickerPage1: true,
                 shrinkPageToFitSafeMargins: false,
                 batesZeroPadDigits: 2,
                 flattenFormFieldsAndAnnotations: false,
@@ -2579,6 +2581,10 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
         ],
         config: {
             ...baseCfg,
+            enableDigitalSignature: true,
+            enableWatermark: true,
+            enableBatesStamping: true,
+            appendAuditCertificatePage: true,
             batesPrefix: 'DISCOVERY-BATCH-',
             batesStartNumber: 101,
             batesZeroPadDigits: 6,
