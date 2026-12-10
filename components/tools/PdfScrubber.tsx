@@ -9,7 +9,12 @@ import {
     Download,
     Lock,
     Unlock,
+    Eye,
     EyeOff,
+    Copy,
+    Undo2,
+    Redo2,
+    Square,
     AlertTriangle,
     CheckCircle2,
     XCircle,
@@ -42,6 +47,7 @@ import {
     applyPresetToEntitiesAndTransactions,
     detectFinancialMathLeaks,
     applyPdfRedactionsAndSanitize,
+    verifyBurnInFlattenedPdfForensics,
     generateComplianceCertificateJson,
     exportPrivilegeLogCsv,
     exportPrivilegeLogXlsx,
@@ -52,7 +58,6 @@ import {
     isPdfScrubberCancelledError,
     formatRedactedReplacement,
     type FinancialPresetId,
-    type PiiCategory,
     type RedactionStyle,
     type RedactionOutputMode,
     type ExemptionReasonCode,
@@ -60,10 +65,11 @@ import {
     type FinancialTransactionRow,
     type PdfScrubberParseResult,
     type PageRedactionBoxSpec,
+    type ForensicVerificationReport,
     type RedactionExecutionOutcome,
     type PdfScrubberWorkerDispatcher
 } from '@/lib/pdfFinancialScrubberEngine';
-import { loadBrowserPdfJs } from '@/lib/pdfClientEngine';
+import { loadBrowserPdfJs, type PdfJsDocument } from '@/lib/pdfClientEngine';
 
 type WorkbenchTab =
     | 'redaction_studio'
@@ -194,6 +200,29 @@ function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatCurrencyValue(amount: number, currencySymbol = '$'): string {
+    const formatted = Math.abs(amount).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+    const sym = currencySymbol || '$';
+    return sym.length > 1 ? `${sym} ${formatted}` : `${sym}${formatted}`;
+}
+
+interface RedactionHistorySnapshot {
+    entities: DetectedPiiEntity[];
+    transactions: FinancialTransactionRow[];
+    customRects: CustomRectItem[];
+}
+
+const WORKBENCH_TAB_ORDER: WorkbenchTab[] = [
+    'redaction_studio',
+    'math_guard',
+    'deep_cdr_xray',
+    'forensic_proof',
+    'vault_and_logs',
+];
+
 /**
  * Mode A True Visual Pixel-Burn-In Rasterizer:
  * Renders each original PDF page onto a 2x Canvas (preserving 100% of bank logos, tables,
@@ -237,11 +266,15 @@ async function renderVisualBurnInFlattenedPdf(
                 for (const box of pageBoxes) {
                     const sx = canvas.width / Math.max(1, box.pageWidth || baseViewport.width);
                     const sy = canvas.height / Math.max(1, box.pageHeight || baseViewport.height);
-                    const rectX = Math.max(0, box.x * sx - 2);
-                    const rectW = Math.max(16, box.width * sx + 4);
-                    const rectH = Math.max(14, box.height * sy + 4);
-                    // Convert PDF bottom-left Y to Canvas top-left Y
-                    const rectY = Math.max(0, canvas.height - (box.y + box.height) * sy - 2);
+                    const isTopLeft = box.anchor === 'top-left';
+                    const rectX = Math.max(0, box.x * sx - (isTopLeft ? 0 : 2));
+                    const rectW = Math.max(isTopLeft ? 10 : 16, box.width * sx + (isTopLeft ? 0 : 4));
+                    const rectH = Math.max(isTopLeft ? 10 : 14, box.height * sy + (isTopLeft ? 0 : 4));
+                    // Engine stores box.y in top-down PDF points (0 at top).
+                    // Text-derived boxes are baseline-anchored; custom rectangles are top-left anchored.
+                    const rectY = isTopLeft
+                        ? Math.max(0, box.y * sy)
+                        : Math.max(0, (box.y - box.height * 0.78) * sy - 2);
 
                     const r = Math.round(box.fillRgb[0] * 255);
                     const g = Math.round(box.fillRgb[1] * 255);
@@ -317,6 +350,20 @@ export default function PdfScrubber() {
     const [entitySearch, setEntitySearch] = useState<string>('');
     const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
     const [customPatternInput, setCustomPatternInput] = useState<string>('');
+    const [customPatternIsRegex, setCustomPatternIsRegex] = useState<boolean>(false);
+    const [customPatternCaseSensitive, setCustomPatternCaseSensitive] = useState<boolean>(false);
+
+    // Visual PDF Canvas vs Structured Text Inspector state
+    const [previewMode, setPreviewMode] = useState<'visual_canvas' | 'text_inspector'>('visual_canvas');
+    const [isRenderingPageCanvas, setIsRenderingPageCanvas] = useState<boolean>(false);
+    const [canvasRenderFailed, setCanvasRenderFailed] = useState<boolean>(false);
+    const [canvasDims, setCanvasDims] = useState<{ width: number; height: number }>({ width: 612, height: 792 });
+    const [dragStartPt, setDragStartPt] = useState<{ x: number; y: number } | null>(null);
+    const [dragCurrentPt, setDragCurrentPt] = useState<{ x: number; y: number } | null>(null);
+
+    // Undo / Redo history stack
+    const [historyPast, setHistoryPast] = useState<RedactionHistorySnapshot[]>([]);
+    const [historyFuture, setHistoryFuture] = useState<RedactionHistorySnapshot[]>([]);
 
     // Custom rectangular zones (e.g., bank stamps, signatures, logos)
     const [customRects, setCustomRects] = useState<CustomRectItem[]>([]);
@@ -324,20 +371,32 @@ export default function PdfScrubber() {
     const [newRectX, setNewRectX] = useState<number>(40);
     const [newRectY, setNewRectY] = useState<number>(48);
     const [newRectW, setNewRectW] = useState<number>(240);
-    const [newRectH, setNewRectH] = useState<number>(22);
+    const [newRectH, setNewRectH] = useState<number>(28);
     const [newRectAllPages, setNewRectAllPages] = useState<boolean>(true);
 
-    // Live redaction outcome & forensic report
+    // Live redaction outcome & forensic report (including Mode A Burn-In verification)
     const [redactionOutcome, setRedactionOutcome] = useState<RedactionExecutionOutcome | null>(null);
+    const [modeAForensicReport, setModeAForensicReport] = useState<ForensicVerificationReport | null>(null);
+    const [isVerifyingModeA, setIsVerifyingModeA] = useState<boolean>(false);
 
     // Encrypted .kivaro-vault state
     const [vaultPassphrase, setVaultPassphrase] = useState<string>('');
+    const [showVaultPassphrase, setShowVaultPassphrase] = useState<boolean>(false);
     const [generatedVaultText, setGeneratedVaultText] = useState<string>('');
     const [vaultRestoreInput, setVaultRestoreInput] = useState<string>('');
     const [vaultStatusMsg, setVaultStatusMsg] = useState<string | null>(null);
-    const [copiedCert, setCopiedCert] = useState<boolean>(false);
+    const [copiedHashKind, setCopiedHashKind] = useState<'input' | 'output' | null>(null);
 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const vaultFileInputRef = useRef<HTMLInputElement | null>(null);
+    const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const tabButtonRefs = useRef<Record<WorkbenchTab, HTMLButtonElement | null>>({
+        redaction_studio: null,
+        math_guard: null,
+        deep_cdr_xray: null,
+        forensic_proof: null,
+        vault_and_logs: null,
+    });
     const dispatcherRef = useRef<PdfScrubberWorkerDispatcher | null>(null);
     const originalPdfBytesRef = useRef<Uint8Array | null>(null);
     const [isBurningFlattenedPdf, setIsBurningFlattenedPdf] = useState<boolean>(false);
@@ -355,27 +414,36 @@ export default function PdfScrubber() {
         return detectFinancialMathLeaks(parsed.transactions, parsed.entities);
     }, [parsed]);
 
-    // Automatically run redaction & forensic verification whenever parsed state or options update
+    const currentPageModel = useMemo(() => {
+        if (!parsed || parsed.pages.length === 0) return null;
+        return parsed.pages[Math.min(selectedPageIdx, parsed.pages.length - 1)];
+    }, [parsed, selectedPageIdx]);
+
+    // Debounced redaction & forensic verification so rapid toggling stays responsive
     useEffect(() => {
+        setModeAForensicReport(null);
         if (!parsed) {
             setRedactionOutcome(null);
             return;
         }
-        try {
-            const outcome = applyPdfRedactionsAndSanitize(parsed, {
-                outputMode,
-                defaultStyle,
-                defaultReasonCode,
-                antiInferencePadding,
-                scrubAll12Surfaces: true,
-                autoMaskCoupledMath,
-                underwriterAttestationBadge,
-                customRectangles: customRects
-            });
-            setRedactionOutcome(outcome);
-        } catch (err: unknown) {
-            setErrorMessage(err instanceof Error ? err.message : String(err));
-        }
+        const timerId = window.setTimeout(() => {
+            try {
+                const outcome = applyPdfRedactionsAndSanitize(parsed, {
+                    outputMode,
+                    defaultStyle,
+                    defaultReasonCode,
+                    antiInferencePadding,
+                    scrubAll12Surfaces: true,
+                    autoMaskCoupledMath,
+                    underwriterAttestationBadge,
+                    customRectangles: customRects
+                });
+                setRedactionOutcome(outcome);
+            } catch (err: unknown) {
+                setErrorMessage(err instanceof Error ? err.message : String(err));
+            }
+        }, 120);
+        return () => window.clearTimeout(timerId);
     }, [
         parsed,
         outputMode,
@@ -387,6 +455,162 @@ export default function PdfScrubber() {
         customRects
     ]);
 
+    const pushHistorySnapshot = useCallback(() => {
+        if (!parsed) return;
+        const snap: RedactionHistorySnapshot = {
+            entities: parsed.entities.map((e) => ({ ...e })),
+            transactions: parsed.transactions.map((t) => ({ ...t })),
+            customRects: customRects.map((r) => ({ ...r })),
+        };
+        setHistoryPast((prev) => [...prev.slice(-24), snap]);
+        setHistoryFuture([]);
+    }, [parsed, customRects]);
+
+    const handleUndo = useCallback(() => {
+        if (!parsed || historyPast.length === 0) return;
+        const prevSnap = historyPast[historyPast.length - 1];
+        const currentSnap: RedactionHistorySnapshot = {
+            entities: parsed.entities.map((e) => ({ ...e })),
+            transactions: parsed.transactions.map((t) => ({ ...t })),
+            customRects: customRects.map((r) => ({ ...r })),
+        };
+        setHistoryPast((prev) => prev.slice(0, -1));
+        setHistoryFuture((prev) => [currentSnap, ...prev.slice(0, 24)]);
+        setParsed({
+            ...parsed,
+            entities: prevSnap.entities,
+            transactions: prevSnap.transactions,
+            mathWarnings: detectFinancialMathLeaks(prevSnap.transactions, prevSnap.entities),
+        });
+        setCustomRects(prevSnap.customRects);
+        setStatusBanner('Undid last redaction change.');
+    }, [parsed, historyPast, customRects]);
+
+    const handleRedo = useCallback(() => {
+        if (!parsed || historyFuture.length === 0) return;
+        const nextSnap = historyFuture[0];
+        const currentSnap: RedactionHistorySnapshot = {
+            entities: parsed.entities.map((e) => ({ ...e })),
+            transactions: parsed.transactions.map((t) => ({ ...t })),
+            customRects: customRects.map((r) => ({ ...r })),
+        };
+        setHistoryFuture((prev) => prev.slice(1));
+        setHistoryPast((prev) => [...prev.slice(-24), currentSnap]);
+        setParsed({
+            ...parsed,
+            entities: nextSnap.entities,
+            transactions: nextSnap.transactions,
+            mathWarnings: detectFinancialMathLeaks(nextSnap.transactions, nextSnap.entities),
+        });
+        setCustomRects(nextSnap.customRects);
+        setStatusBanner('Redid redaction change.');
+    }, [parsed, historyFuture, customRects]);
+
+    useEffect(() => {
+        if (!parsed) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+                return;
+            }
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                if (e.shiftKey) handleRedo();
+                else handleUndo();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [parsed, handleUndo, handleRedo]);
+
+    // Render real PDF page + live redaction overlays on the interactive HTML5 canvas
+    useEffect(() => {
+        if (!parsed || activeTab !== 'redaction_studio' || previewMode !== 'visual_canvas') return;
+        const rawBytes = originalPdfBytesRef.current;
+        const canvas = pdfCanvasRef.current;
+        if (!rawBytes || !canvas) return;
+
+        let cancelled = false;
+        setIsRenderingPageCanvas(true);
+        setCanvasRenderFailed(false);
+
+        (async () => {
+            let srcPdf: PdfJsDocument | null = null;
+            try {
+                const pdfjsLib = await loadBrowserPdfJs();
+                if (!pdfjsLib || cancelled) {
+                    if (!cancelled) setCanvasRenderFailed(true);
+                    return;
+                }
+                srcPdf = await pdfjsLib.getDocument({
+                    data: new Uint8Array(rawBytes),
+                    useSystemFonts: true,
+                }).promise;
+                if (cancelled || !srcPdf) return;
+                const pageNum = Math.min(Math.max(1, selectedPageIdx + 1), srcPdf.numPages);
+                const page = await srcPdf.getPage(pageNum);
+                const baseVp = page.getViewport({ scale: 1.0 });
+                const renderScale = 1.5;
+                const vp = page.getViewport({ scale: renderScale });
+                if (cancelled) return;
+
+                canvas.width = Math.round(vp.width);
+                canvas.height = Math.round(vp.height);
+                setCanvasDims({ width: baseVp.width, height: baseVp.height });
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+
+                await page.render({ canvasContext: ctx, viewport: vp }).promise;
+                if (cancelled) return;
+
+                // Paint live preview of active redaction boxes directly onto the rendered PDF page
+                const boxes = (redactionOutcome?.redactionBoxes || []).filter(
+                    (b) => b.pageIndex === selectedPageIdx
+                );
+                for (const box of boxes) {
+                    const sx = canvas.width / Math.max(1, box.pageWidth || baseVp.width);
+                    const sy = canvas.height / Math.max(1, box.pageHeight || baseVp.height);
+                    const isTopLeft = box.anchor === 'top-left';
+                    const rx = Math.max(0, box.x * sx - (isTopLeft ? 0 : 2));
+                    const rw = Math.max(isTopLeft ? 10 : 16, box.width * sx + (isTopLeft ? 0 : 4));
+                    const rh = Math.max(isTopLeft ? 10 : 14, box.height * sy + (isTopLeft ? 0 : 4));
+                    const ry = isTopLeft
+                        ? Math.max(0, box.y * sy)
+                        : Math.max(0, (box.y - box.height * 0.78) * sy - 2);
+
+                    const r = Math.round(box.fillRgb[0] * 255);
+                    const g = Math.round(box.fillRgb[1] * 255);
+                    const b = Math.round(box.fillRgb[2] * 255);
+                    ctx.save();
+                    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.92)`;
+                    ctx.fillRect(rx, ry, rw, rh);
+                    ctx.strokeStyle = isTopLeft ? '#10b981' : '#f43f5e';
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeRect(rx, ry, rw, rh);
+                    if (box.labelText) {
+                        const isLight = (r + g + b) / 3 > 160;
+                        ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc';
+                        ctx.font = `bold ${Math.max(9, Math.round(rh * 0.5))}px monospace`;
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(box.labelText.slice(0, 28), rx + 4, ry + rh / 2, Math.max(8, rw - 8));
+                    }
+                    ctx.restore();
+                }
+            } catch {
+                if (!cancelled) {
+                    setCanvasRenderFailed(true);
+                }
+            } finally {
+                srcPdf?.destroy?.();
+                if (!cancelled) setIsRenderingPageCanvas(false);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [parsed, activeTab, previewMode, selectedPageIdx, redactionOutcome]);
+
     const handleLoadBytes = useCallback(
         async (bytes: Uint8Array, fileName: string, presetToApply: FinancialPresetId): Promise<boolean> => {
             originalPdfBytesRef.current = bytes;
@@ -396,6 +620,9 @@ export default function PdfScrubber() {
             setSelectedPageIdx(0);
             setGeneratedVaultText('');
             setVaultStatusMsg(null);
+            setModeAForensicReport(null);
+            setHistoryPast([]);
+            setHistoryFuture([]);
 
             try {
                 if (dispatcherRef.current) {
@@ -486,6 +713,7 @@ export default function PdfScrubber() {
     const handlePresetChange = (presetId: FinancialPresetId) => {
         setActivePreset(presetId);
         if (!parsed) return;
+        pushHistorySnapshot();
         const clonedEntities = parsed.entities.map((e) => ({ ...e }));
         const clonedTx = parsed.transactions.map((t) => ({ ...t }));
         applyPresetToEntitiesAndTransactions(presetId, clonedEntities, clonedTx);
@@ -500,6 +728,7 @@ export default function PdfScrubber() {
 
     const handleToggleEntity = (entityId: string) => {
         if (!parsed) return;
+        pushHistorySnapshot();
         const updatedEntities = parsed.entities.map((e) =>
             e.id === entityId ? { ...e, selected: !e.selected } : e
         );
@@ -512,6 +741,7 @@ export default function PdfScrubber() {
 
     const handleUpdateEntityStyle = (entityId: string, style: RedactionStyle) => {
         if (!parsed) return;
+        pushHistorySnapshot();
         const updatedEntities = parsed.entities.map((e) => {
             if (e.id !== entityId) return e;
             const next = { ...e, style };
@@ -526,6 +756,7 @@ export default function PdfScrubber() {
 
     const handleUpdateEntityReason = (entityId: string, reasonCode: ExemptionReasonCode) => {
         if (!parsed) return;
+        pushHistorySnapshot();
         const updatedEntities = parsed.entities.map((e) => {
             if (e.id !== entityId) return e;
             const next = { ...e, reasonCode };
@@ -540,6 +771,7 @@ export default function PdfScrubber() {
 
     const handleBulkSelectEntities = (selectAll: boolean) => {
         if (!parsed) return;
+        pushHistorySnapshot();
         const updatedEntities = parsed.entities.map((e) => ({ ...e, selected: selectAll }));
         setParsed({
             ...parsed,
@@ -551,42 +783,82 @@ export default function PdfScrubber() {
     const handleAddCustomPatternMatch = () => {
         if (!parsed || !customPatternInput.trim()) return;
         const term = customPatternInput.trim();
+        let matcher: RegExp;
+        try {
+            const flags = customPatternCaseSensitive ? 'g' : 'gi';
+            if (customPatternIsRegex) {
+                matcher = new RegExp(term, flags);
+            } else {
+                const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                matcher = new RegExp(escaped, flags);
+            }
+        } catch (err: unknown) {
+            setErrorMessage(
+                `Invalid regex pattern "${term}": ${err instanceof Error ? err.message : String(err)}`
+            );
+            return;
+        }
+
+        pushHistorySnapshot();
+        setErrorMessage(null);
         const newEntities: DetectedPiiEntity[] = [...parsed.entities];
         let added = 0;
 
         for (const page of parsed.pages) {
             for (const line of page.lines) {
-                if (line.text.toLowerCase().includes(term.toLowerCase())) {
-                    const idx = line.text.toLowerCase().indexOf(term.toLowerCase());
-                    const exactRaw = line.text.slice(idx, idx + term.length);
-                    if (newEntities.some((e) => e.pageIndex === page.pageIndex && e.lineIndex === line.lineIndex && e.rawValue === exactRaw)) {
+                matcher.lastIndex = 0;
+                let m: RegExpExecArray | null;
+                let guard = 0;
+                while ((m = matcher.exec(line.text)) !== null && guard < 100) {
+                    guard++;
+                    const exactRaw = m[0];
+                    if (!exactRaw) {
+                        matcher.lastIndex++;
                         continue;
                     }
-                    const id = `pii_custom_${Date.now()}_${added++}`;
+                    const idx = m.index;
                     const charW = Math.max(5.5, line.fontSize * 0.54);
+                    const estX = Number((line.x + idx * charW).toFixed(1));
+                    const duplicate = newEntities.some(
+                        (e) =>
+                            e.pageIndex === page.pageIndex &&
+                            e.lineIndex === line.lineIndex &&
+                            e.rawValue === exactRaw &&
+                            Math.abs(e.bbox.x - estX) < 4
+                    );
+                    if (duplicate) continue;
+
+                    added++;
+                    const id = `pii_custom_${Date.now()}_${added}`;
                     const ent: DetectedPiiEntity = {
                         id,
                         category: 'CUSTOM_PATTERN',
-                        label: `Custom Match ("${exactRaw}")`,
+                        label: `Custom ${customPatternIsRegex ? 'Regex' : 'Match'} ("${exactRaw.slice(0, 28)}")`,
                         rawValue: exactRaw,
                         maskedPreview: '[REDACTED: CUSTOM PATTERN]',
                         tokenizedValue: `[CUSTOM_${String(added).padStart(2, '0')}]`,
                         confidence: 'MANUAL',
-                        validatorName: 'User Custom Keyword / Regex Rule',
+                        validatorName: customPatternIsRegex
+                            ? 'User Custom Regex Rule'
+                            : 'User Custom Keyword Rule',
                         jurisdiction: 'CUSTOM',
                         pageIndex: page.pageIndex,
                         lineIndex: line.lineIndex,
                         bbox: {
                             pageIndex: page.pageIndex,
-                            x: Number((line.x + idx * charW).toFixed(1)),
+                            x: estX,
                             y: Number(line.y.toFixed(1)),
-                            width: Number(Math.max(32, exactRaw.length * charW + 6).toFixed(1)),
+                            width: Number(Math.max(28, exactRaw.length * charW + 6).toFixed(1)),
                             height: Number(line.height.toFixed(1))
                         },
                         selected: true,
                         style: defaultStyle,
                         reasonCode: defaultReasonCode
                     };
+                    ent.maskedPreview = formatRedactedReplacement(ent, {
+                        antiInferencePadding,
+                        underwriterAttestationBadge,
+                    });
                     newEntities.push(ent);
                 }
             }
@@ -595,19 +867,20 @@ export default function PdfScrubber() {
         setCustomPatternInput('');
         setStatusBanner(
             added > 0
-                ? `Added ${added} custom redaction target(s) matching "${term}".`
-                : `No text lines matched "${term}" in the current PDF.`
+                ? `Added ${added} custom redaction target(s) matching ${customPatternIsRegex ? `/${term}/` : `"${term}"`}.`
+                : `No text lines matched ${customPatternIsRegex ? `/${term}/` : `"${term}"`} in the current PDF.`
         );
     };
 
     const handleAddCustomRect = () => {
+        pushHistorySnapshot();
         const item: CustomRectItem = {
             id: `rect_${Date.now()}`,
             pageIndex: selectedPageIdx,
             x: Number(newRectX) || 40,
             y: Number(newRectY) || 48,
-            width: Math.max(20, Number(newRectW) || 200),
-            height: Math.max(12, Number(newRectH) || 20),
+            width: Math.max(12, Number(newRectW) || 200),
+            height: Math.max(10, Number(newRectH) || 28),
             label: newRectLabel.trim() || '[CUSTOM ZONE REDACTED]',
             repeatAllPages: newRectAllPages
         };
@@ -615,7 +888,61 @@ export default function PdfScrubber() {
     };
 
     const handleRemoveCustomRect = (id: string) => {
+        pushHistorySnapshot();
         setCustomRects((prev) => prev.filter((r) => r.id !== id));
+    };
+
+    const getCanvasPdfPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        const relY = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+        const pageW = currentPageModel?.width || canvasDims.width || 612;
+        const pageH = currentPageModel?.height || canvasDims.height || 792;
+        return {
+            x: Number((relX * pageW).toFixed(1)),
+            y: Number((relY * pageH).toFixed(1)),
+        };
+    };
+
+    const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        const pt = getCanvasPdfPoint(e);
+        setDragStartPt(pt);
+        setDragCurrentPt(pt);
+    };
+
+    const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+        if (!dragStartPt) return;
+        setDragCurrentPt(getCanvasPdfPoint(e));
+    };
+
+    const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+        if (!dragStartPt) return;
+        const endPt = getCanvasPdfPoint(e);
+        const rx = Math.min(dragStartPt.x, endPt.x);
+        const ry = Math.min(dragStartPt.y, endPt.y);
+        const rw = Math.abs(endPt.x - dragStartPt.x);
+        const rh = Math.abs(endPt.y - dragStartPt.y);
+        setDragStartPt(null);
+        setDragCurrentPt(null);
+        if (rw >= 10 && rh >= 8) {
+            pushHistorySnapshot();
+            const item: CustomRectItem = {
+                id: `rect_${Date.now()}`,
+                pageIndex: selectedPageIdx,
+                x: Number(rx.toFixed(1)),
+                y: Number(ry.toFixed(1)),
+                width: Number(rw.toFixed(1)),
+                height: Number(rh.toFixed(1)),
+                label: newRectLabel.trim() || '[CUSTOM ZONE]',
+                repeatAllPages: newRectAllPages,
+            };
+            setCustomRects((prev) => [...prev, item]);
+            setStatusBanner(
+                `Added visual redaction zone "${item.label}" (${item.width}×${item.height} pt) on ${item.repeatAllPages ? 'all pages' : `Page ${selectedPageIdx + 1}`}.`
+            );
+        }
     };
 
     const handleToggleTransactionFlag = (
@@ -623,6 +950,7 @@ export default function PdfScrubber() {
         field: 'redactRow' | 'redactAmount' | 'redactBalance'
     ) => {
         if (!parsed) return;
+        pushHistorySnapshot();
         const updatedEntities = parsed.entities.map((e) => ({ ...e }));
         const entMap = new Map<string, DetectedPiiEntity>();
         for (const e of updatedEntities) entMap.set(e.id, e);
@@ -654,6 +982,7 @@ export default function PdfScrubber() {
 
     const handleLockAllMathLeaks = () => {
         if (!parsed) return;
+        pushHistorySnapshot();
         const updatedEntities = parsed.entities.map((e) => ({ ...e }));
         const entMap = new Map<string, DetectedPiiEntity>();
         for (const e of updatedEntities) entMap.set(e.id, e);
@@ -682,6 +1011,7 @@ export default function PdfScrubber() {
 
     const handleRedactPersonalSpendOnly = () => {
         if (!parsed) return;
+        pushHistorySnapshot();
         const updatedEntities = parsed.entities.map((e) => ({ ...e }));
         const entMap = new Map<string, DetectedPiiEntity>();
         for (const e of updatedEntities) entMap.set(e.id, e);
@@ -711,7 +1041,7 @@ export default function PdfScrubber() {
         setStatusBanner('Masked all Personal Spend rows and locked Running Balances while keeping Payroll/Deposit rows visible.');
     };
 
-    // File download helpers
+    // File download helpers (Safari/iOS-safe delayed Blob URL revocation)
     const triggerBlobDownload = (bytesOrText: Uint8Array | string, fileName: string, mimeType: string) => {
         const blob =
             typeof bytesOrText === 'string'
@@ -724,7 +1054,29 @@ export default function PdfScrubber() {
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        window.setTimeout(() => {
+            URL.revokeObjectURL(url);
+        }, 10_000);
+    };
+
+    const handleVerifyModeABytes = async (): Promise<Uint8Array | null> => {
+        if (!parsed || !redactionOutcome || !originalPdfBytesRef.current) return null;
+        setIsVerifyingModeA(true);
+        try {
+            const burnedBytes = await renderVisualBurnInFlattenedPdf(
+                originalPdfBytesRef.current,
+                redactionOutcome.redactionBoxes
+            );
+            if (burnedBytes && burnedBytes.length > 0) {
+                const selectedEntities = parsed.entities.filter((e) => e.selected);
+                const report = verifyBurnInFlattenedPdfForensics(parsed, burnedBytes, selectedEntities);
+                setModeAForensicReport(report);
+                return burnedBytes;
+            }
+            return null;
+        } finally {
+            setIsVerifyingModeA(false);
+        }
     };
 
     const handleDownloadScrubbedPdf = async () => {
@@ -732,17 +1084,14 @@ export default function PdfScrubber() {
         if (outputMode === 'burn_in_flattened' && originalPdfBytesRef.current) {
             setIsBurningFlattenedPdf(true);
             try {
-                const burnedBytes = await renderVisualBurnInFlattenedPdf(
-                    originalPdfBytesRef.current,
-                    redactionOutcome.redactionBoxes
-                );
+                const burnedBytes = await handleVerifyModeABytes();
                 if (burnedBytes && burnedBytes.length > 0) {
                     const flattenedName = redactionOutcome.redactedFileName.replace(
                         /_scrubbed_verified\.pdf$/i,
                         '_burned_flattened.pdf'
                     );
                     triggerBlobDownload(burnedBytes, flattenedName, 'application/pdf');
-                    setStatusBanner('Downloaded True Pixel-Flattened PDF (logos & layout preserved, zero selectable text under redactions).');
+                    setStatusBanner('Downloaded & verified True Pixel-Flattened PDF (logos & layout preserved, zero selectable text under redactions, SHA-256 synced).');
                     return;
                 }
             } finally {
@@ -756,11 +1105,39 @@ export default function PdfScrubber() {
         );
     };
 
-    const handleDownloadCertificateJson = () => {
+    const handleDownloadCertificateJson = async () => {
         if (!parsed || !redactionOutcome) return;
-        const certJson = generateComplianceCertificateJson(parsed, redactionOutcome, activePreset);
+        let effectiveReport = redactionOutcome.forensicReport;
+        if (outputMode === 'burn_in_flattened') {
+            if (modeAForensicReport) {
+                effectiveReport = modeAForensicReport;
+            } else {
+                const burnedBytes = await handleVerifyModeABytes();
+                if (burnedBytes && burnedBytes.length > 0) {
+                    effectiveReport = verifyBurnInFlattenedPdfForensics(
+                        parsed,
+                        burnedBytes,
+                        parsed.entities.filter((e) => e.selected)
+                    );
+                }
+            }
+        }
+        const certJson = generateComplianceCertificateJson(parsed, redactionOutcome, activePreset, {
+            forensicReport: effectiveReport,
+            outputMode,
+        });
         const base = parsed.metadata.fileName.replace(/\.pdf$/i, '');
         triggerBlobDownload(certJson, `${base}_redaction_certificate.json`, 'application/json');
+    };
+
+    const handleCopySha256 = async (value: string, kind: 'input' | 'output') => {
+        try {
+            await navigator.clipboard.writeText(value);
+            setCopiedHashKind(kind);
+            window.setTimeout(() => setCopiedHashKind((prev) => (prev === kind ? null : prev)), 2000);
+        } catch {
+            // Clipboard unavailable
+        }
     };
 
     const handleDownloadPrivilegeLogCsv = () => {
@@ -785,13 +1162,29 @@ export default function PdfScrubber() {
         if (!parsed) return;
         setVaultStatusMsg(null);
         try {
-            const vaultStr = encryptRedactionVault(parsed, vaultPassphrase);
+            const vaultStr = encryptRedactionVault(parsed, vaultPassphrase, {
+                customRectangles: customRects,
+            });
             setGeneratedVaultText(vaultStr);
             const base = parsed.metadata.fileName.replace(/\.pdf$/i, '');
             triggerBlobDownload(vaultStr, `${base}.kivaro-vault`, 'application/json');
-            setVaultStatusMsg('Encrypted .kivaro-vault generated and downloaded locally (SHA256-CTR-HMAC).');
+            setVaultStatusMsg('Encrypted .kivaro-vault generated and downloaded locally (PBKDF2-HMAC-SHA256 + CTR-HMAC).');
         } catch (err: unknown) {
             setVaultStatusMsg(err instanceof Error ? err.message : String(err));
+        }
+    };
+
+    const handleVaultFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+            const text = await file.text();
+            setVaultRestoreInput(text);
+            setVaultStatusMsg(`Loaded vault file "${file.name}". Enter passphrase above and click Decrypt & Restore.`);
+        } catch (err: unknown) {
+            setVaultStatusMsg(err instanceof Error ? err.message : 'Unable to read vault file.');
+        } finally {
+            e.target.value = '';
         }
     };
 
@@ -799,6 +1192,7 @@ export default function PdfScrubber() {
         if (!parsed || !vaultRestoreInput.trim()) return;
         setVaultStatusMsg(null);
         try {
+            pushHistorySnapshot();
             const unlocked = decryptRedactionVault(vaultRestoreInput.trim(), vaultPassphrase);
             const restoredMap = new Map(unlocked.entities.map((e) => [e.id, e]));
             const updatedEntities = parsed.entities.map((e) => {
@@ -816,17 +1210,49 @@ export default function PdfScrubber() {
                 });
                 return next;
             });
+            const txFlagMap = new Map(
+                (unlocked.transactionFlags || []).map((tf) => [tf.rowIndex, tf])
+            );
+            const updatedTransactions = parsed.transactions.map((t) => {
+                const tf = txFlagMap.get(t.rowIndex);
+                return tf
+                    ? {
+                        ...t,
+                        redactRow: tf.redactRow,
+                        redactAmount: tf.redactAmount,
+                        redactBalance: tf.redactBalance,
+                    }
+                    : t;
+            });
+            if (unlocked.customRectangles && unlocked.customRectangles.length > 0) {
+                setCustomRects(unlocked.customRectangles);
+            }
             setParsed({
                 ...parsed,
                 entities: updatedEntities,
-                mathWarnings: detectFinancialMathLeaks(parsed.transactions, updatedEntities)
+                transactions: updatedTransactions,
+                mathWarnings: detectFinancialMathLeaks(updatedTransactions, updatedEntities)
             });
             setVaultStatusMsg(
-                `Restored ${unlocked.entities.length} entity selection states from encrypted vault (${unlocked.fileName}).`
+                `Restored ${unlocked.entities.length} entity states${unlocked.customRectangles?.length ? `, ${unlocked.customRectangles.length} custom zone(s)` : ''} from encrypted vault (${unlocked.fileName}).`
             );
         } catch (err: unknown) {
             setVaultStatusMsg(err instanceof Error ? err.message : String(err));
         }
+    };
+
+    const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, tabId: WorkbenchTab) => {
+        const idx = WORKBENCH_TAB_ORDER.indexOf(tabId);
+        let nextIdx = idx;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % WORKBENCH_TAB_ORDER.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + WORKBENCH_TAB_ORDER.length) % WORKBENCH_TAB_ORDER.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = WORKBENCH_TAB_ORDER.length - 1;
+        else return;
+        e.preventDefault();
+        const nextTab = WORKBENCH_TAB_ORDER[nextIdx];
+        setActiveTab(nextTab);
+        tabButtonRefs.current[nextTab]?.focus();
     };
 
     const filteredEntities = useMemo(() => {
@@ -860,22 +1286,26 @@ export default function PdfScrubber() {
         [parsed]
     );
 
-    const currentPageModel = useMemo(() => {
-        if (!parsed || parsed.pages.length === 0) return null;
-        return parsed.pages[Math.min(selectedPageIdx, parsed.pages.length - 1)];
-    }, [parsed, selectedPageIdx]);
-
     const activePresetMeta =
         WORKFLOW_PRESETS.find((p) => p.id === activePreset) ?? WORKFLOW_PRESETS[0];
 
     return (
         <div className="space-y-5 w-full min-w-0 max-w-full overflow-x-hidden text-slate-900 dark:text-slate-100">
-            {/* Shared Hidden File Input */}
+            {/* Shared Hidden File Inputs */}
             <input
                 ref={fileInputRef}
                 type="file"
                 accept=".pdf,application/pdf"
+                aria-label="Upload PDF bank statement, invoice, or tax document"
                 onChange={handleFileUpload}
+                className="hidden"
+            />
+            <input
+                ref={vaultFileInputRef}
+                type="file"
+                accept=".kivaro-vault,.json,application/json"
+                aria-label="Upload encrypted .kivaro-vault sidecar file"
+                onChange={handleVaultFileUpload}
                 className="hidden"
             />
 
@@ -904,7 +1334,7 @@ export default function PdfScrubber() {
                             onClick={() => fileInputRef.current?.click()}
                             className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-xs transition disabled:opacity-60 cursor-pointer"
                         >
-                            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                            {isLoading ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" /> : <Upload className="w-4 h-4" />}
                             <span>{isLoading ? 'Analyzing PDF...' : 'Select Financial PDF'}</span>
                         </button>
                     </div>
@@ -912,6 +1342,9 @@ export default function PdfScrubber() {
                     {/* Focused Drag & Drop Canvas */}
                     <div className="p-4 sm:p-6 space-y-5 sm:space-y-6">
                         <div
+                            role="button"
+                            tabIndex={0}
+                            aria-label="Drop a PDF bank statement, invoice, or payroll document here, or press Enter to browse your device"
                             onDragOver={(e) => {
                                 e.preventDefault();
                                 setIsDragging(true);
@@ -919,13 +1352,19 @@ export default function PdfScrubber() {
                             onDragLeave={() => setIsDragging(false)}
                             onDrop={handleDrop}
                             onClick={() => fileInputRef.current?.click()}
-                            className={`cursor-pointer rounded-2xl border-2 border-dashed px-4 py-8 sm:px-6 sm:py-10 flex flex-col items-center justify-center text-center transition-all ${isDragging
-                                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 scale-[1.005]'
-                                    : 'border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 bg-slate-50/60 dark:bg-slate-800/30'
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    fileInputRef.current?.click();
+                                }
+                            }}
+                            className={`cursor-pointer rounded-2xl border-2 border-dashed px-4 py-8 sm:px-6 sm:py-10 flex flex-col items-center justify-center text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${isDragging
+                                ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 scale-[1.005]'
+                                : 'border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 bg-slate-50/60 dark:bg-slate-800/30'
                                 }`}
                         >
                             <div className="w-12 h-12 rounded-2xl bg-emerald-100/80 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3.5 shadow-2xs">
-                                {isLoading ? <Loader2 className="w-6 h-6 animate-spin" /> : <Upload className="w-6 h-6" />}
+                                {isLoading ? <Loader2 className="w-6 h-6 animate-spin motion-reduce:animate-none" /> : <Upload className="w-6 h-6" />}
                             </div>
                             <p className="text-base font-semibold text-slate-900 dark:text-white">
                                 Drop your Bank Statement, Tax Invoice, or Payroll PDF here
@@ -956,7 +1395,7 @@ export default function PdfScrubber() {
                                     <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                                     <span>Or try a 1-click sample document</span>
                                 </div>
-                                <span className="text-[11px] text-slate-400 hidden sm:inline">
+                                <span className="text-[11px] text-slate-600 dark:text-slate-400 hidden sm:inline">
                                     Loads only when clicked
                                 </span>
                             </div>
@@ -993,7 +1432,7 @@ export default function PdfScrubber() {
                                     <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                     <span>Technical Scope, 12-Surface Deep CDR &amp; Local Privacy Disclosure</span>
                                 </span>
-                                <span className="text-[11px] text-slate-400">Details</span>
+                                <span className="text-[11px] text-slate-600 dark:text-slate-400">Details</span>
                             </summary>
                             <div className="mt-2.5 space-y-1.5 leading-relaxed border-t border-slate-200/80 dark:border-slate-700/80 pt-2.5 text-[11px]">
                                 <p>
@@ -1121,7 +1560,7 @@ export default function PdfScrubber() {
                                         className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition disabled:opacity-60 cursor-pointer whitespace-nowrap"
                                     >
                                         {isBurningFlattenedPdf ? (
-                                            <Loader2 className="w-4 h-4 animate-spin" />
+                                            <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
                                         ) : (
                                             <Download className="w-4 h-4" />
                                         )}
@@ -1154,8 +1593,8 @@ export default function PdfScrubber() {
                                                 onClick={() => handleSelectSample(s.id)}
                                                 title={s.subtitle}
                                                 className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold text-center truncate transition cursor-pointer ${isCurrent
-                                                        ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-2xs'
-                                                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                                                    ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-2xs'
+                                                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                                                     }`}
                                             >
                                                 {s.shortTitle}
@@ -1181,8 +1620,8 @@ export default function PdfScrubber() {
                                                 onClick={() => handlePresetChange(preset.id)}
                                                 title={preset.description}
                                                 className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-center truncate transition cursor-pointer ${isActive
-                                                        ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
-                                                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-400 dark:hover:border-emerald-600'
+                                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-400 dark:hover:border-emerald-600'
                                                     }`}
                                             >
                                                 {preset.shortLabel}
@@ -1208,7 +1647,7 @@ export default function PdfScrubber() {
                                 <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
                                     {selectedEntitiesCount} / {parsed.entities.length} Selected
                                 </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                                     {parsed.entities.filter((e) => e.confidence === 'CRITICAL_CHECKSUM').length} checksum-verified
                                 </div>
                             </div>
@@ -1217,15 +1656,15 @@ export default function PdfScrubber() {
                                 <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Math Leak Guard</div>
                                 <div
                                     className={`text-sm font-bold mt-0.5 tabular-nums ${liveMathWarnings.length > 0
-                                            ? 'text-amber-600 dark:text-amber-400'
-                                            : 'text-emerald-600 dark:text-emerald-400'
+                                        ? 'text-amber-600 dark:text-amber-400'
+                                        : 'text-emerald-600 dark:text-emerald-400'
                                         }`}
                                 >
                                     {liveMathWarnings.length > 0
                                         ? `${liveMathWarnings.length} Coupled Leak(s)`
                                         : '0 Math Leaks'}
                                 </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                                     {autoMaskCoupledMath ? 'Auto-lock on export' : 'Manual review'}
                                 </div>
                             </div>
@@ -1245,7 +1684,7 @@ export default function PdfScrubber() {
                                 <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
                                     {parsed.metadata.decodedPayloads.length} Payload(s)
                                 </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                                     ZATCA TLV &amp; Factur-X
                                 </div>
                             </div>
@@ -1255,7 +1694,7 @@ export default function PdfScrubber() {
                                 <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
                                     {parsed.transactions.length} Row(s)
                                 </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                                     {parsed.transactions.filter((t) => t.redactRow || t.redactAmount || t.redactBalance).length} marked to scrub
                                 </div>
                             </div>
@@ -1268,29 +1707,95 @@ export default function PdfScrubber() {
                                         {redactionOutcome?.forensicReport.passedAllChecks ? 'PASSED' : 'Pending'}
                                     </span>
                                 </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                                     %%EOF = 1 single-gen
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    {/* Clean Segmented 5-Tab Workbench Navigation */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-2 border-b border-slate-200 dark:border-slate-800">
+                    {/* Safe-to-Share Readiness Strip + Undo / Redo Controls */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-slate-700 dark:text-slate-200">Readiness:</span>
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${selectedEntitiesCount + customRects.length > 0 ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}`}>
+                                <Check className="w-3 h-3" />
+                                <span>{selectedEntitiesCount + customRects.length} Target(s) Masked</span>
+                            </span>
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${liveMathWarnings.length === 0 || autoMaskCoupledMath ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'}`}>
+                                {liveMathWarnings.length === 0 || autoMaskCoupledMath ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                                <span>
+                                    {liveMathWarnings.length === 0
+                                        ? '0 Math Leaks'
+                                        : autoMaskCoupledMath
+                                            ? `${liveMathWarnings.length} Leak(s) Auto-Masked`
+                                            : `${liveMathWarnings.length} Math Leak(s) Open`}
+                                </span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                                <Check className="w-3 h-3" />
+                                <span>12 CDR Surfaces Armed</span>
+                            </span>
+                            {redactionOutcome?.forensicReport.passedAllChecks && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                                    <ShieldCheck className="w-3 h-3" />
+                                    <span>Safe to Share</span>
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={handleUndo}
+                                disabled={historyPast.length === 0}
+                                aria-label="Undo last redaction change"
+                                title="Undo (Ctrl+Z)"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                            >
+                                <Undo2 className="w-3.5 h-3.5" />
+                                <span>Undo</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleRedo}
+                                disabled={historyFuture.length === 0}
+                                aria-label="Redo last redaction change"
+                                title="Redo (Ctrl+Shift+Z)"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                            >
+                                <Redo2 className="w-3.5 h-3.5" />
+                                <span>Redo</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Clean Segmented 5-Tab Workbench Navigation (WCAG ARIA Tablist) */}
+                    <div
+                        role="tablist"
+                        aria-label="PDF Scrubber Workbench Sections"
+                        className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-2 border-b border-slate-200 dark:border-slate-800"
+                    >
                         <button
+                            ref={(el) => { tabButtonRefs.current.redaction_studio = el; }}
+                            id="tab-redaction_studio"
+                            role="tab"
                             type="button"
+                            aria-selected={activeTab === 'redaction_studio'}
+                            aria-controls="panel-redaction_studio"
+                            tabIndex={activeTab === 'redaction_studio' ? 0 : -1}
                             onClick={() => setActiveTab('redaction_studio')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'redaction_studio'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                            onKeyDown={(e) => handleTabKeyDown(e, 'redaction_studio')}
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'redaction_studio'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <EyeOff className="w-3.5 h-3.5" />
                             <span>Redaction Studio</span>
                             <span
                                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'redaction_studio'
-                                        ? 'bg-white/20 text-white'
-                                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                                     }`}
                             >
                                 {selectedEntitiesCount}/{parsed.entities.length}
@@ -1298,21 +1803,28 @@ export default function PdfScrubber() {
                         </button>
 
                         <button
+                            ref={(el) => { tabButtonRefs.current.math_guard = el; }}
+                            id="tab-math_guard"
+                            role="tab"
                             type="button"
+                            aria-selected={activeTab === 'math_guard'}
+                            aria-controls="panel-math_guard"
+                            tabIndex={activeTab === 'math_guard' ? 0 : -1}
                             onClick={() => setActiveTab('math_guard')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'math_guard'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                            onKeyDown={(e) => handleTabKeyDown(e, 'math_guard')}
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'math_guard'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <Calculator className="w-3.5 h-3.5" />
                             <span>Transactions &amp; Math Guard</span>
                             <span
                                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'math_guard'
-                                        ? 'bg-white/20 text-white'
-                                        : liveMathWarnings.length > 0
-                                            ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
-                                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    ? 'bg-white/20 text-white'
+                                    : liveMathWarnings.length > 0
+                                        ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                                     }`}
                             >
                                 {liveMathWarnings.length}
@@ -1320,21 +1832,28 @@ export default function PdfScrubber() {
                         </button>
 
                         <button
+                            ref={(el) => { tabButtonRefs.current.deep_cdr_xray = el; }}
+                            id="tab-deep_cdr_xray"
+                            role="tab"
                             type="button"
+                            aria-selected={activeTab === 'deep_cdr_xray'}
+                            aria-controls="panel-deep_cdr_xray"
+                            tabIndex={activeTab === 'deep_cdr_xray' ? 0 : -1}
                             onClick={() => setActiveTab('deep_cdr_xray')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'deep_cdr_xray'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                            onKeyDown={(e) => handleTabKeyDown(e, 'deep_cdr_xray')}
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'deep_cdr_xray'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <Layers className="w-3.5 h-3.5" />
                             <span>12-Surface Deep CDR</span>
                             <span
                                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'deep_cdr_xray'
-                                        ? 'bg-white/20 text-white'
-                                        : exposedSurfacesCount > 0
-                                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
-                                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    ? 'bg-white/20 text-white'
+                                    : exposedSurfacesCount > 0
+                                        ? 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300'
+                                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                                     }`}
                             >
                                 {exposedSurfacesCount}/12
@@ -1342,11 +1861,18 @@ export default function PdfScrubber() {
                         </button>
 
                         <button
+                            ref={(el) => { tabButtonRefs.current.forensic_proof = el; }}
+                            id="tab-forensic_proof"
+                            role="tab"
                             type="button"
+                            aria-selected={activeTab === 'forensic_proof'}
+                            aria-controls="panel-forensic_proof"
+                            tabIndex={activeTab === 'forensic_proof' ? 0 : -1}
                             onClick={() => setActiveTab('forensic_proof')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'forensic_proof'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                            onKeyDown={(e) => handleTabKeyDown(e, 'forensic_proof')}
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'forensic_proof'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <ShieldCheck className="w-3.5 h-3.5" />
@@ -1354,11 +1880,18 @@ export default function PdfScrubber() {
                         </button>
 
                         <button
+                            ref={(el) => { tabButtonRefs.current.vault_and_logs = el; }}
+                            id="tab-vault_and_logs"
+                            role="tab"
                             type="button"
+                            aria-selected={activeTab === 'vault_and_logs'}
+                            aria-controls="panel-vault_and_logs"
+                            tabIndex={activeTab === 'vault_and_logs' ? 0 : -1}
                             onClick={() => setActiveTab('vault_and_logs')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'vault_and_logs'
-                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                            onKeyDown={(e) => handleTabKeyDown(e, 'vault_and_logs')}
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'vault_and_logs'
+                                ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
                             <KeyRound className="w-3.5 h-3.5" />
@@ -1368,7 +1901,12 @@ export default function PdfScrubber() {
 
                     {/* TAB 1: VISUAL CANVAS & ENTITY REDACTION QUEUE */}
                     {activeTab === 'redaction_studio' && (
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                        <div
+                            id="panel-redaction_studio"
+                            role="tabpanel"
+                            aria-labelledby="tab-redaction_studio"
+                            className="grid grid-cols-1 lg:grid-cols-12 gap-5"
+                        >
                             {/* Left Column: Interactive Document Page Canvas & Custom Box Drawer */}
                             <div className="min-w-0 lg:col-span-6 space-y-4">
                                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
@@ -1379,97 +1917,158 @@ export default function PdfScrubber() {
                                                 Interactive Statement / Invoice Page Preview
                                             </h3>
                                         </div>
-                                        <div className="flex items-center gap-2 text-xs">
-                                            <span>Page:</span>
-                                            <select
-                                                value={selectedPageIdx}
-                                                onChange={(e) => setSelectedPageIdx(Number(e.target.value))}
-                                                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs"
-                                            >
-                                                {parsed.pages.map((p) => (
-                                                    <option key={p.pageIndex} value={p.pageIndex}>
-                                                        Page {p.pageIndex + 1} of {parsed.pages.length}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                                            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={previewMode === 'visual_canvas'}
+                                                    onClick={() => setPreviewMode('visual_canvas')}
+                                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${previewMode === 'visual_canvas' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
+                                                >
+                                                    Visual PDF Canvas
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={previewMode === 'text_inspector'}
+                                                    onClick={() => setPreviewMode('text_inspector')}
+                                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${previewMode === 'text_inspector' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
+                                                >
+                                                    Text &amp; Token Inspector
+                                                </button>
+                                            </div>
+                                            <label className="inline-flex items-center gap-1.5">
+                                                <span className="text-slate-600 dark:text-slate-400">Page:</span>
+                                                <select
+                                                    aria-label="Select PDF page to inspect"
+                                                    value={selectedPageIdx}
+                                                    onChange={(e) => setSelectedPageIdx(Number(e.target.value))}
+                                                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs"
+                                                >
+                                                    {parsed.pages.map((p) => (
+                                                        <option key={p.pageIndex} value={p.pageIndex}>
+                                                            Page {p.pageIndex + 1} of {parsed.pages.length} ({Math.round(p.width)}×{Math.round(p.height)} pt)
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
                                         </div>
                                     </div>
 
-                                    {/* Simulated Page Coordinate Surface */}
-                                    <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-4 font-mono text-xs space-y-2 overflow-x-auto">
-                                        {currentPageModel?.lines.map((line) => {
-                                            const lineEntities = parsed.entities.filter(
-                                                (e) =>
-                                                    e.pageIndex === currentPageModel.pageIndex &&
-                                                    (e.lineIndex === line.lineIndex || line.text.includes(e.rawValue))
-                                            );
-                                            const txRow = parsed.transactions.find(
-                                                (t) =>
-                                                    t.pageIndex === currentPageModel.pageIndex &&
-                                                    line.text.includes(t.description)
-                                            );
-                                            const isFullRowRedacted = txRow?.redactRow;
-
-                                            return (
-                                                <div
-                                                    key={line.lineIndex}
-                                                    className={`p-2 rounded-lg border transition ${line.isInvisibleOcr
-                                                        ? 'border-rose-400/70 bg-rose-50/70 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300'
-                                                        : isFullRowRedacted
-                                                            ? 'border-slate-800 bg-slate-900 text-white'
-                                                            : lineEntities.some((e) => e.selected)
-                                                                ? 'border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900'
-                                                                : 'border-slate-200/70 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/50'
-                                                        }`}
-                                                >
-                                                    <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 mb-1">
-                                                        <span>
-                                                            Line #{line.lineIndex + 1} (X:{line.x}, Y:{line.y})
-                                                            {line.isInvisibleOcr ? ' • [HIDDEN 3 Tr OCR LAYER — PURGED ON EXPORT]' : ''}
-                                                        </span>
-                                                        {lineEntities.length > 0 && (
-                                                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                                                                {lineEntities.filter((e) => e.selected).length}/{lineEntities.length} Masked
-                                                            </span>
-                                                        )}
-                                                    </div>
-
-                                                    <div className="text-[11px] leading-relaxed break-all">
-                                                        {isFullRowRedacted
-                                                            ? `${txRow?.date} | [TRANSACTION ROW REDACTED — ${defaultReasonCode}]`
-                                                            : line.text}
-                                                    </div>
-
-                                                    {lineEntities.length > 0 && (
-                                                        <div className="flex flex-wrap gap-1.5 mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800">
-                                                            {lineEntities.map((ent) => (
-                                                                <button
-                                                                    key={ent.id}
-                                                                    type="button"
-                                                                    onClick={() => handleToggleEntity(ent.id)}
-                                                                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold transition ${ent.selected
-                                                                        ? 'bg-slate-900 text-white dark:bg-emerald-700'
-                                                                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                                                        }`}
-                                                                    title={`Click to toggle redaction (${ent.validatorName})`}
-                                                                >
-                                                                    {ent.selected ? (
-                                                                        <Lock className="w-2.5 h-2.5 text-emerald-400" />
-                                                                    ) : (
-                                                                        <Unlock className="w-2.5 h-2.5 text-amber-500" />
-                                                                    )}
-                                                                    <span>{ent.label}:</span>
-                                                                    <span className="underline">
-                                                                        {ent.selected ? ent.maskedPreview : ent.rawValue}
-                                                                    </span>
-                                                                </button>
-                                                            ))}
-                                                        </div>
+                                    {previewMode === 'visual_canvas' && !canvasRenderFailed ? (
+                                        <div className="space-y-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                                                <span className="inline-flex items-center gap-1.5 font-medium">
+                                                    <Square className="w-3.5 h-3.5 text-emerald-600" />
+                                                    <span>Click &amp; drag directly on the PDF page to draw a permanent redaction box over logos, signatures, or QR codes.</span>
+                                                </span>
+                                                {isRenderingPageCanvas && (
+                                                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                                                        <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" />
+                                                        <span>Rendering...</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="relative rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-2 overflow-auto max-h-[600px]">
+                                                <div className="relative inline-block w-full">
+                                                    <canvas
+                                                        ref={pdfCanvasRef}
+                                                        onPointerDown={handleCanvasPointerDown}
+                                                        onPointerMove={handleCanvasPointerMove}
+                                                        onPointerUp={handleCanvasPointerUp}
+                                                        aria-label={`Interactive visual preview of PDF page ${selectedPageIdx + 1}. Click and drag to add a custom redaction zone.`}
+                                                        className="w-full h-auto block rounded-lg shadow-xs bg-white cursor-crosshair touch-none"
+                                                    />
+                                                    {dragStartPt && dragCurrentPt && (
+                                                        <div
+                                                            style={{
+                                                                left: `${(Math.min(dragStartPt.x, dragCurrentPt.x) / Math.max(1, currentPageModel?.width || canvasDims.width)) * 100}%`,
+                                                                top: `${(Math.min(dragStartPt.y, dragCurrentPt.y) / Math.max(1, currentPageModel?.height || canvasDims.height)) * 100}%`,
+                                                                width: `${(Math.abs(dragCurrentPt.x - dragStartPt.x) / Math.max(1, currentPageModel?.width || canvasDims.width)) * 100}%`,
+                                                                height: `${(Math.abs(dragCurrentPt.y - dragStartPt.y) / Math.max(1, currentPageModel?.height || canvasDims.height)) * 100}%`,
+                                                            }}
+                                                            className="absolute pointer-events-none border-2 border-emerald-500 bg-emerald-500/25 rounded-xs"
+                                                        />
                                                     )}
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        /* Structured Text & Token Inspector Surface */
+                                        <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-4 font-mono text-xs space-y-2 overflow-x-auto">
+                                            {currentPageModel?.lines.map((line) => {
+                                                const lineEntities = parsed.entities.filter(
+                                                    (e) =>
+                                                        e.pageIndex === currentPageModel.pageIndex &&
+                                                        (e.lineIndex === line.lineIndex || line.text.includes(e.rawValue))
+                                                );
+                                                const txRow = parsed.transactions.find(
+                                                    (t) =>
+                                                        t.pageIndex === currentPageModel.pageIndex &&
+                                                        line.text.includes(t.description)
+                                                );
+                                                const isFullRowRedacted = txRow?.redactRow;
+
+                                                return (
+                                                    <div
+                                                        key={line.lineIndex}
+                                                        className={`p-2 rounded-lg border transition ${line.isInvisibleOcr
+                                                            ? 'border-rose-400/70 bg-rose-50/70 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300'
+                                                            : isFullRowRedacted
+                                                                ? 'border-slate-800 bg-slate-900 text-white'
+                                                                : lineEntities.some((e) => e.selected)
+                                                                    ? 'border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900'
+                                                                    : 'border-slate-200/70 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/50'
+                                                            }`}
+                                                    >
+                                                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-600 dark:text-slate-400 mb-1">
+                                                            <span>
+                                                                Line #{line.lineIndex + 1} (X:{line.x}, Y:{line.y})
+                                                                {line.isInvisibleOcr ? ' • [HIDDEN 3 Tr OCR LAYER — PURGED ON EXPORT]' : ''}
+                                                            </span>
+                                                            {lineEntities.length > 0 && (
+                                                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                                                    {lineEntities.filter((e) => e.selected).length}/{lineEntities.length} Masked
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="text-[11px] leading-relaxed break-all">
+                                                            {isFullRowRedacted
+                                                                ? `${txRow?.date} | [TRANSACTION ROW REDACTED — ${defaultReasonCode}]`
+                                                                : line.text}
+                                                        </div>
+
+                                                        {lineEntities.length > 0 && (
+                                                            <div className="flex flex-wrap gap-1.5 mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                                                                {lineEntities.map((ent) => (
+                                                                    <button
+                                                                        key={ent.id}
+                                                                        type="button"
+                                                                        onClick={() => handleToggleEntity(ent.id)}
+                                                                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold transition ${ent.selected
+                                                                            ? 'bg-slate-900 text-white dark:bg-emerald-700'
+                                                                            : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                                                            }`}
+                                                                        title={`Click to toggle redaction (${ent.validatorName})`}
+                                                                    >
+                                                                        {ent.selected ? (
+                                                                            <Lock className="w-2.5 h-2.5 text-emerald-400" />
+                                                                        ) : (
+                                                                            <Unlock className="w-2.5 h-2.5 text-amber-500" />
+                                                                        )}
+                                                                        <span>{ent.label}:</span>
+                                                                        <span className="underline">
+                                                                            {ent.selected ? ent.maskedPreview : ent.rawValue}
+                                                                        </span>
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
 
                                 {/* Custom Rectangular Redaction Box & Multi-Page Stamp Tool */}
@@ -1482,10 +2081,11 @@ export default function PdfScrubber() {
                                             {customRects.length} Active Zone(s)
                                         </span>
                                     </div>
-                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
                                         <div className="col-span-2">
-                                            <label className="block text-[10px] text-slate-500 mb-0.5">Zone Label</label>
+                                            <label htmlFor="custom-zone-label" className="block text-[10px] font-medium text-slate-600 dark:text-slate-400 mb-0.5">Zone Label</label>
                                             <input
+                                                id="custom-zone-label"
                                                 type="text"
                                                 value={newRectLabel}
                                                 onChange={(e) => setNewRectLabel(e.target.value)}
@@ -1493,30 +2093,45 @@ export default function PdfScrubber() {
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-[10px] text-slate-500 mb-0.5">X (pt)</label>
+                                            <label htmlFor="custom-zone-x" className="block text-[10px] font-medium text-slate-600 dark:text-slate-400 mb-0.5">X (pt)</label>
                                             <input
+                                                id="custom-zone-x"
                                                 type="number"
                                                 value={newRectX}
                                                 onChange={(e) => setNewRectX(Number(e.target.value))}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs"
+                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-[10px] text-slate-500 mb-0.5">Y (pt)</label>
+                                            <label htmlFor="custom-zone-y" className="block text-[10px] font-medium text-slate-600 dark:text-slate-400 mb-0.5">Y (pt)</label>
                                             <input
+                                                id="custom-zone-y"
                                                 type="number"
                                                 value={newRectY}
                                                 onChange={(e) => setNewRectY(Number(e.target.value))}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs"
+                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                                             />
                                         </div>
                                         <div>
-                                            <label className="block text-[10px] text-slate-500 mb-0.5">Width (pt)</label>
+                                            <label htmlFor="custom-zone-w" className="block text-[10px] font-medium text-slate-600 dark:text-slate-400 mb-0.5">Width (pt)</label>
                                             <input
+                                                id="custom-zone-w"
                                                 type="number"
+                                                min={10}
                                                 value={newRectW}
                                                 onChange={(e) => setNewRectW(Number(e.target.value))}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs"
+                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="custom-zone-h" className="block text-[10px] font-medium text-slate-600 dark:text-slate-400 mb-0.5">Height (pt)</label>
+                                            <input
+                                                id="custom-zone-h"
+                                                type="number"
+                                                min={8}
+                                                value={newRectH}
+                                                onChange={(e) => setNewRectH(Number(e.target.value))}
+                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                                             />
                                         </div>
                                     </div>
@@ -1552,8 +2167,9 @@ export default function PdfScrubber() {
                                                     </span>
                                                     <button
                                                         type="button"
+                                                        aria-label={`Remove custom redaction zone ${r.label}`}
                                                         onClick={() => handleRemoveCustomRect(r.id)}
-                                                        className="text-rose-600 hover:text-rose-500"
+                                                        className="p-1.5 text-rose-600 hover:text-rose-500 cursor-pointer"
                                                     >
                                                         <Trash2 className="w-3.5 h-3.5" />
                                                     </button>
@@ -1663,60 +2279,103 @@ export default function PdfScrubber() {
                                         </div>
                                     </div>
 
-                                    {/* Search, Category Filter & Custom Keyword Add */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                                        <div className="sm:col-span-5 relative">
-                                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                                    {/* Search, Category Filter & Custom Keyword / Regex Rule */}
+                                    <div className="space-y-2">
+                                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                            <div className="sm:col-span-7 relative">
+                                                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
+                                                <input
+                                                    type="text"
+                                                    aria-label="Filter detected entities by IBAN, card number, SSN, or label"
+                                                    value={entitySearch}
+                                                    onChange={(e) => setEntitySearch(e.target.value)}
+                                                    placeholder="Filter by IBAN, PAN, SSN, amount..."
+                                                    className="w-full pl-8 pr-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                                                />
+                                            </div>
+                                            <div className="sm:col-span-5">
+                                                <select
+                                                    aria-label="Filter entities by PII category"
+                                                    value={categoryFilter}
+                                                    onChange={(e) => setCategoryFilter(e.target.value)}
+                                                    className="w-full py-2 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                                                >
+                                                    <option value="ALL">All Categories ({parsed.entities.length})</option>
+                                                    <option value="CARD_PAN">Card PAN (Luhn)</option>
+                                                    <option value="IBAN">IBAN (Mod-97)</option>
+                                                    <option value="ROUTING_ABA_BSB_SORT">Routing / Sort / BSB</option>
+                                                    <option value="BANK_ACCOUNT">Bank Account No</option>
+                                                    <option value="CHECK_MICR">Check MICR Line</option>
+                                                    <option value="TAX_ID_SSN_CNIC_VAT_GSTIN">Tax ID / SSN / CNIC / GSTIN</option>
+                                                    <option value="PERSON_OR_PARTY_NAME">Party / Holder Name</option>
+                                                    <option value="BILLING_ADDRESS">Billing Address</option>
+                                                    <option value="CURRENCY_AMOUNT">Currency Amounts</option>
+                                                    <option value="RUNNING_BALANCE">Running Balances</option>
+                                                    <option value="QR_OR_BARCODE_PAYLOAD">QR / Barcode Payload</option>
+                                                    <option value="CUSTOM_PATTERN">Custom Rules</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
                                             <input
                                                 type="text"
-                                                value={entitySearch}
-                                                onChange={(e) => setEntitySearch(e.target.value)}
-                                                placeholder="Filter by IBAN, PAN, SSN, amount..."
-                                                className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-                                            />
-                                        </div>
-                                        <div className="sm:col-span-4">
-                                            <select
-                                                value={categoryFilter}
-                                                onChange={(e) => setCategoryFilter(e.target.value)}
-                                                className="w-full py-1.5 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-                                            >
-                                                <option value="ALL">All Categories ({parsed.entities.length})</option>
-                                                <option value="CARD_PAN">Card PAN (Luhn)</option>
-                                                <option value="IBAN">IBAN (Mod-97)</option>
-                                                <option value="ROUTING_ABA_BSB_SORT">Routing / Sort / BSB</option>
-                                                <option value="BANK_ACCOUNT">Bank Account No</option>
-                                                <option value="CHECK_MICR">Check MICR Line</option>
-                                                <option value="TAX_ID_SSN_CNIC_VAT_GSTIN">Tax ID / SSN / CNIC / GSTIN</option>
-                                                <option value="PERSON_OR_PARTY_NAME">Party / Holder Name</option>
-                                                <option value="BILLING_ADDRESS">Billing Address</option>
-                                                <option value="CURRENCY_AMOUNT">Currency Amounts</option>
-                                                <option value="RUNNING_BALANCE">Running Balances</option>
-                                                <option value="QR_OR_BARCODE_PAYLOAD">QR / Barcode Payload</option>
-                                            </select>
-                                        </div>
-                                        <div className="sm:col-span-3 flex gap-1">
-                                            <input
-                                                type="text"
+                                                aria-label="Custom keyword or regular expression to redact across all pages"
                                                 value={customPatternInput}
                                                 onChange={(e) => setCustomPatternInput(e.target.value)}
-                                                placeholder="+ Custom word"
-                                                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        handleAddCustomPatternMatch();
+                                                    }
+                                                }}
+                                                placeholder={customPatternIsRegex ? 'Regex e.g. INV-\d{4}-\d+' : '+ Add custom word or phrase (matches all occurrences)'}
+                                                className="flex-1 min-w-[180px] px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
                                             />
                                             <button
                                                 type="button"
-                                                onClick={handleAddCustomPatternMatch}
-                                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0"
-                                                title="Add custom string match"
+                                                aria-pressed={customPatternIsRegex}
+                                                onClick={() => setCustomPatternIsRegex((v) => !v)}
+                                                title="Toggle Regular Expression mode"
+                                                className={`px-2.5 py-2 rounded-lg text-xs font-mono font-bold border transition cursor-pointer ${customPatternIsRegex ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'}`}
                                             >
-                                                Add
+                                                .*
+                                            </button>
+                                            <button
+                                                type="button"
+                                                aria-pressed={customPatternCaseSensitive}
+                                                onClick={() => setCustomPatternCaseSensitive((v) => !v)}
+                                                title="Toggle Case-Sensitive matching"
+                                                className={`px-2.5 py-2 rounded-lg text-xs font-mono font-bold border transition cursor-pointer ${customPatternCaseSensitive ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'}`}
+                                            >
+                                                Aa
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleAddCustomPatternMatch}
+                                                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 cursor-pointer"
+                                            >
+                                                Add Rule
                                             </button>
                                         </div>
                                     </div>
 
                                     {/* Scrollable Entity List */}
                                     <div className="max-h-[420px] overflow-y-auto space-y-2 pr-1">
-                                        {filteredEntities.map((ent) => (
+                                        {filteredEntities.length === 0 ? (
+                                            <div className="p-6 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-400 space-y-2">
+                                                <p>No detected entities match your current search or category filter.</p>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setEntitySearch('');
+                                                        setCategoryFilter('ALL');
+                                                    }}
+                                                    className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white font-semibold cursor-pointer"
+                                                >
+                                                    Reset Filters
+                                                </button>
+                                            </div>
+                                        ) : filteredEntities.map((ent) => (
                                             <div
                                                 key={ent.id}
                                                 className={`p-3 rounded-xl border text-xs transition ${ent.selected
@@ -1757,18 +2416,19 @@ export default function PdfScrubber() {
                                                             </div>
                                                         </div>
                                                     </label>
-                                                    <span className="text-[10px] text-slate-400 shrink-0">
+                                                    <span className="text-[10px] font-medium text-slate-600 dark:text-slate-400 shrink-0">
                                                         P.{ent.pageIndex + 1} L.{ent.lineIndex + 1}
                                                     </span>
                                                 </div>
 
                                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-800">
                                                     <select
+                                                        aria-label={`Redaction style for ${ent.label}`}
                                                         value={ent.style}
                                                         onChange={(e) =>
                                                             handleUpdateEntityStyle(ent.id, e.target.value as RedactionStyle)
                                                         }
-                                                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[11px]"
+                                                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-[11px]"
                                                     >
                                                         {STYLE_LABELS.map((st) => (
                                                             <option key={st.style} value={st.style}>
@@ -1778,6 +2438,7 @@ export default function PdfScrubber() {
                                                     </select>
 
                                                     <select
+                                                        aria-label={`Statutory exemption code for ${ent.label}`}
                                                         value={ent.reasonCode}
                                                         onChange={(e) =>
                                                             handleUpdateEntityReason(
@@ -1785,7 +2446,7 @@ export default function PdfScrubber() {
                                                                 e.target.value as ExemptionReasonCode
                                                             )
                                                         }
-                                                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[11px]"
+                                                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-[11px]"
                                                     >
                                                         {REASON_CODE_LABELS.map((rc) => (
                                                             <option key={rc.code} value={rc.code}>
@@ -1804,7 +2465,12 @@ export default function PdfScrubber() {
 
                     {/* TAB 2: TRANSACTION TABLE SCRUBBER & FINANCIAL MATH LEAK GUARD */}
                     {activeTab === 'math_guard' && (
-                        <div className="space-y-5">
+                        <div
+                            id="panel-math_guard"
+                            role="tabpanel"
+                            aria-labelledby="tab-math_guard"
+                            className="space-y-5"
+                        >
                             {/* Math Leak Warnings Panel */}
                             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
                                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
@@ -1939,9 +2605,7 @@ export default function PdfScrubber() {
                                                                     [REDACTED]
                                                                 </span>
                                                             ) : (
-                                                                `$${Math.abs(tx.amount).toLocaleString('en-US', {
-                                                                    minimumFractionDigits: 2
-                                                                })}`
+                                                                formatCurrencyValue(tx.amount, tx.currencySymbol || parsed.metadata.detectedCurrency || '$')
                                                             )}
                                                         </td>
                                                         <td className="py-2.5 px-2.5 font-mono">
@@ -1952,24 +2616,24 @@ export default function PdfScrubber() {
                                                                     [LOCKED]
                                                                 </span>
                                                             ) : (
-                                                                `$${tx.runningBalance.toLocaleString('en-US', {
-                                                                    minimumFractionDigits: 2
-                                                                })}`
+                                                                formatCurrencyValue(tx.runningBalance, tx.currencySymbol || parsed.metadata.detectedCurrency || '$')
                                                             )}
                                                         </td>
                                                         <td className="py-2.5 px-2.5 text-center">
                                                             <input
                                                                 type="checkbox"
+                                                                aria-label={`Redact full transaction row #${tx.rowIndex + 1} (${tx.description})`}
                                                                 checked={tx.redactRow}
                                                                 onChange={() =>
                                                                     handleToggleTransactionFlag(tx.rowIndex, 'redactRow')
                                                                 }
-                                                                className="rounded text-emerald-600"
+                                                                className="w-4 h-4 rounded text-emerald-600 cursor-pointer"
                                                             />
                                                         </td>
                                                         <td className="py-2.5 px-2.5 text-center">
                                                             <input
                                                                 type="checkbox"
+                                                                aria-label={`Redact amount on row #${tx.rowIndex + 1} (${tx.description})`}
                                                                 checked={tx.redactAmount}
                                                                 onChange={() =>
                                                                     handleToggleTransactionFlag(
@@ -1977,12 +2641,13 @@ export default function PdfScrubber() {
                                                                         'redactAmount'
                                                                     )
                                                                 }
-                                                                className="rounded text-emerald-600"
+                                                                className="w-4 h-4 rounded text-emerald-600 cursor-pointer"
                                                             />
                                                         </td>
                                                         <td className="py-2.5 px-2.5 text-center">
                                                             <input
                                                                 type="checkbox"
+                                                                aria-label={`Redact running balance on row #${tx.rowIndex + 1} (${tx.description})`}
                                                                 checked={tx.redactBalance}
                                                                 disabled={tx.runningBalance === null}
                                                                 onChange={() =>
@@ -1991,7 +2656,7 @@ export default function PdfScrubber() {
                                                                         'redactBalance'
                                                                     )
                                                                 }
-                                                                className="rounded text-emerald-600"
+                                                                className="w-4 h-4 rounded text-emerald-600 cursor-pointer disabled:opacity-40"
                                                             />
                                                         </td>
                                                     </tr>
@@ -2006,7 +2671,12 @@ export default function PdfScrubber() {
 
                     {/* TAB 3: 12-SURFACE DEEP CDR X-RAY & QR/XML INSPECTOR */}
                     {activeTab === 'deep_cdr_xray' && (
-                        <div className="space-y-5">
+                        <div
+                            id="panel-deep_cdr_xray"
+                            role="tabpanel"
+                            aria-labelledby="tab-deep_cdr_xray"
+                            className="space-y-5"
+                        >
                             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
                                 <h3 className="text-base font-bold mb-1 flex items-center gap-2">
                                     <Layers className="w-5 h-5 text-emerald-600" />
@@ -2118,131 +2788,180 @@ export default function PdfScrubber() {
                     )}
 
                     {/* TAB 4: FORENSIC UNREDACT SELF-TEST & SHA-256 AUDIT CERTIFICATE */}
-                    {activeTab === 'forensic_proof' && redactionOutcome && (
-                        <div className="space-y-5">
-                            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
-                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                                    <div>
-                                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 mb-1">
-                                            <CheckCircle2 className="w-3.5 h-3.5" />
-                                            <span>
-                                                Forensic Self-Test:{' '}
-                                                {redactionOutcome.forensicReport.passedAllChecks
-                                                    ? '100% PASSED — 0 RECOVERABLE SECRET TOKENS'
-                                                    : 'ATTENTION REQUIRED'}
-                                            </span>
+                    {activeTab === 'forensic_proof' && redactionOutcome && (() => {
+                        const activeForensic =
+                            outputMode === 'burn_in_flattened' && modeAForensicReport
+                                ? modeAForensicReport
+                                : redactionOutcome.forensicReport;
+                        return (
+                            <div
+                                id="panel-forensic_proof"
+                                role="tabpanel"
+                                aria-labelledby="tab-forensic_proof"
+                                className="space-y-5"
+                            >
+                                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
+                                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                                        <div>
+                                            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 mb-1">
+                                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                                <span>
+                                                    Forensic Self-Test ({outputMode === 'burn_in_flattened' ? (modeAForensicReport ? 'Mode A Verified' : 'Mode B Baseline') : 'Mode B Vector CDR'}):{' '}
+                                                    {activeForensic.passedAllChecks
+                                                        ? '100% PASSED — 0 RECOVERABLE SECRET TOKENS'
+                                                        : 'ATTENTION REQUIRED'}
+                                                </span>
+                                            </div>
+                                            <h3 className="text-base font-bold">
+                                                Automated &quot;Unredact Attack&quot; Self-Test &amp; Cryptographic Audit Proof
+                                            </h3>
+                                            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                                                Re-parses the output PDF bytes from scratch and verifies that every redacted string is absent from page content streams, incremental xref trailers, and all 12 internal PDF surfaces.
+                                            </p>
                                         </div>
-                                        <h3 className="text-base font-bold">
-                                            Automated &quot;Unredact Attack&quot; Self-Test &amp; Cryptographic Audit Proof
-                                        </h3>
-                                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                            Re-parses the output PDF bytes from scratch and attempts to recover every redacted string from page content streams, incremental xref trailers, and all 12 internal PDF surfaces.
-                                        </p>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={handleDownloadCertificateJson}
-                                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-emerald-600 text-white"
-                                        >
-                                            <FileCheck className="w-4 h-4" />
-                                            <span>Download SHA-256 Audit Certificate (.json)</span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => void handleDownloadScrubbedPdf()}
-                                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
-                                        >
-                                            <Download className="w-4 h-4" />
-                                            <span>Download Verified PDF</span>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Hash & Structural Proof Bar */}
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
-                                        <div className="text-[10px] uppercase text-slate-500 font-semibold">
-                                            Original Input SHA-256
-                                        </div>
-                                        <div className="font-mono text-[11px] break-all mt-1">
-                                            {redactionOutcome.forensicReport.inputSha256}
-                                        </div>
-                                    </div>
-                                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
-                                        <div className="text-[10px] uppercase text-slate-500 font-semibold">
-                                            Sanitized Output SHA-256
-                                        </div>
-                                        <div className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 break-all mt-1">
-                                            {redactionOutcome.forensicReport.outputSha256}
-                                        </div>
-                                    </div>
-                                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
-                                        <div className="text-[10px] uppercase text-slate-500 font-semibold">
-                                            Ctrl+A / pdftotext Extraction Proof
-                                        </div>
-                                        <div className="font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                                            {redactionOutcome.forensicReport.leakedTokensCount} /{' '}
-                                            {redactionOutcome.forensicReport.totalRedactedTargetsChecked} Secret Tokens Recoverable • %%EOF Count ={' '}
-                                            {redactionOutcome.forensicReport.outputEofCount}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Side-by-Side Before vs. After Raw Text Stream Extraction */}
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/30 dark:bg-rose-950/20 p-3.5">
-                                        <div className="text-xs font-bold text-rose-800 dark:text-rose-300 mb-2 flex items-center gap-1.5">
-                                            <Terminal className="w-3.5 h-3.5" />
-                                            <span>BEFORE: Raw Text Stream Extracted from Original PDF</span>
-                                        </div>
-                                        <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-slate-700 dark:text-slate-300 max-h-64 overflow-y-auto">
-                                            {redactionOutcome.forensicReport.extractedBeforeTextPreview}
-                                        </pre>
-                                    </div>
-
-                                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/20 p-3.5">
-                                        <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 mb-2 flex items-center gap-1.5">
-                                            <Terminal className="w-3.5 h-3.5" />
-                                            <span>AFTER: Raw Text Stream Extracted from Scrubbed Output PDF</span>
-                                        </div>
-                                        <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-slate-700 dark:text-slate-300 max-h-64 overflow-y-auto">
-                                            {redactionOutcome.forensicReport.extractedAfterTextPreview ||
-                                                '[All text operators flattened — 0 extractable strings in output PDF]'}
-                                        </pre>
-                                    </div>
-                                </div>
-
-                                {/* 12-Surface Forensic Check Grid */}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2">
-                                    {redactionOutcome.forensicReport.surfaceChecks.map((chk) => (
-                                        <div
-                                            key={chk.surfaceNumber}
-                                            className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 text-xs flex items-start gap-2.5"
-                                        >
-                                            {chk.passed ? (
-                                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                                            ) : (
-                                                <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                                        <div className="flex flex-wrap gap-2">
+                                            {outputMode === 'burn_in_flattened' && !modeAForensicReport && (
+                                                <button
+                                                    type="button"
+                                                    disabled={isVerifyingModeA}
+                                                    onClick={() => void handleVerifyModeABytes()}
+                                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white cursor-pointer disabled:opacity-60"
+                                                >
+                                                    {isVerifyingModeA ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" /> : <ShieldCheck className="w-4 h-4" />}
+                                                    <span>{isVerifyingModeA ? 'Verifying Mode A...' : 'Verify Mode A Burn-In Hash'}</span>
+                                                </button>
                                             )}
-                                            <div>
-                                                <div className="font-bold text-slate-900 dark:text-white">
-                                                    #{chk.surfaceNumber}. {chk.name}
-                                                </div>
-                                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                                    {chk.detail}
-                                                </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => void handleDownloadCertificateJson()}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-emerald-600 text-white cursor-pointer"
+                                            >
+                                                <FileCheck className="w-4 h-4" />
+                                                <span>Download SHA-256 Audit Certificate (.json)</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => void handleDownloadScrubbedPdf()}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                                            >
+                                                <Download className="w-4 h-4" />
+                                                <span>Download Verified PDF</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Hash & Structural Proof Bar */}
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-[10px] uppercase text-slate-600 dark:text-slate-400 font-semibold">
+                                                    Original Input SHA-256
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void handleCopySha256(activeForensic.inputSha256, 'input')}
+                                                    aria-label="Copy original input SHA-256 hash"
+                                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 cursor-pointer"
+                                                >
+                                                    {copiedHashKind === 'input' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                                    <span>{copiedHashKind === 'input' ? 'Copied' : 'Copy'}</span>
+                                                </button>
+                                            </div>
+                                            <div className="font-mono text-[11px] break-all mt-1">
+                                                {activeForensic.inputSha256}
                                             </div>
                                         </div>
-                                    ))}
+                                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-[10px] uppercase text-slate-600 dark:text-slate-400 font-semibold">
+                                                    Sanitized Output SHA-256
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void handleCopySha256(activeForensic.outputSha256, 'output')}
+                                                    aria-label="Copy sanitized output SHA-256 hash"
+                                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 cursor-pointer"
+                                                >
+                                                    {copiedHashKind === 'output' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                                    <span>{copiedHashKind === 'output' ? 'Copied' : 'Copy'}</span>
+                                                </button>
+                                            </div>
+                                            <div className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400 break-all mt-1">
+                                                {activeForensic.outputSha256}
+                                            </div>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+                                            <div className="text-[10px] uppercase text-slate-600 dark:text-slate-400 font-semibold">
+                                                Ctrl+A / pdftotext Extraction Proof
+                                            </div>
+                                            <div className="font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+                                                {activeForensic.leakedTokensCount} /{' '}
+                                                {activeForensic.totalRedactedTargetsChecked} Secret Tokens Recoverable • %%EOF Count ={' '}
+                                                {activeForensic.outputEofCount}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Side-by-Side Before vs. After Raw Text Stream Extraction */}
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/30 dark:bg-rose-950/20 p-3.5">
+                                            <div className="text-xs font-bold text-rose-800 dark:text-rose-300 mb-2 flex items-center gap-1.5">
+                                                <Terminal className="w-3.5 h-3.5" />
+                                                <span>BEFORE: Raw Text Stream Extracted from Original PDF</span>
+                                            </div>
+                                            <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-slate-700 dark:text-slate-300 max-h-64 overflow-y-auto">
+                                                {activeForensic.extractedBeforeTextPreview}
+                                            </pre>
+                                        </div>
+
+                                        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/20 p-3.5">
+                                            <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 mb-2 flex items-center gap-1.5">
+                                                <Terminal className="w-3.5 h-3.5" />
+                                                <span>AFTER: Raw Text Stream Extracted from Scrubbed Output PDF</span>
+                                            </div>
+                                            <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-slate-700 dark:text-slate-300 max-h-64 overflow-y-auto">
+                                                {activeForensic.extractedAfterTextPreview ||
+                                                    '[All text operators flattened — 0 extractable strings in output PDF]'}
+                                            </pre>
+                                        </div>
+                                    </div>
+
+                                    {/* 12-Surface Forensic Check Grid */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2">
+                                        {activeForensic.surfaceChecks.map((chk) => (
+                                            <div
+                                                key={chk.surfaceNumber}
+                                                className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 text-xs flex items-start gap-2.5"
+                                            >
+                                                {chk.passed ? (
+                                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                                ) : (
+                                                    <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                                                )}
+                                                <div>
+                                                    <div className="font-bold text-slate-900 dark:text-white">
+                                                        #{chk.surfaceNumber}. {chk.name}
+                                                    </div>
+                                                    <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                                                        {chk.detail}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    )}
+                        );
+                    })()}
 
                     {/* TAB 5: ENCRYPTED .KIVARO-VAULT & PRIVILEGE LOG STUDIO */}
                     {activeTab === 'vault_and_logs' && (
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                        <div
+                            id="panel-vault_and_logs"
+                            role="tabpanel"
+                            aria-labelledby="tab-vault_and_logs"
+                            className="grid grid-cols-1 lg:grid-cols-12 gap-5"
+                        >
                             {/* Left: eDiscovery Redaction Privilege Log (.xlsx / .csv) */}
                             <div className="min-w-0 lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -2318,16 +3037,27 @@ export default function PdfScrubber() {
                                 </p>
 
                                 <div>
-                                    <label className="block text-xs font-semibold mb-1">
+                                    <label htmlFor="vault-passphrase-input" className="block text-xs font-semibold mb-1">
                                         Vault Passphrase (min 8 characters)
                                     </label>
-                                    <input
-                                        type="password"
-                                        value={vaultPassphrase}
-                                        onChange={(e) => setVaultPassphrase(e.target.value)}
-                                        placeholder="Enter secret passphrase..."
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs"
-                                    />
+                                    <div className="relative">
+                                        <input
+                                            id="vault-passphrase-input"
+                                            type={showVaultPassphrase ? 'text' : 'password'}
+                                            value={vaultPassphrase}
+                                            onChange={(e) => setVaultPassphrase(e.target.value)}
+                                            placeholder="Enter secret passphrase..."
+                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-3 pr-10 py-2 text-xs"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowVaultPassphrase((v) => !v)}
+                                            aria-label={showVaultPassphrase ? 'Hide vault passphrase' : 'Show vault passphrase'}
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                        >
+                                            {showVaultPassphrase ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <button
@@ -2354,14 +3084,25 @@ export default function PdfScrubber() {
                                 )}
 
                                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                                    <label className="block text-xs font-semibold">
-                                        Restore Redaction State from .kivaro-vault JSON
-                                    </label>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <label htmlFor="vault-restore-textarea" className="block text-xs font-semibold">
+                                            Restore Redaction State from .kivaro-vault
+                                        </label>
+                                        <button
+                                            type="button"
+                                            onClick={() => vaultFileInputRef.current?.click()}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                        >
+                                            <Upload className="w-3 h-3" />
+                                            <span>Load .kivaro-vault File</span>
+                                        </button>
+                                    </div>
                                     <textarea
+                                        id="vault-restore-textarea"
                                         rows={3}
                                         value={vaultRestoreInput}
                                         onChange={(e) => setVaultRestoreInput(e.target.value)}
-                                        placeholder="Paste .kivaro-vault JSON content here and enter passphrase above..."
+                                        placeholder="Load a .kivaro-vault file above or paste JSON content here..."
                                         className="w-full font-mono text-[10px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2"
                                     />
                                     <button
@@ -2389,7 +3130,7 @@ export default function PdfScrubber() {
                                 <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                 <span>Technical Scope, 12-Surface Deep CDR &amp; Local Privacy Disclosure</span>
                             </span>
-                            <span className="text-[11px] text-slate-400">Details</span>
+                            <span className="text-[11px] text-slate-600 dark:text-slate-400">Details</span>
                         </summary>
                         <div className="mt-2.5 space-y-1.5 leading-relaxed border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-[11px]">
                             <p>
@@ -2408,3 +3149,5 @@ export default function PdfScrubber() {
         </div>
     );
 }
+
+// END OF FILE: components/tools/PdfScrubber.tsx
