@@ -1137,12 +1137,13 @@ export function compileStampedPdfBatch(
             }
 
             if (shouldApplyFullSig) {
+                const sigBoxX = Math.max(36, pageW - 272);
                 const strokeOps: string[] = [];
                 if (config.drawnSignaturePoints && config.drawnSignaturePoints.length > 0) {
                     strokeOps.push('1.8 w');
                     for (const stroke of config.drawnSignaturePoints) {
                         if (stroke.length === 0) continue;
-                        const mapX = (px: number) => (350 + (px / 340) * 140).toFixed(1);
+                        const mapX = (px: number) => (sigBoxX + 10 + (px / 340) * 140).toFixed(1);
                         const mapY = (py: number) => (128 - (py / 110) * 32).toFixed(1);
                         strokeOps.push(`${mapX(stroke[0].x)} ${mapY(stroke[0].y)} m`);
                         for (let k = 1; k < stroke.length; k++) {
@@ -1154,42 +1155,42 @@ export function compileStampedPdfBatch(
                     // Double-ring official corporate seal box + inner emblem
                     strokeOps.push(
                         '1.8 w',
-                        '520 72 44 44 re S',
+                        `${sigBoxX + 180} 72 44 44 re S`,
                         '0.9 w',
-                        '524 76 36 36 re S',
-                        'BT /F2 7 Tf 527 96 Td (OFFICIAL SEAL) Tj ET'
+                        `${sigBoxX + 184} 76 36 36 re S`,
+                        `BT /F2 7 Tf ${sigBoxX + 187} 96 Td (OFFICIAL SEAL) Tj ET`
                     );
                 } else if (config.signatureStyle === 'TYPOGRAPHIC_EXECUTIVE') {
                     strokeOps.push(
                         '1.2 w',
-                        '352 104 m 495 104 l S',
-                        'BT /F3 14 Tf 352 108 Td (' + escapePdfStringLiteral(config.signerFullName || 'Authorized Signatory') + ') Tj ET'
+                        `${sigBoxX + 12} 104 m ${sigBoxX + 155} 104 l S`,
+                        `BT /F3 14 Tf ${sigBoxX + 12} 108 Td (` + escapePdfStringLiteral(config.signerFullName || 'Authorized Signatory') + ') Tj ET'
                     );
                 } else if (config.signatureStyle === 'UPLOADED_WET_INK_PNG') {
                     strokeOps.push(
                         '1.5 w',
-                        '352 98 m 368 122 390 82 415 108 c 438 126 455 88 485 106 c S',
-                        'BT /F2 7.5 Tf 492 114 Td ([WET-INK ALPHA]) Tj ET'
+                        `${sigBoxX + 12} 98 m ${sigBoxX + 28} 122 ${sigBoxX + 50} 82 ${sigBoxX + 75} 108 c ${sigBoxX + 98} 126 ${sigBoxX + 115} 88 ${sigBoxX + 145} 106 c S`,
+                        `BT /F2 7.5 Tf ${sigBoxX + 152} 114 Td ([WET-INK ALPHA]) Tj ET`
                     );
                 } else {
                     strokeOps.push(
                         '1.6 w',
-                        '352 96 m 372 118 388 78 408 104 c 425 122 440 84 468 102 c S'
+                        `${sigBoxX + 12} 96 m ${sigBoxX + 32} 118 ${sigBoxX + 48} 78 ${sigBoxX + 68} 104 c ${sigBoxX + 85} 122 ${sigBoxX + 100} 84 ${sigBoxX + 128} 102 c S`
                     );
                 }
 
                 fgOps.push(
                     'q',
                     '0.96 0.98 1.00 rg',
-                    `${Math.max(36, pageW - 272)} 48 236 86 re f`,
+                    `${sigBoxX} 48 236 86 re f`,
                     `${sgR} ${sgG} ${sgB} RG`,
                     '1.2 w',
-                    `${Math.max(36, pageW - 272)} 48 236 86 re S`,
+                    `${sigBoxX} 48 236 86 re S`,
                     ...strokeOps,
                     `${sgR} ${sgG} ${sgB} rg`,
                     'BT',
                     '/F3 12 Tf',
-                    '352 112 Td',
+                    `${sigBoxX + 12} 112 Td`,
                     `(${escapePdfStringLiteral(
                         config.signerFullName || 'Authorized Signatory'
                     )} [${config.signatureStyle}]) Tj`,
