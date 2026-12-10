@@ -1974,7 +1974,7 @@ export default function PdfScrubber() {
                                                     type="button"
                                                     aria-pressed={previewMode === 'visual_canvas'}
                                                     onClick={() => setPreviewMode('visual_canvas')}
-                                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${previewMode === 'visual_canvas' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
+                                                    className={`min-h-[44px] sm:min-h-[30px] px-3 sm:px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${previewMode === 'visual_canvas' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
                                                 >
                                                     Visual PDF Canvas
                                                 </button>
@@ -1982,7 +1982,7 @@ export default function PdfScrubber() {
                                                     type="button"
                                                     aria-pressed={previewMode === 'text_inspector'}
                                                     onClick={() => setPreviewMode('text_inspector')}
-                                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${previewMode === 'text_inspector' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
+                                                    className={`min-h-[44px] sm:min-h-[30px] px-3 sm:px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${previewMode === 'text_inspector' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-600 dark:text-slate-300'}`}
                                                 >
                                                     Text &amp; Token Inspector
                                                 </button>
@@ -1993,7 +1993,7 @@ export default function PdfScrubber() {
                                                     aria-label="Select PDF page to inspect"
                                                     value={selectedPageIdx}
                                                     onChange={(e) => setSelectedPageIdx(Number(e.target.value))}
-                                                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs"
+                                                    className="min-h-[44px] sm:min-h-[30px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                                 >
                                                     {parsed.pages.map((p) => (
                                                         <option key={p.pageIndex} value={p.pageIndex}>
@@ -2199,7 +2199,7 @@ export default function PdfScrubber() {
                                         <button
                                             type="button"
                                             onClick={handleAddCustomRect}
-                                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-emerald-600 text-white"
+                                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-emerald-600 hover:opacity-95 text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                         >
                                             <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                                             <span>Add Zone Redaction</span>
@@ -3104,13 +3104,13 @@ export default function PdfScrubber() {
                                             value={vaultPassphrase}
                                             onChange={(e) => setVaultPassphrase(e.target.value)}
                                             placeholder="Enter secret passphrase..."
-                                            className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-3 pr-10 py-2 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                            className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-3 pr-12 sm:pr-10 py-2 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                         />
                                         <button
                                             type="button"
                                             onClick={() => setShowVaultPassphrase((v) => !v)}
                                             aria-label={showVaultPassphrase ? 'Hide vault passphrase' : 'Show vault passphrase'}
-                                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                            className="absolute right-0.5 sm:right-1.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                         >
                                             {showVaultPassphrase ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
                                         </button>
@@ -3149,7 +3149,7 @@ export default function PdfScrubber() {
                                         <button
                                             type="button"
                                             onClick={() => vaultFileInputRef.current?.click()}
-                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                            className="inline-flex items-center justify-center gap-1 min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                         >
                                             <Upload aria-hidden="true" className="w-3 h-3" />
                                             <span>Load .kivaro-vault File</span>
