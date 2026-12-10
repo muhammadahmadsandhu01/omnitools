@@ -1178,12 +1178,12 @@ export const tools: Tool[] = [
     slug: 'mcp-ai-tool-schema-builder',
     categoryId: 'developer',
     description:
-      'Build, lint, validate, and compile Model Context Protocol (MCP), OpenAI Strict Function Calling, Anthropic Claude, and Google Gemini tool schemas 100% locally in your browser. Includes 3-way reverse import, live tool-call payload validator, prompt token estimator, and 10 TypeScript/Python SDK exporters.',
+      'Build, lint, validate, and compile Model Context Protocol (MCP 2025-06), OpenAI Strict Function Calling, Anthropic Claude, and Google Gemini tool schemas 100% locally in your browser. Includes 3-way reverse import, live tool-call payload validator, Prompt Token Budget bar, Dialect Transformation Notes, and 10 TypeScript/Python SDK exporters.',
     isPopular: true,
     status: 'draft', // Flip to 'published' after AdSense review completes
-    seoTitle: 'AI Tool & MCP JSON Schema Builder (OpenAI, Claude, Gemini)',
+    seoTitle: 'MCP & AI Tool JSON Schema Builder (OpenAI, Claude, Gemini)',
     seoDescription:
-      'Free client-side MCP & AI tool JSON Schema builder and validator. Lint OpenAI strict mode, test LLM payloads, and export MCP SDK, FastMCP, Zod & Pydantic v2.',
+      'Build, lint, and test MCP, OpenAI Strict, Claude, and Gemini tool schemas in your browser. Export 10 JSON, TypeScript, Zod, FastMCP & Pydantic targets.',
     keywords: [
       'mcp json schema builder',
       'model context protocol tool schema generator',
@@ -1197,19 +1197,19 @@ export const tools: Tool[] = [
       'openai strict mode additionalproperties validator',
     ],
     featureList: [
-      'Visual Recursive Nested JSON Schema Builder with MCP Tool Annotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)',
-      'Multi-Provider Compatibility Linter (MCP, OpenAI Strict, Anthropic Claude & Google Gemini) + 1-Click Auto-Fix & Prompt Token Estimator',
-      '3-Way Reverse Importer: Paste Sample JSON Payloads or Existing OpenAI / Claude / MCP / Gemini Schemas',
-      'Live Recursive Tool-Call Payload Validator & 1-Click Valid Mock Arguments Generator',
-      '10 Production Exporters: MCP JSON, MCP TypeScript SDK, FastMCP Python, OpenAI Strict, Claude, Gemini, Vercel AI SDK v4, Zod, Pydantic v2 & TypeScript Interface',
+      'Visual Recursive Nested JSON Schema Builder with MCP Tool Annotations, Constraints Drawer & 30-Step Undo/Redo',
+      '16-Rule Multi-Provider Compatibility Linter (MCP, OpenAI Strict, Claude & Gemini) with Click-to-Jump, 1-Click Auto-Fix & Prompt Token Budget Bar',
+      '3-Way Reverse Importer: Paste or Drag-and-Drop .json Files (up to 1 MB) from Sample Payloads or OpenAI / Claude / MCP / Gemini Schemas',
+      'Live Recursive Tool-Call Payload Validator (with UTC date-time & ReDoS Guards) + Valid & Invalid Mock Generators',
+      '10 Production Exporters with Dialect Transformation Notes: MCP JSON, MCP TypeScript SDK, FastMCP Python (Nested Pydantic BaseModels), OpenAI Strict, Claude, Gemini, Vercel AI SDK, Zod, Pydantic v2 & TypeScript Interface',
     ],
     relatedToolSlugs: [
       'openapi-to-typescript',
       'json-formatter',
+      'regex-tester',
       'llms-txt-generator',
       'jwt-debugger',
       'har-analyzer',
-      'csp-security-headers-builder',
     ],
     applicationCategory: 'DeveloperApplication',
   },

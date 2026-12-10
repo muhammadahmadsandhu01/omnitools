@@ -12,6 +12,8 @@
 export const PDF_COMPARE_ENGINE_VERSION = '2.1.0';
 export const MAX_PDF_FILE_SIZE_BYTES = 250 * 1024 * 1024; // 250 MB safety cap
 export const MAX_PDF_PAGES = 500;
+const MAX_LINE_DIFF_CELLS = 250_000;
+const MAX_CUSTOM_REGEX_LENGTH = 200;
 
 export type DiffSeverity = 'CRITICAL' | 'MODERATE' | 'MINOR';
 
@@ -111,6 +113,18 @@ export interface AlignedPagePair {
     changes: DiffChangeItem[];
 }
 
+export interface SplitViewRow {
+    rowKey: string;
+    op: DiffOpType;
+    origLineNum: number | null;
+    revLineNum: number | null;
+    origText: string;
+    revText: string;
+    inlineTokens: WordDiffToken[];
+    changeId: string | null;
+    severity: DiffSeverity | null;
+}
+
 export interface MetadataDiffRow {
     field: string;
     originalValue: string;
@@ -206,7 +220,7 @@ export interface PdfJsModuleLike {
 }
 
 /* =========================================================================
-   1. PURE SYNCHRONOUS SHA-256 (RFC 6234) — ZERO EXTERNAL DEPENDENCIES
+   1. PURE SYNCHRONOUS ZERO-COPY SHA-256 (RFC 6234) — ZERO EXTERNAL DEPENDENCIES
    ========================================================================= */
 
 const SHA256_K = new Uint32Array([
@@ -225,14 +239,6 @@ export function sha256Hex(data: Uint8Array): string {
     const bitLenHi = Math.floor((len * 8) / 0x100000000);
     const bitLenLo = (len * 8) >>> 0;
 
-    const paddedLen = Math.ceil((len + 9) / 64) * 64;
-    const padded = new Uint8Array(paddedLen);
-    padded.set(data);
-    padded[len] = 0x80;
-    const view = new DataView(padded.buffer);
-    view.setUint32(paddedLen - 8, bitLenHi, false);
-    view.setUint32(paddedLen - 4, bitLenLo, false);
-
     let h0 = 0x6a09e667;
     let h1 = 0xbb67ae85;
     let h2 = 0x3c6ef372;
@@ -244,7 +250,7 @@ export function sha256Hex(data: Uint8Array): string {
 
     const w = new Uint32Array(64);
 
-    for (let offset = 0; offset < paddedLen; offset += 64) {
+    const compressBlock = (view: DataView, offset: number) => {
         for (let i = 0; i < 16; i++) {
             w[i] = view.getUint32(offset + i * 4, false);
         }
@@ -295,6 +301,31 @@ export function sha256Hex(data: Uint8Array): string {
         h5 = (h5 + f) >>> 0;
         h6 = (h6 + g) >>> 0;
         h7 = (h7 + h) >>> 0;
+    };
+
+    // Process full 64-byte blocks directly from the source buffer without cloning
+    const fullBlocksEnd = len - (len % 64);
+    if (fullBlocksEnd > 0) {
+        const dataView = new DataView(data.buffer, data.byteOffset, fullBlocksEnd);
+        for (let offset = 0; offset < fullBlocksEnd; offset += 64) {
+            compressBlock(dataView, offset);
+        }
+    }
+
+    // Pad only the final remainder (<= 63 bytes) into a tiny 64- or 128-byte tail buffer
+    const remLen = len - fullBlocksEnd;
+    const tailBlockLen = remLen + 9 <= 64 ? 64 : 128;
+    const tail = new Uint8Array(tailBlockLen);
+    if (remLen > 0) {
+        tail.set(data.subarray(fullBlocksEnd), 0);
+    }
+    tail[remLen] = 0x80;
+    const tailView = new DataView(tail.buffer);
+    tailView.setUint32(tailBlockLen - 8, bitLenHi, false);
+    tailView.setUint32(tailBlockLen - 4, bitLenLo, false);
+
+    for (let offset = 0; offset < tailBlockLen; offset += 64) {
+        compressBlock(tailView, offset);
     }
 
     return [h0, h1, h2, h3, h4, h5, h6, h7]
@@ -314,6 +345,54 @@ function bytesToLatin1(bytes: Uint8Array): string {
         parts.push(String.fromCharCode(...slice));
     }
     return parts.join('');
+}
+
+/**
+ * Counts occurrences of an ASCII marker (e.g., "%%EOF") directly on raw bytes without
+ * allocating a full-file JS string.
+ */
+function countAsciiOccurrences(bytes: Uint8Array, marker: string): number {
+    const mLen = marker.length;
+    if (mLen === 0 || bytes.length < mLen) return 0;
+    const codes = new Uint8Array(mLen);
+    for (let i = 0; i < mLen; i++) codes[i] = marker.charCodeAt(i);
+
+    let count = 0;
+    const limit = bytes.length - mLen;
+    for (let i = 0; i <= limit; i++) {
+        if (bytes[i] !== codes[0]) continue;
+        let matched = true;
+        for (let j = 1; j < mLen; j++) {
+            if (bytes[i + j] !== codes[j]) {
+                matched = false;
+                break;
+            }
+        }
+        if (matched) {
+            count++;
+            i += mLen - 1;
+        }
+    }
+    return count;
+}
+
+/**
+ * Inspects bounded structural regions (first 64 KB + last 128 KB) for a real PDF /Encrypt
+ * trailer or cross-reference stream dictionary entry, avoiding 250 MB string allocations
+ * and false positives from body text containing the literal characters "/Encrypt".
+ */
+function extractStructuralWindowsLatin1(bytes: Uint8Array): string {
+    const headBytes = Math.min(bytes.length, 65_536);
+    const tailStart = Math.max(headBytes, bytes.length - 131_072);
+    const head = bytesToLatin1(bytes.subarray(0, headBytes));
+    if (tailStart >= bytes.length) return head;
+    const tail = bytesToLatin1(bytes.subarray(tailStart));
+    return `${head}\n${tail}`;
+}
+
+function hasPdfEncryptDictionary(bytes: Uint8Array): boolean {
+    const structuralText = extractStructuralWindowsLatin1(bytes);
+    return /\/Encrypt\s+(?:\d+\s+\d+\s+R|<<)/.test(structuralText);
 }
 
 function unescapePdfLiteral(raw: string): string {
@@ -442,11 +521,10 @@ export async function parsePdfWithPdfJs(
         throw new Error(`"${fileName}" does not begin with a valid %PDF-1.x header.`);
     }
 
-    const rawLatin1 = bytesToLatin1(bytes);
     const sha256 = sha256Hex(bytes);
-    const eofCount = (rawLatin1.match(/%%EOF/g) ?? []).length;
+    const eofCount = countAsciiOccurrences(bytes, '%%EOF');
 
-    if (/\/Encrypt\b/.test(rawLatin1)) {
+    if (hasPdfEncryptDictionary(bytes)) {
         throw new Error(
             `"${fileName}" is password-encrypted (/Encrypt dictionary detected). Unlock the PDF before comparing so all pages and text streams can be inspected deterministically.`
         );
@@ -488,7 +566,7 @@ export async function parsePdfWithPdfJs(
         const meta = await doc.getMetadata();
         info = (meta?.info ?? {}) as Record<string, unknown>;
     } catch {
-        // Fallback to raw info fields
+        // Fallback to bounded structural window info fields
     }
 
     if (doc.destroy) {
@@ -502,10 +580,11 @@ export async function parsePdfWithPdfJs(
         );
     }
 
+    const structuralWindow = extractStructuralWindowsLatin1(bytes);
     const pickMeta = (key: string): string => {
         const v = info[key];
         if (typeof v === 'string' && v.trim()) return v.trim();
-        return extractPdfInfoField(rawLatin1, key);
+        return extractPdfInfoField(structuralWindow, key);
     };
 
     return {
@@ -646,16 +725,16 @@ export async function parsePdfForCompare(
         throw new Error(`"${fileName}" does not begin with a valid %PDF-1.x header.`);
     }
 
-    const rawLatin1 = bytesToLatin1(bytes);
     const sha256 = sha256Hex(bytes);
-    const eofCount = (rawLatin1.match(/%%EOF/g) ?? []).length;
+    const eofCount = countAsciiOccurrences(bytes, '%%EOF');
 
-    if (/\/Encrypt\b/.test(rawLatin1)) {
+    if (hasPdfEncryptDictionary(bytes)) {
         throw new Error(
             `"${fileName}" is password-encrypted (/Encrypt dictionary detected). Unlock the PDF before comparing so all text streams can be inspected deterministically.`
         );
     }
 
+    const rawLatin1 = bytesToLatin1(bytes);
     const warnings: string[] = [];
     const mediaBoxMatch = rawLatin1.match(
         /\/MediaBox\s*\[\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s*\]/
@@ -793,6 +872,23 @@ export async function parsePdfForCompare(
 const PAGE_NUMBER_LINE_REGEX =
     /^(?:page\s+\d+(?:\s*(?:of|\/)\s*\d+)?|\d+\s*(?:of|\/)\s*\d+|-\s*\d+\s*-|\d{1,4})$/i;
 
+/**
+ * Static ReDoS guard rejecting overly long patterns and nested quantifiers
+ * (such as `(a+)+`, `(a|aa)+`, `([a-z]+)*`) before compiling user-entered regexes.
+ */
+function validateSafeRegexPattern(pattern: string): string | null {
+    if (pattern.length > MAX_CUSTOM_REGEX_LENGTH) {
+        return `Custom ignore regex exceeds ${MAX_CUSTOM_REGEX_LENGTH} characters — ignored safely.`;
+    }
+    // Detect quantified groups that themselves contain quantifiers or alternations
+    const nestedQuantifier = /\((?:[^()\\]|\\.)*(?:[+*]|\{\d+,\d*\})(?:[^()\\]|\\.)*\)\s*(?:[+*?]|\{\d+,?\d*\})/;
+    const backreferenceQuantifier = /\\[1-9]\s*(?:[+*]|\{\d+,?\d*\})/;
+    if (nestedQuantifier.test(pattern) || backreferenceQuantifier.test(pattern)) {
+        return `Custom ignore regex "${pattern}" contains nested quantifiers (ReDoS risk) — ignored safely.`;
+    }
+    return null;
+}
+
 export function filterAndNormalizeLines(
     lines: string[],
     rules: CompareIgnoreRules
@@ -809,11 +905,17 @@ export function filterAndNormalizeLines(
     }
 
     let customRegex: RegExp | null = null;
-    if (rules.customIgnoreRegex.trim()) {
-        try {
-            customRegex = new RegExp(rules.customIgnoreRegex.trim(), 'gi');
-        } catch {
-            regexWarning = `Invalid custom ignore regex "${rules.customIgnoreRegex}" — ignored safely.`;
+    const trimmedPattern = rules.customIgnoreRegex.trim();
+    if (trimmedPattern) {
+        const safetyWarning = validateSafeRegexPattern(trimmedPattern);
+        if (safetyWarning) {
+            regexWarning = safetyWarning;
+        } else {
+            try {
+                customRegex = new RegExp(trimmedPattern, 'gi');
+            } catch {
+                regexWarning = `Invalid custom ignore regex "${rules.customIgnoreRegex}" — ignored safely.`;
+            }
         }
     }
 
@@ -902,21 +1004,21 @@ export function diffWordsMyers(original: string, revised: string): WordDiffToken
     return merged;
 }
 
+/**
+ * Unicode-aware Jaccard word similarity (supports Latin, Arabic, Urdu, CJK, Cyrillic, Greek, etc.).
+ */
 export function jaccardWordSimilarity(a: string, b: string): number {
-    const setA = new Set(
-        a
-            .toLowerCase()
-            .replace(/[^a-z0-9\s]/g, ' ')
-            .split(/\s+/)
-            .filter(Boolean)
-    );
-    const setB = new Set(
-        b
-            .toLowerCase()
-            .replace(/[^a-z0-9\s]/g, ' ')
-            .split(/\s+/)
-            .filter(Boolean)
-    );
+    const tokenizeUnicode = (str: string): Set<string> =>
+        new Set(
+            str
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+                .split(/\s+/)
+                .filter(Boolean)
+        );
+
+    const setA = tokenizeUnicode(a);
+    const setB = tokenizeUnicode(b);
     if (setA.size === 0 && setB.size === 0) return 1;
     if (setA.size === 0 || setB.size === 0) return 0;
     let intersection = 0;
@@ -930,9 +1032,10 @@ const CURRENCY_REGEX = /(?:[$€£¥₹]|USD|EUR|GBP|CAD|AUD|ZAR|PKR)\s?\d[\d,]*
 const PERCENT_REGEX = /\b\d+(?:\.\d+)?\s?%/g;
 const DATE_REGEX =
     /\b(?:\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})\b/gi;
-const OBLIGATION_REGEX =
-    /\b(?:shall|must|warrants?|indemnif(?:y|ies|ication)|liab(?:le|ility)|terminat(?:e|ion)|confidential|non-compete|arbitration|governing law|exclusiv(?:e|ity))\b/gi;
+const OBLIGATION_TEST_REGEX =
+    /\b(?:shall|must|warrants?|indemnif(?:y|ies|ication)|liab(?:le|ility)|terminat(?:e|ion)|confidential|non-compete|arbitration|governing law|exclusiv(?:e|ity))\b/i;
 const NEGATION_REGEX = /\b(?:not|never|no|without|except|unless|excluded|waived)\b/gi;
+const NEGATION_TEST_REGEX = /\b(?:not|never|no|without|except|unless|excluded|waived)\b/i;
 
 export function classifyChangeRisk(
     type: Exclude<DiffOpType, 'equal'>,
@@ -964,14 +1067,19 @@ export function classifyChangeRisk(
         riskTags.push('DATE_DEADLINE');
     }
 
-    const origNeg = (originalText.match(NEGATION_REGEX) ?? []).length;
-    const revNeg = (revisedText.match(NEGATION_REGEX) ?? []).length;
-    if (origNeg !== revNeg) {
+    const origNegMatches = (originalText.match(NEGATION_REGEX) ?? []).map((m) => m.toLowerCase());
+    const revNegMatches = (revisedText.match(NEGATION_REGEX) ?? []).map((m) => m.toLowerCase());
+    let negationFlipped = origNegMatches.join('|') !== revNegMatches.join('|');
+    if (!negationFlipped && origNegMatches.length > 0 && originalText !== revisedText) {
+        // Detect equal-count repositioned negations (e.g., "not A, B" -> "A, not B")
+        const tokens = diffWordsMyers(originalText, revisedText);
+        negationFlipped = tokens.some((tok) => tok.type !== 'equal' && NEGATION_TEST_REGEX.test(tok.text));
+    }
+    if (negationFlipped) {
         riskTags.push('NEGATION_FLIP');
     }
 
-    if (OBLIGATION_REGEX.test(combined)) {
-        OBLIGATION_REGEX.lastIndex = 0;
+    if (OBLIGATION_TEST_REGEX.test(combined)) {
         riskTags.push('LEGAL_OBLIGATION');
     }
 
@@ -1056,16 +1164,77 @@ export function alignPdfPages(
     return aligned.reverse();
 }
 
-function diffPageLines(
+interface RawLineOp {
+    op: 'equal' | 'delete' | 'insert';
+    origIndex: number | null;
+    revIndex: number | null;
+    origText: string;
+    revText: string;
+}
+
+/**
+ * Computes line-level edit operations with a bounded DP guard (`MAX_LINE_DIFF_CELLS`)
+ * that falls back to an O(m + n) hash-anchored greedy alignment on huge pages.
+ */
+function computeLineOps(
     origDisplay: string[],
     origNorm: string[],
     revDisplay: string[],
-    revNorm: string[],
-    origPageNum: number | null,
-    revPageNum: number | null
-): DiffChangeItem[] {
+    revNorm: string[]
+): RawLineOp[] {
     const m = origNorm.length;
     const n = revNorm.length;
+    const ops: RawLineOp[] = [];
+
+    if (m * n > MAX_LINE_DIFF_CELLS) {
+        // O(m + n) hash-anchored greedy lookahead alignment to prevent OOM on massive pages
+        const revIndexMap = new Map<string, number[]>();
+        for (let j = 0; j < n; j++) {
+            const list = revIndexMap.get(revNorm[j]);
+            if (list) list.push(j);
+            else revIndexMap.set(revNorm[j], [j]);
+        }
+
+        let i = 0;
+        let j = 0;
+        const lookahead = 64;
+        while (i < m && j < n) {
+            if (origNorm[i] === revNorm[j]) {
+                ops.push({ op: 'equal', origIndex: i, revIndex: j, origText: origDisplay[i], revText: revDisplay[j] });
+                i++;
+                j++;
+                continue;
+            }
+            const candidates = revIndexMap.get(origNorm[i]);
+            let nextJ = -1;
+            if (candidates) {
+                for (const c of candidates) {
+                    if (c >= j && c - j <= lookahead) {
+                        nextJ = c;
+                        break;
+                    }
+                }
+            }
+            if (nextJ !== -1) {
+                while (j < nextJ) {
+                    ops.push({ op: 'insert', origIndex: null, revIndex: j, origText: '', revText: revDisplay[j] });
+                    j++;
+                }
+            } else {
+                ops.push({ op: 'delete', origIndex: i, revIndex: null, origText: origDisplay[i], revText: '' });
+                i++;
+            }
+        }
+        while (i < m) {
+            ops.push({ op: 'delete', origIndex: i, revIndex: null, origText: origDisplay[i], revText: '' });
+            i++;
+        }
+        while (j < n) {
+            ops.push({ op: 'insert', origIndex: null, revIndex: j, origText: '', revText: revDisplay[j] });
+            j++;
+        }
+        return ops;
+    }
 
     const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
     for (let i = m - 1; i >= 0; i--) {
@@ -1078,29 +1247,41 @@ function diffPageLines(
         }
     }
 
-    interface RawOp {
-        op: 'equal' | 'delete' | 'insert';
-        text: string;
-    }
-
-    const ops: RawOp[] = [];
     let i = 0;
     let j = 0;
     while (i < m && j < n) {
         if (origNorm[i] === revNorm[j]) {
-            ops.push({ op: 'equal', text: revDisplay[j] });
+            ops.push({ op: 'equal', origIndex: i, revIndex: j, origText: origDisplay[i], revText: revDisplay[j] });
             i++;
             j++;
         } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-            ops.push({ op: 'delete', text: origDisplay[i] });
+            ops.push({ op: 'delete', origIndex: i, revIndex: null, origText: origDisplay[i], revText: '' });
             i++;
         } else {
-            ops.push({ op: 'insert', text: revDisplay[j] });
+            ops.push({ op: 'insert', origIndex: null, revIndex: j, origText: '', revText: revDisplay[j] });
             j++;
         }
     }
-    while (i < m) ops.push({ op: 'delete', text: origDisplay[i++] });
-    while (j < n) ops.push({ op: 'insert', text: revDisplay[j++] });
+    while (i < m) {
+        ops.push({ op: 'delete', origIndex: i, revIndex: null, origText: origDisplay[i], revText: '' });
+        i++;
+    }
+    while (j < n) {
+        ops.push({ op: 'insert', origIndex: null, revIndex: j, origText: '', revText: revDisplay[j] });
+        j++;
+    }
+    return ops;
+}
+
+function diffPageLines(
+    origDisplay: string[],
+    origNorm: string[],
+    revDisplay: string[],
+    revNorm: string[],
+    origPageNum: number | null,
+    revPageNum: number | null
+): DiffChangeItem[] {
+    const ops = computeLineOps(origDisplay, origNorm, revDisplay, revNorm);
 
     const changes: DiffChangeItem[] = [];
     let idx = 0;
@@ -1113,8 +1294,8 @@ function diffPageLines(
         const delLines: string[] = [];
         const insLines: string[] = [];
         while (idx < ops.length && ops[idx].op !== 'equal') {
-            if (ops[idx].op === 'delete') delLines.push(ops[idx].text);
-            else insLines.push(ops[idx].text);
+            if (ops[idx].op === 'delete') delLines.push(ops[idx].origText);
+            else insLines.push(ops[idx].revText);
             idx++;
         }
 
@@ -1206,6 +1387,163 @@ function diffPageLines(
     return changes;
 }
 
+/**
+ * Builds aligned, diff-highlighted rows for Side-by-Side (Split) view, linking each changed
+ * row back to its finalized `DiffChangeItem` ID for click-to-jump and keyboard navigation.
+ */
+export function buildSplitViewRows(
+    pair: AlignedPagePair,
+    ignoreRules: CompareIgnoreRules = DEFAULT_IGNORE_RULES
+): SplitViewRow[] {
+    const origFiltered = pair.originalPage
+        ? filterAndNormalizeLines(pair.originalPage.lines, ignoreRules)
+        : { displayLines: [], normalizedLines: [], regexWarning: null };
+    const revFiltered = pair.revisedPage
+        ? filterAndNormalizeLines(pair.revisedPage.lines, ignoreRules)
+        : { displayLines: [], normalizedLines: [], regexWarning: null };
+
+    const ops = computeLineOps(
+        origFiltered.displayLines,
+        origFiltered.normalizedLines,
+        revFiltered.displayLines,
+        revFiltered.normalizedLines
+    );
+
+    const usedChangeIds = new Set<string>();
+    const matchChange = (
+        preferredTypes: Array<Exclude<DiffOpType, 'equal'>>,
+        origText: string,
+        revText: string
+    ): DiffChangeItem | null => {
+        for (const c of pair.changes) {
+            if (usedChangeIds.has(c.id)) continue;
+            if (!preferredTypes.includes(c.type)) continue;
+            if (c.originalText === origText && c.revisedText === revText) {
+                usedChangeIds.add(c.id);
+                return c;
+            }
+        }
+        // Fallback match for moved clauses whose counterpart lives on another page
+        for (const c of pair.changes) {
+            if (c.type !== 'moved') continue;
+            if ((origText && c.originalText === origText) || (revText && c.revisedText === revText)) {
+                return c;
+            }
+        }
+        return null;
+    };
+
+    const rows: SplitViewRow[] = [];
+    let idx = 0;
+    let rowCounter = 0;
+
+    while (idx < ops.length) {
+        if (ops[idx].op === 'equal') {
+            rows.push({
+                rowKey: `eq-${rowCounter++}`,
+                op: 'equal',
+                origLineNum: (ops[idx].origIndex ?? 0) + 1,
+                revLineNum: (ops[idx].revIndex ?? 0) + 1,
+                origText: ops[idx].origText,
+                revText: ops[idx].revText,
+                inlineTokens: [{ type: 'equal', text: ops[idx].revText }],
+                changeId: null,
+                severity: null,
+            });
+            idx++;
+            continue;
+        }
+
+        const delOps: RawLineOp[] = [];
+        const insOps: RawLineOp[] = [];
+        while (idx < ops.length && ops[idx].op !== 'equal') {
+            if (ops[idx].op === 'delete') delOps.push(ops[idx]);
+            else insOps.push(ops[idx]);
+            idx++;
+        }
+
+        const pairCount = Math.min(delOps.length, insOps.length);
+        for (let k = 0; k < pairCount; k++) {
+            const d = delOps[k];
+            const ins = insOps[k];
+            const sim = jaccardWordSimilarity(d.origText, ins.revText);
+            if (sim >= 0.25) {
+                const linked = matchChange(['replace'], d.origText, ins.revText);
+                rows.push({
+                    rowKey: `rep-${rowCounter++}`,
+                    op: 'replace',
+                    origLineNum: (d.origIndex ?? 0) + 1,
+                    revLineNum: (ins.revIndex ?? 0) + 1,
+                    origText: d.origText,
+                    revText: ins.revText,
+                    inlineTokens: linked?.inlineTokens ?? diffWordsMyers(d.origText, ins.revText),
+                    changeId: linked?.id ?? null,
+                    severity: linked?.severity ?? null,
+                });
+            } else {
+                const delLinked = matchChange(['delete', 'moved'], d.origText, '');
+                rows.push({
+                    rowKey: `del-${rowCounter++}`,
+                    op: delLinked?.type === 'moved' ? 'moved' : 'delete',
+                    origLineNum: (d.origIndex ?? 0) + 1,
+                    revLineNum: null,
+                    origText: d.origText,
+                    revText: '',
+                    inlineTokens: [{ type: 'delete', text: d.origText }],
+                    changeId: delLinked?.id ?? null,
+                    severity: delLinked?.severity ?? null,
+                });
+                const insLinked = matchChange(['insert', 'moved'], '', ins.revText);
+                rows.push({
+                    rowKey: `ins-${rowCounter++}`,
+                    op: insLinked?.type === 'moved' ? 'moved' : 'insert',
+                    origLineNum: null,
+                    revLineNum: (ins.revIndex ?? 0) + 1,
+                    origText: '',
+                    revText: ins.revText,
+                    inlineTokens: [{ type: 'insert', text: ins.revText }],
+                    changeId: insLinked?.id ?? null,
+                    severity: insLinked?.severity ?? null,
+                });
+            }
+        }
+
+        for (let k = pairCount; k < delOps.length; k++) {
+            const d = delOps[k];
+            const delLinked = matchChange(['delete', 'moved'], d.origText, '');
+            rows.push({
+                rowKey: `del-${rowCounter++}`,
+                op: delLinked?.type === 'moved' ? 'moved' : 'delete',
+                origLineNum: (d.origIndex ?? 0) + 1,
+                revLineNum: null,
+                origText: d.origText,
+                revText: '',
+                inlineTokens: [{ type: 'delete', text: d.origText }],
+                changeId: delLinked?.id ?? null,
+                severity: delLinked?.severity ?? null,
+            });
+        }
+
+        for (let k = pairCount; k < insOps.length; k++) {
+            const ins = insOps[k];
+            const insLinked = matchChange(['insert', 'moved'], '', ins.revText);
+            rows.push({
+                rowKey: `ins-${rowCounter++}`,
+                op: insLinked?.type === 'moved' ? 'moved' : 'insert',
+                origLineNum: null,
+                revLineNum: (ins.revIndex ?? 0) + 1,
+                origText: '',
+                revText: ins.revText,
+                inlineTokens: [{ type: 'insert', text: ins.revText }],
+                changeId: insLinked?.id ?? null,
+                severity: insLinked?.severity ?? null,
+            });
+        }
+    }
+
+    return rows;
+}
+
 export function compareParsedPdfs(
     originalDoc: ParsedPdfDocument,
     revisedDoc: ParsedPdfDocument,
@@ -1229,6 +1567,9 @@ export function compareParsedPdfs(
 
         if (origFiltered.regexWarning && !warnings.includes(origFiltered.regexWarning)) {
             warnings.push(origFiltered.regexWarning);
+        }
+        if (revFiltered.regexWarning && !warnings.includes(revFiltered.regexWarning)) {
+            warnings.push(revFiltered.regexWarning);
         }
 
         const pageChanges = diffPageLines(
@@ -1821,7 +2162,8 @@ function escapeHtml(str: string): string {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 export function exportRedlineHtmlReport(result: PdfComparisonResult): string {
@@ -1903,8 +2245,13 @@ function crc32(bytes: Uint8Array): number {
     return (c ^ 0xffffffff) >>> 0;
 }
 
+/**
+ * Strips XML 1.0 illegal control characters (0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F, 0x7F)
+ * before XML entity escaping so Excel never flags a generated .xlsx as corrupted.
+ */
 function escapeXml(str: string): string {
     return String(str ?? '')
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
@@ -2047,3 +2394,4 @@ export function exportChangeLogXlsx(result: PdfComparisonResult): Uint8Array {
         },
     ]);
 }
+// END OF FILE: pdfRedlineCompareEngine.ts
