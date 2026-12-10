@@ -673,6 +673,7 @@ function inflatePdfFlateStream(bytes: Uint8Array): string | null {
         throw new Error('Invalid code');
     };
 
+    const MAX_INFLATED_STREAM_BYTES = 16 * 1024 * 1024; // 16 MB Flate decompression bomb guard
     try {
         const out: number[] = [];
         let isFinal = 0;
@@ -689,6 +690,7 @@ function inflatePdfFlateStream(bytes: Uint8Array): string | null {
                 bitPos += 32;
                 const dStart = bitPos >>> 3;
                 if (dStart + len > bytes.length) return null;
+                if (out.length + len > MAX_INFLATED_STREAM_BYTES) return null;
                 for (let i = 0; i < len; i++) out.push(bytes[dStart + i]);
                 bitPos += len * 8;
             } else if (btype === 1 || btype === 2) {
@@ -723,7 +725,10 @@ function inflatePdfFlateStream(bytes: Uint8Array): string | null {
                 }
                 while (true) {
                     const sym = decodeSym(litT);
-                    if (sym < 256) out.push(sym);
+                    if (sym < 256) {
+                        if (out.length + 1 > MAX_INFLATED_STREAM_BYTES) return null;
+                        out.push(sym);
+                    }
                     else if (sym === 256) break;
                     else {
                         const lIdx = sym - 257;
@@ -733,6 +738,7 @@ function inflatePdfFlateStream(bytes: Uint8Array): string | null {
                         if (dSym < 0 || dSym >= DIST_BASE.length) return null;
                         const dist = DIST_BASE[dSym] + (DIST_EXTRA[dSym] ? readBits(DIST_EXTRA[dSym]) : 0);
                         if (dist > out.length) return null;
+                        if (out.length + length > MAX_INFLATED_STREAM_BYTES) return null;
                         const startCopy = out.length - dist;
                         for (let i = 0; i < length; i++) out.push(out[startCopy + i]);
                     }
@@ -974,8 +980,8 @@ export function compileStampedPdfBatch(
                 wmOps.push('q', `/GSWm gs`, `${wmR} ${wmG} ${wmB} rg`);
                 const wmFontSz = Math.max(10, Math.min(72, config.watermarkFontSizePt || 26));
                 if (config.watermarkLayout === 'TILED_DIAGONAL_GRID') {
-                    const yCoords = [160, 340, 520, 690];
-                    const xCoords = [75, 295];
+                    const yCoords = [0.2, 0.43, 0.66, 0.87].map((f) => Math.round(pageH * f));
+                    const xCoords = [0.12, 0.48].map((f) => Math.round(pageW * f));
                     for (const yPos of yCoords) {
                         for (const xPos of xCoords) {
                             wmOps.push(
@@ -988,18 +994,22 @@ export function compileStampedPdfBatch(
                         }
                     }
                 } else if (config.watermarkLayout === 'SINGLE_TOP_BANNER') {
+                    const bannerX = Math.max(36, Math.round(pageW * 0.18));
+                    const bannerY = Math.max(60, pageH - 36);
                     wmOps.push(
                         'BT',
                         `/F2 ${wmFontSz} Tf`,
-                        `1 0 0 1 110 755 Tm`,
+                        `1 0 0 1 ${bannerX} ${bannerY} Tm`,
                         `(${escapePdfStringLiteral(resolvedWm)}) Tj`,
                         'ET'
                     );
                 } else {
+                    const centerX = Math.max(36, Math.round(pageW * 0.24));
+                    const centerY = Math.max(60, Math.round(pageH * 0.45));
                     wmOps.push(
                         'BT',
                         `/F2 ${wmFontSz} Tf`,
-                        `${cosA} ${sinA} ${negSinA} ${cosA} 145 360 Tm`,
+                        `${cosA} ${sinA} ${negSinA} ${cosA} ${centerX} ${centerY} Tm`,
                         `(${escapePdfStringLiteral(resolvedWm)}) Tj`,
                         'ET'
                     );
@@ -1387,8 +1397,8 @@ export function compileStampedPdfBatch(
 
 export function verifySignedPdfIntegrity(pdfBytes: Uint8Array): SignatureVerificationResult {
     const str = bytesToLatin1(pdfBytes);
-    const hasSig = /\/Type\s*\/Sig\b/.test(str);
-    if (!hasSig) {
+    const allSigMatches = [...str.matchAll(/\/Type\s*\/Sig\b/g)];
+    if (allSigMatches.length === 0) {
         return {
             hasEmbeddedSigDictionary: false,
             subFilter: 'NONE',
@@ -1404,14 +1414,16 @@ export function verifySignedPdfIntegrity(pdfBytes: Uint8Array): SignatureVerific
         };
     }
 
+    const lastSigOffset = allSigMatches[allSigMatches.length - 1].index ?? 0;
+    const sigSlice = str.slice(lastSigOffset);
     const unescPdfStr = (s: string) => s.replace(/\\([()\\])/g, '$1');
-    const subM = /\/SubFilter\s*\/([a-zA-Z0-9._-]+)/.exec(str);
-    const nameM = /\/Name\s*\(((?:[^)\\]|\\.)*)\)/.exec(str);
-    const reasonM = /\/Reason\s*\(((?:[^)\\]|\\.)*)\)/.exec(str);
-    const locM = /\/Location\s*\(((?:[^)\\]|\\.)*)\)/.exec(str);
-    const timeM = /\/M\s*\(((?:[^)\\]|\\.)*)\)/.exec(str);
-    const brM = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(str);
-    const contentsM = /\/Contents\s*<([0-9A-Fa-f]+)>/.exec(str);
+    const subM = /\/SubFilter\s*\/([a-zA-Z0-9._-]+)/.exec(sigSlice);
+    const nameM = /\/Name\s*\(((?:[^)\\]|\\.)*)\)/.exec(sigSlice);
+    const reasonM = /\/Reason\s*\(((?:[^)\\]|\\.)*)\)/.exec(sigSlice);
+    const locM = /\/Location\s*\(((?:[^)\\]|\\.)*)\)/.exec(sigSlice);
+    const timeM = /\/M\s*\(((?:[^)\\]|\\.)*)\)/.exec(sigSlice);
+    const brM = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(sigSlice);
+    const contentsM = /\/Contents\s*<([0-9A-Fa-f]+)>/.exec(sigSlice);
 
     const byteRange: [number, number, number, number] | null = brM
         ? [Number(brM[1]), Number(brM[2]), Number(brM[3]), Number(brM[4])]
@@ -1472,8 +1484,10 @@ export function renderPagePreviewDataUri(
     fileName: string,
     pageRecord?: StampedPageBatesRecord
 ): string {
-    const width = 220;
-    const height = 284;
+    const pW = Math.max(200, pageRecord?.pageWidthPt || 612);
+    const pH = Math.max(200, pageRecord?.pageHeightPt || 792);
+    const width = pW > pH ? 284 : Math.max(160, Math.min(284, Math.round(284 * (pW / pH))));
+    const height = pW > pH ? Math.max(160, Math.min(284, Math.round(284 * (pH / pW)))) : 284;
     const rgba = new Uint8Array(width * height * 4);
 
     // Fill white page background with subtle slate border
@@ -1795,7 +1809,7 @@ export function analyzeAndCompilePdfStudio(
             category: 'CRYPTO_SIGNATURE',
             evidence: 'Digital signature is enabled without complete Signer Name, Signing Reason, or Location metadata.',
             remediation: 'Populate Signer Full Name, Signing Reason, and Location for ESIGN/UETA/eIDAS attribution.',
-            autoFixAvailable: true,
+            autoFixAvailable: false,
         });
     }
 
@@ -2399,16 +2413,16 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         watermarkFontSizePt: 24,
         watermarkColor: 'SLATE_GRAY',
 
-        signerFullName: 'Elena Vance, Chief Legal Officer',
-        signerTitleRole: 'Chief Legal Officer & General Counsel',
-        signerEmail: 'elena.vance@kivarotools.com',
-        signingReason: 'I approve and execute this binding agreement',
-        signingLocation: 'New York, NY (Verified Client-Side Session)',
+        signerFullName: '',
+        signerTitleRole: '',
+        signerEmail: '',
+        signingReason: 'I approve and execute this document',
+        signingLocation: '',
         signatureStyle: 'DRAWN_CURSIVE_VECTOR',
         signatureColor: 'NAVY_BLUE',
         signaturePlacement: 'LAST_PAGE_ONLY',
         initialAllPages: true,
-        signerInitials: 'EV',
+        signerInitials: '',
         flattenFormFieldsAndAnnotations: true,
         scrubDocumentInfoMetadata: true,
         appendAuditCertificatePage: true,
@@ -2423,7 +2437,15 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
     config: PdfStudioConfig;
     description: string;
 } {
-    const baseCfg = getDefaultPdfStudioConfig();
+    const baseCfg: PdfStudioConfig = {
+        ...getDefaultPdfStudioConfig(),
+        signerFullName: 'Elena Vance, Chief Legal Officer',
+        signerTitleRole: 'Chief Legal Officer & General Counsel',
+        signerEmail: 'elena.vance@kivarotools.com',
+        signingReason: 'I approve and execute this binding agreement',
+        signingLocation: 'New York, NY (Verified Client-Side Session)',
+        signerInitials: 'EV',
+    };
 
     const makeSampleFile = (
         name: string,
@@ -2575,7 +2597,7 @@ export function exportBatesProductionConcordanceDat(report: ComprehensivePdfStud
     const Q = '\u00FE';
     const SEP = '\u0014';
     const wrap = (val: string) =>
-        `${Q}${sanitizeSpreadsheetCellCwe1236(val).replace(/[\r\n]+/g, ' ').replace(/\u00FE/g, '')}${Q}`;
+        `${Q}${String(val ?? '').replace(/[\r\n]+/g, ' ').replace(/\u00FE/g, '')}${Q}`;
     const headers = [
         'BEGBATES',
         'ENDBATES',

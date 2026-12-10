@@ -33,10 +33,13 @@ import {
     ChevronLeft,
     ChevronRight,
     FileSearch,
+    Copy,
 } from 'lucide-react';
 
 import {
     PDF_SIGNER_BATES_ENGINE_VERSION,
+    MAX_SINGLE_PDF_BYTES,
+    MAX_PDF_PAGES_PER_FILE,
     parseSinglePdfBytes,
     analyzeAndCompilePdfStudio,
     autoFixPdfSigningIssues,
@@ -165,7 +168,7 @@ async function stampOriginalPdfPreservingLayout(
 ): Promise<Uint8Array | null> {
     try {
         const pdfLib = await import('pdf-lib');
-        const { PDFDocument, StandardFonts, rgb, degrees } = pdfLib;
+        const { PDFDocument, StandardFonts, rgb, degrees, PDFArray, PDFName, PDFRef } = pdfLib;
         const pdfDoc = await PDFDocument.load(new Uint8Array(inputFile.rawBytes), {
             ignoreEncryption: true,
             updateMetadata: false,
@@ -224,8 +227,28 @@ async function stampOriginalPdfPreservingLayout(
             const isFirst = idx === 0;
             const isLast = idx === pages.length - 1;
 
-            // 1. Watermark overlay
+            // 1. Watermark (true background underlay by prepending watermark content stream before original /Contents, or foreground overlay)
             if (config.enableWatermark && config.watermarkText.trim()) {
+                const isUnderlay = config.watermarkLayer === 'UNDERLAY_BEHIND_TEXT';
+                let priorContentRefs: ReturnType<typeof PDFRef.of>[] | null = null;
+                if (isUnderlay) {
+                    try {
+                        const existingContents = page.node.get(PDFName.of('Contents'));
+                        if (existingContents instanceof PDFRef) {
+                            priorContentRefs = [existingContents];
+                        } else if (existingContents instanceof PDFArray) {
+                            priorContentRefs = [];
+                            for (let ci = 0; ci < existingContents.size(); ci++) {
+                                const item = existingContents.get(ci);
+                                if (item instanceof PDFRef) priorContentRefs.push(item);
+                            }
+                        }
+                        page.node.set(PDFName.of('Contents'), pdfDoc.context.obj([]));
+                    } catch {
+                        priorContentRefs = null;
+                    }
+                }
+
                 const wmText = toWinAnsiSafe(
                     expandForensicMacros(config.watermarkText, {
                         pageNumber: idx + 1,
@@ -239,11 +262,7 @@ async function stampOriginalPdfPreservingLayout(
                         timeStr: `${stampedMeta.signingTimestampIso.slice(11, 19)} UTC`,
                     })
                 );
-                const baseOpacity = Math.max(0.05, Math.min(0.85, config.watermarkOpacityPercent / 100));
-                const opacity =
-                    config.watermarkLayer === 'UNDERLAY_BEHIND_TEXT'
-                        ? Math.max(0.05, Number((baseOpacity * 0.72).toFixed(2)))
-                        : baseOpacity;
+                const opacity = Math.max(0.05, Math.min(0.85, config.watermarkOpacityPercent / 100));
                 const wmSize = Math.max(10, Math.min(48, config.watermarkFontSizePt));
 
                 if (config.watermarkLayout === 'SINGLE_TOP_BANNER') {
@@ -279,6 +298,29 @@ async function stampOriginalPdfPreservingLayout(
                                 rotate: degrees(config.watermarkRotationDeg),
                             });
                         }
+                    }
+                }
+
+                if (isUnderlay && priorContentRefs && priorContentRefs.length > 0) {
+                    try {
+                        const wmContents = page.node.get(PDFName.of('Contents'));
+                        const wmRefs: ReturnType<typeof PDFRef.of>[] = [];
+                        if (wmContents instanceof PDFRef) {
+                            wmRefs.push(wmContents);
+                        } else if (wmContents instanceof PDFArray) {
+                            for (let ci = 0; ci < wmContents.size(); ci++) {
+                                const item = wmContents.get(ci);
+                                if (item instanceof PDFRef) wmRefs.push(item);
+                            }
+                        }
+                        const fgStream = pdfDoc.context.flateStream('');
+                        const fgRef = pdfDoc.context.register(fgStream);
+                        page.node.set(
+                            PDFName.of('Contents'),
+                            pdfDoc.context.obj([...wmRefs, ...priorContentRefs, fgRef])
+                        );
+                    } catch {
+                        // Safe fallback: leave existing streams intact
                     }
                 }
             }
@@ -562,12 +604,25 @@ export default function PdfSignerBatesStudio() {
         }
     }, []);
 
+    const lastHistoryCommitRef = useRef<number>(0);
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        };
+    }, []);
+
     const updateConfigWithHistory = useCallback(
-        (updater: (prev: PdfStudioConfig) => PdfStudioConfig) => {
+        (updater: (prev: PdfStudioConfig) => PdfStudioConfig, coalesceMs = 0) => {
+            const now = Date.now();
             setConfig((prev) => {
                 const next = updater(prev);
-                setUndoStack((hist) => [...hist.slice(-19), prev]);
-                setRedoStack([]);
+                if (coalesceMs === 0 || now - lastHistoryCommitRef.current > coalesceMs) {
+                    setUndoStack((hist) => [...hist.slice(-19), prev]);
+                    setRedoStack([]);
+                    lastHistoryCommitRef.current = now;
+                }
                 return next;
             });
         },
@@ -663,6 +718,12 @@ export default function PdfSignerBatesStudio() {
     const handleExternalPdfVerify = async (fileList: FileList | null) => {
         const f = fileList?.[0];
         if (!f) return;
+        if (f.size > MAX_SINGLE_PDF_BYTES) {
+            setErrorNotice(
+                `File "${f.name}" is ${(f.size / (1024 * 1024)).toFixed(1)} MB, exceeding the 50 MB local verification limit.`
+            );
+            return;
+        }
         try {
             const ab = await f.arrayBuffer();
             const res = verifySignedPdfIntegrity(new Uint8Array(ab));
@@ -689,11 +750,30 @@ export default function PdfSignerBatesStudio() {
 
     const copyText = (text: string, id: string) => {
         if (!text) return;
-        if (typeof navigator !== 'undefined' && navigator.clipboard) {
-            void navigator.clipboard.writeText(text);
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(text).catch(() => {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+            });
+        } else if (typeof document !== 'undefined') {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
         }
         setCopiedId(id);
-        setTimeout(() => {
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
             setCopiedId((prev) => (prev === id ? null : prev));
         }, 1800);
     };
@@ -729,11 +809,19 @@ export default function PdfSignerBatesStudio() {
         if (!fileList || fileList.length === 0) return;
         const loaded: PdfInputFileItem[] = [];
         const errors: string[] = [];
+        let runningPages = files.reduce((sum, item) => sum + item.pageCount, 0);
         for (let i = 0; i < fileList.length; i++) {
             const f = fileList[i];
             try {
                 const ab = await f.arrayBuffer();
                 const parsed = parseSinglePdfBytes(new Uint8Array(ab), f.name, `${Date.now()}_${i}`);
+                if (runningPages + parsed.pageCount > MAX_PDF_PAGES_PER_FILE) {
+                    errors.push(
+                        `Skipped "${f.name}" (${parsed.pageCount} pages): total batch would exceed the ${MAX_PDF_PAGES_PER_FILE}-page browser safety limit.`
+                    );
+                    continue;
+                }
+                runningPages += parsed.pageCount;
                 loaded.push(parsed);
             } catch (err) {
                 errors.push(err instanceof Error ? err.message : `Could not parse "${f.name}" as a valid PDF.`);
@@ -775,7 +863,7 @@ export default function PdfSignerBatesStudio() {
                     ctx.putImageData(outData, 0, 0);
                     const dataUri = canvas.toDataURL('image/png');
                     setWetInkRemovedPixels(transparentPixelsCount);
-                    setConfig((prev) => ({
+                    updateConfigWithHistory((prev) => ({
                         ...prev,
                         signatureStyle: 'UPLOADED_WET_INK_PNG',
                         uploadedSignatureDataUri: dataUri,
@@ -874,31 +962,70 @@ export default function PdfSignerBatesStudio() {
         }
     };
 
-    const handleDownloadXlsx = () => {
-        const xlsxBytes = exportBatesProductionXlsx(report);
-        triggerBinaryDownload(
-            xlsxBytes,
-            'kivarotools-ediscovery-bates-production-log.xlsx',
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    const buildSynchronizedReport = async () => {
+        const upgradedFiles = await Promise.all(
+            report.stampedFiles.map((sf) => buildUnifiedStampedFile(sf))
         );
+        const primaryVerification =
+            upgradedFiles.length > 0
+                ? verifySignedPdfIntegrity(upgradedFiles[0].stampedPdfBytes)
+                : report.signatureVerification;
+        return {
+            ...report,
+            stampedFiles: upgradedFiles,
+            signatureVerification: primaryVerification,
+        };
     };
 
-    const handleDownloadCsv = () => {
-        const csv = exportBatesProductionCsv(report);
-        triggerBinaryDownload(
-            new TextEncoder().encode(csv),
-            'kivarotools-ediscovery-bates-production-log.csv',
-            'text/csv;charset=utf-8'
-        );
+    const handleDownloadXlsx = async () => {
+        if (report.stampedFiles.length === 0 || isExporting) return;
+        setIsExporting(true);
+        try {
+            const synced = await buildSynchronizedReport();
+            const xlsxBytes = exportBatesProductionXlsx(synced);
+            triggerBinaryDownload(
+                xlsxBytes,
+                'kivarotools-ediscovery-bates-production-log.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            );
+            setStatusNotice('Exported CWE-1236 safe .XLSX Bates log with exact synchronized PDF SHA-256 hashes.');
+        } finally {
+            setIsExporting(false);
+        }
     };
 
-    const handleDownloadConcordanceDat = () => {
-        const dat = exportBatesProductionConcordanceDat(report);
-        triggerBinaryDownload(
-            new TextEncoder().encode(dat),
-            'kivarotools-relativity-concordance-bates.dat',
-            'text/plain;charset=utf-8'
-        );
+    const handleDownloadCsv = async () => {
+        if (report.stampedFiles.length === 0 || isExporting) return;
+        setIsExporting(true);
+        try {
+            const synced = await buildSynchronizedReport();
+            const csv = exportBatesProductionCsv(synced);
+            triggerBinaryDownload(
+                new TextEncoder().encode(csv),
+                'kivarotools-ediscovery-bates-production-log.csv',
+                'text/csv;charset=utf-8'
+            );
+            setStatusNotice('Exported UTF-8 BOM .CSV Bates log with exact synchronized PDF SHA-256 hashes.');
+        } finally {
+            setIsExporting(false);
+        }
+    };
+
+    const handleDownloadConcordanceDat = async () => {
+        if (report.stampedFiles.length === 0 || isExporting) return;
+        setIsExporting(true);
+        try {
+            const synced = await buildSynchronizedReport();
+            const dat = exportBatesProductionConcordanceDat(synced);
+            triggerBinaryDownload(
+                new TextEncoder().encode(dat),
+                'kivarotools-relativity-concordance-bates.dat',
+                'text/plain;charset=utf-8'
+            );
+            setStatusNotice('Exported Relativity/Concordance .DAT load file with exact synchronized PDF SHA-256 hashes.');
+        } finally {
+            setIsExporting(false);
+        }
     };
 
     const handleDownloadAuditJson = async () => {
@@ -964,7 +1091,7 @@ export default function PdfSignerBatesStudio() {
     };
 
     const handleUndoLastStroke = () => {
-        setConfig((prev) => {
+        updateConfigWithHistory((prev) => {
             const nextStrokes = prev.drawnSignaturePoints.slice(0, -1);
             redrawSignaturePad(nextStrokes, padInkColor);
             return { ...prev, drawnSignaturePoints: nextStrokes };
@@ -982,7 +1109,7 @@ export default function PdfSignerBatesStudio() {
         const pt = getScaledCanvasCoords(e, canvas);
         activeStrokeRef.current = [pt];
         setIsDrawingPad(true);
-        setConfig((prev) => ({
+        updateConfigWithHistory((prev) => ({
             ...prev,
             signatureStyle: 'DRAWN_CURSIVE_VECTOR',
             drawnSignaturePoints: [...prev.drawnSignaturePoints, [pt]],
@@ -1016,7 +1143,7 @@ export default function PdfSignerBatesStudio() {
         setIsDrawingPad(false);
         const finishedStroke = [...activeStrokeRef.current];
         if (finishedStroke.length > 0) {
-            setConfig((prev) => {
+            updateConfigWithHistory((prev) => {
                 const copy = [...prev.drawnSignaturePoints];
                 if (copy.length > 0) {
                     copy[copy.length - 1] = finishedStroke;
@@ -1035,7 +1162,7 @@ export default function PdfSignerBatesStudio() {
             ctx?.clearRect(0, 0, canvas.width, canvas.height);
         }
         activeStrokeRef.current = [];
-        setConfig((prev) => ({ ...prev, drawnSignaturePoints: [] }));
+        updateConfigWithHistory((prev) => ({ ...prev, drawnSignaturePoints: [] }));
     };
 
     const activePreviewPageRec =
@@ -1089,7 +1216,7 @@ export default function PdfSignerBatesStudio() {
                         <button
                             type="button"
                             onClick={() => pdfInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white shadow-xs transition cursor-pointer"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white shadow-xs transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                         >
                             <Upload className="w-4 h-4 shrink-0" />
                             <span>Upload PDF(s)</span>
@@ -1097,11 +1224,12 @@ export default function PdfSignerBatesStudio() {
                         {isLoaded && (
                             <button
                                 type="button"
+                                disabled={!isLoaded || isExporting}
                                 onClick={() => void handleDownloadPrimaryPdf()}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition cursor-pointer"
+                                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white shadow-xs transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                             >
                                 <Download className="w-4 h-4 shrink-0" />
-                                <span>Download Stamped .PDF</span>
+                                <span>{isExporting ? 'Exporting…' : 'Download Stamped .PDF'}</span>
                             </button>
                         )}
                         <button
@@ -1164,7 +1292,7 @@ export default function PdfSignerBatesStudio() {
                                 Instant 1-Click Legal &amp; Enterprise PDF Scenarios (Click Any Preset to Load Sample PDFs &amp; Live Preview):
                             </span>
                         </div>
-                        <span className="text-[11px] font-medium text-slate-400">6 Real Binary PDF Samples</span>
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">6 Real Binary PDF Samples</span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1222,7 +1350,7 @@ export default function PdfSignerBatesStudio() {
                         <button
                             type="button"
                             onClick={() => setErrorNotice(null)}
-                            className="text-rose-700 dark:text-rose-300 hover:underline font-bold shrink-0 cursor-pointer"
+                            className="min-h-[44px] sm:min-h-[28px] px-2 text-rose-700 dark:text-rose-300 hover:underline font-bold shrink-0 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                         >
                             Dismiss
                         </button>
@@ -1238,7 +1366,7 @@ export default function PdfSignerBatesStudio() {
                         <button
                             type="button"
                             onClick={() => setStatusNotice(null)}
-                            className="text-indigo-700 dark:text-indigo-300 hover:underline font-bold shrink-0 cursor-pointer"
+                            className="min-h-[44px] sm:min-h-[28px] px-2 text-indigo-700 dark:text-indigo-300 hover:underline font-bold shrink-0 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                         >
                             Dismiss
                         </button>
@@ -1375,10 +1503,11 @@ export default function PdfSignerBatesStudio() {
                         <div className="flex flex-wrap items-center gap-2">
                             <button
                                 type="button"
+                                aria-pressed={config.enableDigitalSignature}
                                 onClick={() =>
-                                    setConfig((p) => ({ ...p, enableDigitalSignature: !p.enableDigitalSignature }))
+                                    updateConfigWithHistory((p) => ({ ...p, enableDigitalSignature: !p.enableDigitalSignature }))
                                 }
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${config.enableDigitalSignature
+                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold border transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.enableDigitalSignature
                                     ? 'bg-indigo-600 text-white border-indigo-600'
                                     : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                     }`}
@@ -1388,8 +1517,9 @@ export default function PdfSignerBatesStudio() {
 
                             <button
                                 type="button"
-                                onClick={() => setConfig((p) => ({ ...p, enableWatermark: !p.enableWatermark }))}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${config.enableWatermark
+                                aria-pressed={config.enableWatermark}
+                                onClick={() => updateConfigWithHistory((p) => ({ ...p, enableWatermark: !p.enableWatermark }))}
+                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold border transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.enableWatermark
                                     ? 'bg-indigo-600 text-white border-indigo-600'
                                     : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                     }`}
@@ -1399,10 +1529,11 @@ export default function PdfSignerBatesStudio() {
 
                             <button
                                 type="button"
+                                aria-pressed={config.enableBatesStamping}
                                 onClick={() =>
-                                    setConfig((p) => ({ ...p, enableBatesStamping: !p.enableBatesStamping }))
+                                    updateConfigWithHistory((p) => ({ ...p, enableBatesStamping: !p.enableBatesStamping }))
                                 }
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${config.enableBatesStamping
+                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold border transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.enableBatesStamping
                                     ? 'bg-indigo-600 text-white border-indigo-600'
                                     : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                     }`}
@@ -1412,13 +1543,14 @@ export default function PdfSignerBatesStudio() {
 
                             <button
                                 type="button"
+                                aria-pressed={config.enableExhibitStickerPage1}
                                 onClick={() =>
-                                    setConfig((p) => ({
+                                    updateConfigWithHistory((p) => ({
                                         ...p,
                                         enableExhibitStickerPage1: !p.enableExhibitStickerPage1,
                                     }))
                                 }
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${config.enableExhibitStickerPage1
+                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold border transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.enableExhibitStickerPage1
                                     ? 'bg-indigo-600 text-white border-indigo-600'
                                     : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                     }`}
@@ -1431,8 +1563,9 @@ export default function PdfSignerBatesStudio() {
                     {isLoaded && report.stampedFiles.length > 1 && (
                         <button
                             type="button"
+                            disabled={isExporting}
                             onClick={() => void handleDownloadBatchZip()}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition shrink-0 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition motion-reduce:transition-none shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                         >
                             <Archive className="w-3.5 h-3.5" />
                             <span>Download Batch .ZIP ({report.stampedFiles.length} PDFs)</span>
@@ -1519,7 +1652,7 @@ export default function PdfSignerBatesStudio() {
                                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 space-y-1.5">
                                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
                                         <span>Batch Queue ({files.length} {files.length === 1 ? 'File' : 'Files'})</span>
-                                        <span className="font-mono text-[10px] text-slate-400">Reorder to adjust Bates sequence</span>
+                                        <span className="font-mono text-[10px] text-slate-600 dark:text-slate-400">Reorder to adjust Bates sequence</span>
                                     </div>
                                     <ul className="space-y-1 max-h-36 overflow-y-auto">
                                         {files.map((f, fIdx) => {
@@ -1546,7 +1679,7 @@ export default function PdfSignerBatesStudio() {
                                                             onClick={() => handleMoveFile(fIdx, -1)}
                                                             disabled={fIdx === 0}
                                                             aria-label={`Move ${f.fileName} up in batch order`}
-                                                            className="min-h-[36px] min-w-[36px] sm:min-h-[26px] sm:min-w-[26px] inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                            className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                         >
                                                             <ArrowUp className="w-3 h-3" />
                                                         </button>
@@ -1555,7 +1688,7 @@ export default function PdfSignerBatesStudio() {
                                                             onClick={() => handleMoveFile(fIdx, 1)}
                                                             disabled={fIdx === files.length - 1}
                                                             aria-label={`Move ${f.fileName} down in batch order`}
-                                                            className="min-h-[36px] min-w-[36px] sm:min-h-[26px] sm:min-w-[26px] inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                            className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                         >
                                                             <ArrowDown className="w-3 h-3" />
                                                         </button>
@@ -1563,7 +1696,7 @@ export default function PdfSignerBatesStudio() {
                                                             type="button"
                                                             onClick={() => handleRemoveFile(f.id)}
                                                             aria-label={`Remove ${f.fileName} from batch`}
-                                                            className="min-h-[36px] min-w-[36px] sm:min-h-[26px] sm:min-w-[26px] inline-flex items-center justify-center rounded border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                                                            className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                                                         >
                                                             <Trash2 className="w-3 h-3" />
                                                         </button>
@@ -1603,7 +1736,7 @@ export default function PdfSignerBatesStudio() {
                                                     previewPageIndex: Number(e.target.value),
                                                 }))
                                             }
-                                            className="min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-base sm:text-xs font-mono font-bold bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                            className="min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-base sm:text-base sm:text-xs font-mono font-bold bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         >
                                             {report.pageBatesIndex.map((pgRec, idx) => (
                                                 <option key={pgRec.globalPageNumber} value={idx}>
@@ -1686,13 +1819,11 @@ export default function PdfSignerBatesStudio() {
                                     <span>A. Legal Bates Numbering, Shrink-to-Fit &amp; Court Exhibit Sticker</span>
                                 </span>
                                 <div className="flex flex-wrap items-center gap-3">
-                                    <label className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer">
+                                    <label htmlFor="kivaro-pdf-field-1" className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer">
                                         <input
                                             type="checkbox"
                                             checked={config.shrinkPageToFitSafeMargins}
-                                            onChange={(e) =>
-                                                setConfig((p) => ({ ...p, shrinkPageToFitSafeMargins: e.target.checked }))
-                                            }
+                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, shrinkPageToFitSafeMargins: e.target.checked }), 600)}
                                             className="rounded accent-emerald-600"
                                         />
                                         <span>Shrink Page 94% (Margin Safe)</span>
@@ -1701,9 +1832,7 @@ export default function PdfSignerBatesStudio() {
                                         <input
                                             type="checkbox"
                                             checked={config.skipFirstCoverPageForBates}
-                                            onChange={(e) =>
-                                                setConfig((p) => ({ ...p, skipFirstCoverPageForBates: e.target.checked }))
-                                            }
+                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, skipFirstCoverPageForBates: e.target.checked }), 600)}
                                             className="rounded accent-indigo-600"
                                         />
                                         <span>Skip Cover Page 1</span>
@@ -1713,73 +1842,73 @@ export default function PdfSignerBatesStudio() {
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-bates-prefix" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Bates Prefix &amp; Suffix
                                     </label>
                                     <div className="flex gap-1.5">
                                         <input
                                             type="text"
-                                            value={config.batesPrefix}
-                                            onChange={(e) => setConfig((p) => ({ ...p, batesPrefix: e.target.value }))}
+                                            id="kivaro-bates-prefix" aria-label="Bates prefix" value={config.batesPrefix}
+                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, batesPrefix: e.target.value }), 600)}
                                             placeholder="Prefix (ACME-)"
-                                            className="w-2/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono"
+                                            className="w-2/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         />
                                         <input
                                             type="text"
-                                            value={config.batesSuffix}
-                                            onChange={(e) => setConfig((p) => ({ ...p, batesSuffix: e.target.value }))}
+                                            aria-label="Bates suffix" value={config.batesSuffix}
+                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, batesSuffix: e.target.value }), 600)}
                                             placeholder="Suffix"
                                             title="Optional Bates suffix (e.g. -CONF)"
-                                            className="w-1/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono"
+                                            className="w-1/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         />
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-bates-start" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Start # &amp; Zero-Pad Digits
                                     </label>
                                     <div className="flex gap-1.5">
                                         <input
                                             type="number"
                                             min={1}
-                                            value={config.batesStartNumber}
+                                            id="kivaro-bates-start" aria-label="Bates start number" value={config.batesStartNumber}
                                             onChange={(e) =>
-                                                setConfig((p) => ({
+                                                updateConfigWithHistory((p) => ({
                                                     ...p,
                                                     batesStartNumber: Math.max(1, Number(e.target.value) || 1),
                                                 }))
                                             }
-                                            className="w-1/2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono"
+                                            className="w-1/2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         />
                                         <input
                                             type="number"
                                             min={1}
                                             max={12}
-                                            value={config.batesZeroPadDigits}
+                                            aria-label="Bates zero-pad digits" value={config.batesZeroPadDigits}
                                             onChange={(e) =>
-                                                setConfig((p) => ({
+                                                updateConfigWithHistory((p) => ({
                                                     ...p,
                                                     batesZeroPadDigits: Math.max(1, Math.min(12, Number(e.target.value) || 6)),
                                                 }))
                                             }
                                             title="Zero-padding digits (e.g. 6 -> 000001)"
-                                            className="w-1/2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono"
+                                            className="w-1/2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         />
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-1" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Stamp Position (6-Zone)
                                     </label>
-                                    <select
+                                    <select id="kivaro-pdf-field-1"
                                         value={config.batesPosition}
                                         onChange={(e) =>
-                                            setConfig((p) => ({
+                                            updateConfigWithHistory((p) => ({
                                                 ...p,
                                                 batesPosition: e.target.value as BatesStampPosition,
                                             }))
                                         }
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5"
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     >
                                         {BATES_POSITIONS.map((pos) => (
                                             <option key={pos.id} value={pos.id}>
@@ -1792,42 +1921,36 @@ export default function PdfSignerBatesStudio() {
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-2" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Page 1 Court Exhibit Sticker &amp; Case No.
                                     </label>
                                     <div className="flex gap-1.5">
                                         <input
                                             type="text"
-                                            value={config.exhibitStickerLabel}
-                                            onChange={(e) =>
-                                                setConfig((p) => ({ ...p, exhibitStickerLabel: e.target.value }))
-                                            }
+                                            aria-label="Exhibit sticker label" value={config.exhibitStickerLabel}
+                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, exhibitStickerLabel: e.target.value }), 600)}
                                             placeholder="EXHIBIT A"
-                                            className="w-2/5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono font-bold"
+                                            className="w-2/5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono font-bold text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         />
                                         <input
                                             type="text"
-                                            value={config.exhibitCaseNumber}
-                                            onChange={(e) =>
-                                                setConfig((p) => ({ ...p, exhibitCaseNumber: e.target.value }))
-                                            }
+                                            aria-label="Exhibit case number" value={config.exhibitCaseNumber}
+                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, exhibitCaseNumber: e.target.value }), 600)}
                                             placeholder="Case No. 2026-CV-04918"
-                                            className="w-3/5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono"
+                                            className="w-3/5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         />
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-2" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Protective Order / Confidentiality Footer
                                     </label>
-                                    <input
+                                    <input id="kivaro-pdf-field-2"
                                         type="text"
                                         value={config.confidentialityFooterText}
-                                        onChange={(e) =>
-                                            setConfig((p) => ({ ...p, confidentialityFooterText: e.target.value }))
-                                        }
+                                        onChange={(e) => updateConfigWithHistory((p) => ({ ...p, confidentialityFooterText: e.target.value }), 600)}
                                         placeholder="CONFIDENTIAL — SUBJECT TO PROTECTIVE ORDER"
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-mono"
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-mono text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     />
                                 </div>
                             </div>
@@ -1847,7 +1970,7 @@ export default function PdfSignerBatesStudio() {
                                                 key={macro}
                                                 type="button"
                                                 onClick={() =>
-                                                    setConfig((p) => ({
+                                                    updateConfigWithHistory((p) => ({
                                                         ...p,
                                                         watermarkText: `${p.watermarkText} • ${macro}`,
                                                     }))
@@ -1863,45 +1986,43 @@ export default function PdfSignerBatesStudio() {
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-3" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Watermark Template (Supports Dynamic Macros)
                                     </label>
-                                    <input
+                                    <input id="kivaro-pdf-field-3"
                                         type="text"
                                         value={config.watermarkText}
-                                        onChange={(e) => setConfig((p) => ({ ...p, watermarkText: e.target.value }))}
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-mono"
+                                        onChange={(e) => updateConfigWithHistory((p) => ({ ...p, watermarkText: e.target.value }), 600)}
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-mono text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-4" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Data-Room Recipient (<code>{'{{RECIPIENT}}'}</code>)
                                     </label>
-                                    <input
+                                    <input id="kivaro-pdf-field-4"
                                         type="text"
                                         value={config.watermarkRecipientName}
-                                        onChange={(e) =>
-                                            setConfig((p) => ({ ...p, watermarkRecipientName: e.target.value }))
-                                        }
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                                        onChange={(e) => updateConfigWithHistory((p) => ({ ...p, watermarkRecipientName: e.target.value }), 600)}
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     />
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-5" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Grid Layout Mode
                                     </label>
-                                    <select
+                                    <select id="kivaro-pdf-field-5"
                                         value={config.watermarkLayout}
                                         onChange={(e) =>
-                                            setConfig((p) => ({
+                                            updateConfigWithHistory((p) => ({
                                                 ...p,
                                                 watermarkLayout: e.target.value as WatermarkLayoutMode,
                                             }))
                                         }
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5"
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     >
                                         <option value="TILED_DIAGONAL_GRID">Tiled 3x4 Grid (Anti-Crop)</option>
                                         <option value="SINGLE_CENTER">Single Diagonal Center</option>
@@ -1910,18 +2031,18 @@ export default function PdfSignerBatesStudio() {
                                 </div>
 
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-6" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Z-Order Layer (PDF Stream)
                                     </label>
-                                    <select
+                                    <select id="kivaro-pdf-field-6"
                                         value={config.watermarkLayer}
                                         onChange={(e) =>
-                                            setConfig((p) => ({
+                                            updateConfigWithHistory((p) => ({
                                                 ...p,
                                                 watermarkLayer: e.target.value as WatermarkLayerPosition,
                                             }))
                                         }
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5"
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     >
                                         <option value="UNDERLAY_BEHIND_TEXT">Underlay (Behind Text)</option>
                                         <option value="OVERLAY_OVER_TEXT">Overlay (Over Text)</option>
@@ -1929,7 +2050,7 @@ export default function PdfSignerBatesStudio() {
                                 </div>
 
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-7" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Opacity ({config.watermarkOpacityPercent}%) &amp; Angle ({config.watermarkRotationDeg}°)
                                     </label>
                                     <div className="flex items-center gap-1.5">
@@ -1939,7 +2060,7 @@ export default function PdfSignerBatesStudio() {
                                             max={95}
                                             value={config.watermarkOpacityPercent}
                                             onChange={(e) =>
-                                                setConfig((p) => ({
+                                                updateConfigWithHistory((p) => ({
                                                     ...p,
                                                     watermarkOpacityPercent: Number(e.target.value) || 22,
                                                 }))
@@ -1951,15 +2072,15 @@ export default function PdfSignerBatesStudio() {
                                             type="number"
                                             min={-90}
                                             max={90}
-                                            value={config.watermarkRotationDeg}
+                                            aria-label="Watermark rotation degrees" value={config.watermarkRotationDeg}
                                             onChange={(e) =>
-                                                setConfig((p) => ({
+                                                updateConfigWithHistory((p) => ({
                                                     ...p,
                                                     watermarkRotationDeg: Math.max(-90, Math.min(90, Number(e.target.value) || 0)),
                                                 }))
                                             }
                                             title="Watermark rotation angle (-90° to +90°)"
-                                            className="w-2/5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-1.5 py-1 font-mono text-center"
+                                            className="w-2/5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-1.5 py-1 font-mono text-center text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         />
                                     </div>
                                 </div>
@@ -1978,9 +2099,7 @@ export default function PdfSignerBatesStudio() {
                                         <input
                                             type="checkbox"
                                             checked={config.initialAllPages}
-                                            onChange={(e) =>
-                                                setConfig((p) => ({ ...p, initialAllPages: e.target.checked }))
-                                            }
+                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, initialAllPages: e.target.checked }), 600)}
                                             className="rounded accent-emerald-600"
                                         />
                                         <span>Initial Pages ({config.signerInitials})</span>
@@ -1990,7 +2109,7 @@ export default function PdfSignerBatesStudio() {
                                             type="checkbox"
                                             checked={config.appendAuditCertificatePage}
                                             onChange={(e) =>
-                                                setConfig((p) => ({
+                                                updateConfigWithHistory((p) => ({
                                                     ...p,
                                                     appendAuditCertificatePage: e.target.checked,
                                                 }))
@@ -2004,7 +2123,7 @@ export default function PdfSignerBatesStudio() {
                                             type="checkbox"
                                             checked={config.flattenFormFieldsAndAnnotations}
                                             onChange={(e) =>
-                                                setConfig((p) => ({
+                                                updateConfigWithHistory((p) => ({
                                                     ...p,
                                                     flattenFormFieldsAndAnnotations: e.target.checked,
                                                 }))
@@ -2018,7 +2137,7 @@ export default function PdfSignerBatesStudio() {
                                             type="checkbox"
                                             checked={config.scrubDocumentInfoMetadata}
                                             onChange={(e) =>
-                                                setConfig((p) => ({
+                                                updateConfigWithHistory((p) => ({
                                                     ...p,
                                                     scrubDocumentInfoMetadata: e.target.checked,
                                                 }))
@@ -2032,54 +2151,54 @@ export default function PdfSignerBatesStudio() {
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-7" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Signer Full Name
                                     </label>
-                                    <input
+                                    <input id="kivaro-pdf-field-7"
                                         type="text"
                                         value={config.signerFullName}
-                                        onChange={(e) => setConfig((p) => ({ ...p, signerFullName: e.target.value }))}
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                                        onChange={(e) => updateConfigWithHistory((p) => ({ ...p, signerFullName: e.target.value }), 600)}
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-8" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Signing Reason (<code>/Reason</code>)
                                     </label>
-                                    <input
+                                    <input id="kivaro-pdf-field-8"
                                         type="text"
                                         value={config.signingReason}
-                                        onChange={(e) => setConfig((p) => ({ ...p, signingReason: e.target.value }))}
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                                        onChange={(e) => updateConfigWithHistory((p) => ({ ...p, signingReason: e.target.value }), 600)}
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-9" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Jurisdiction / Location (<code>/Location</code>)
                                     </label>
-                                    <input
+                                    <input id="kivaro-pdf-field-9"
                                         type="text"
                                         value={config.signingLocation}
-                                        onChange={(e) => setConfig((p) => ({ ...p, signingLocation: e.target.value }))}
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                                        onChange={(e) => updateConfigWithHistory((p) => ({ ...p, signingLocation: e.target.value }), 600)}
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     />
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-10" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Visual Signature &amp; Seal Style
                                     </label>
-                                    <select
+                                    <select id="kivaro-pdf-field-10"
                                         value={config.signatureStyle}
                                         onChange={(e) =>
-                                            setConfig((p) => ({
+                                            updateConfigWithHistory((p) => ({
                                                 ...p,
                                                 signatureStyle: e.target.value as SignatureVisualStyle,
                                             }))
                                         }
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     >
                                         <option value="DRAWN_CURSIVE_VECTOR">Handwritten Cursive Vector</option>
                                         <option value="CORPORATE_ROUND_SEAL">Official Corporate Round Seal</option>
@@ -2089,18 +2208,18 @@ export default function PdfSignerBatesStudio() {
                                 </div>
 
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-pdf-field-11" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Full Signature Page Placement
                                     </label>
-                                    <select
+                                    <select id="kivaro-pdf-field-11"
                                         value={config.signaturePlacement}
                                         onChange={(e) =>
-                                            setConfig((p) => ({
+                                            updateConfigWithHistory((p) => ({
                                                 ...p,
                                                 signaturePlacement: e.target.value as SignaturePagePlacement,
                                             }))
                                         }
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     >
                                         <option value="LAST_PAGE_ONLY">Final Execution Page Only (+ Initials)</option>
                                         <option value="FIRST_PAGE_ONLY">First Cover Page Only</option>
@@ -2109,21 +2228,21 @@ export default function PdfSignerBatesStudio() {
                                 </div>
 
                                 <div>
-                                    <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-sig-color" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Stamp Ink Color &amp; Initials
                                     </label>
                                     <div className="flex gap-1.5">
                                         <select
-                                            value={config.signatureColor}
+                                            id="kivaro-sig-color" aria-label="Signature stamp ink color" value={config.signatureColor}
                                             onChange={(e) => {
                                                 const col = e.target.value as StampColorPreset;
-                                                setConfig((p) => ({
+                                                updateConfigWithHistory((p) => ({
                                                     ...p,
                                                     signatureColor: col,
                                                     batesColor: col,
                                                 }));
                                             }}
-                                            className="w-2/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5"
+                                            className="w-2/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         >
                                             {STAMP_COLORS.map((sc) => (
                                                 <option key={sc.id} value={sc.id}>
@@ -2134,13 +2253,11 @@ export default function PdfSignerBatesStudio() {
                                         <input
                                             type="text"
                                             maxLength={5}
-                                            value={config.signerInitials}
-                                            onChange={(e) =>
-                                                setConfig((p) => ({ ...p, signerInitials: e.target.value }))
-                                            }
+                                            aria-label="Signer initials" value={config.signerInitials}
+                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, signerInitials: e.target.value }), 600)}
                                             placeholder="EV"
                                             title="Signer Initials for Intermediate Pages"
-                                            className="w-1/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono text-center"
+                                            className="w-1/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono text-center text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         />
                                     </div>
                                 </div>
@@ -2249,12 +2366,33 @@ export default function PdfSignerBatesStudio() {
                 <div
                     role="tablist"
                     aria-label="PDF Studio Deep Inspection Tabs"
+                    onKeyDown={(e) => {
+                        const order: PdfStudioDeepTab[] = [
+                            'signature_pad_seal',
+                            'bates_batch_index',
+                            'compliance_linter_12',
+                            'byterange_sha256_verifier',
+                            'ediscovery_audit_exports',
+                        ];
+                        const cur = order.indexOf(activeDeepTab);
+                        let nextIdx = cur;
+                        if (e.key === 'ArrowRight') nextIdx = (cur + 1) % order.length;
+                        else if (e.key === 'ArrowLeft') nextIdx = (cur - 1 + order.length) % order.length;
+                        else if (e.key === 'Home') nextIdx = 0;
+                        else if (e.key === 'End') nextIdx = order.length - 1;
+                        else return;
+                        e.preventDefault();
+                        const nextTab = order[nextIdx];
+                        setActiveDeepTab(nextTab);
+                        document.getElementById(`tab-${nextTab}`)?.focus();
+                    }}
                     className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2 flex flex-wrap gap-1.5"
                 >
                     <button
                         type="button"
                         role="tab"
                         id="tab-signature_pad_seal"
+                        tabIndex={activeDeepTab === 'signature_pad_seal' ? 0 : -1}
                         aria-selected={activeDeepTab === 'signature_pad_seal'}
                         aria-controls="panel-signature_pad_seal"
                         onClick={() => setActiveDeepTab('signature_pad_seal')}
@@ -2271,6 +2409,7 @@ export default function PdfSignerBatesStudio() {
                         type="button"
                         role="tab"
                         id="tab-bates_batch_index"
+                        tabIndex={activeDeepTab === 'bates_batch_index' ? 0 : -1}
                         aria-selected={activeDeepTab === 'bates_batch_index'}
                         aria-controls="panel-bates_batch_index"
                         onClick={() => setActiveDeepTab('bates_batch_index')}
@@ -2287,6 +2426,7 @@ export default function PdfSignerBatesStudio() {
                         type="button"
                         role="tab"
                         id="tab-compliance_linter_12"
+                        tabIndex={activeDeepTab === 'compliance_linter_12' ? 0 : -1}
                         aria-selected={activeDeepTab === 'compliance_linter_12'}
                         aria-controls="panel-compliance_linter_12"
                         onClick={() => setActiveDeepTab('compliance_linter_12')}
@@ -2303,6 +2443,7 @@ export default function PdfSignerBatesStudio() {
                         type="button"
                         role="tab"
                         id="tab-byterange_sha256_verifier"
+                        tabIndex={activeDeepTab === 'byterange_sha256_verifier' ? 0 : -1}
                         aria-selected={activeDeepTab === 'byterange_sha256_verifier'}
                         aria-controls="panel-byterange_sha256_verifier"
                         onClick={() => setActiveDeepTab('byterange_sha256_verifier')}
@@ -2319,6 +2460,7 @@ export default function PdfSignerBatesStudio() {
                         type="button"
                         role="tab"
                         id="tab-ediscovery_audit_exports"
+                        tabIndex={activeDeepTab === 'ediscovery_audit_exports' ? 0 : -1}
                         aria-selected={activeDeepTab === 'ediscovery_audit_exports'}
                         aria-controls="panel-ediscovery_audit_exports"
                         onClick={() => setActiveDeepTab('ediscovery_audit_exports')}
@@ -2332,7 +2474,7 @@ export default function PdfSignerBatesStudio() {
                     </button>
                 </div>
 
-                <div role="tabpanel" id={`panel-${activeDeepTab}`} aria-labelledby={`tab-${activeDeepTab}`} className="p-4 sm:p-6 space-y-5">
+                <div role="tabpanel" tabIndex={0} id={`panel-${activeDeepTab}`} aria-labelledby={`tab-${activeDeepTab}`} className="p-4 sm:p-6 space-y-5">
                     {/* ====================================================================
               TAB 1: INTERACTIVE SIGNATURE PAD & WET-INK BACKGROUND REMOVER
               ==================================================================== */}
@@ -2347,9 +2489,9 @@ export default function PdfSignerBatesStudio() {
                                         <div className="inline-flex items-center gap-1" role="group" aria-label="Signature ink color">
                                             {(
                                                 [
-                                                    { hex: '#1e3a8a', label: 'Navy' },
-                                                    { hex: '#0f172a', label: 'Black' },
-                                                    { hex: '#991b1b', label: 'Crimson' },
+                                                    { hex: '#1e3a8a', label: 'Navy', preset: 'NAVY_BLUE' as StampColorPreset },
+                                                    { hex: '#0f172a', label: 'Black', preset: 'JET_BLACK' as StampColorPreset },
+                                                    { hex: '#991b1b', label: 'Crimson', preset: 'CRIMSON_RED' as StampColorPreset },
                                                 ] as const
                                             ).map((ink) => (
                                                 <button
@@ -2360,13 +2502,18 @@ export default function PdfSignerBatesStudio() {
                                                     onClick={() => {
                                                         setPadInkColor(ink.hex);
                                                         redrawSignaturePad(config.drawnSignaturePoints, ink.hex);
+                                                        updateConfigWithHistory((prev) => ({ ...prev, signatureColor: ink.preset }));
                                                     }}
-                                                    style={{ backgroundColor: ink.hex }}
-                                                    className={`w-5 h-5 rounded-full border-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${padInkColor === ink.hex
-                                                            ? 'border-indigo-500 scale-110'
-                                                            : 'border-white dark:border-slate-700'
-                                                        }`}
-                                                />
+                                                    className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                >
+                                                    <span
+                                                        style={{ backgroundColor: ink.hex }}
+                                                        className={`w-5 h-5 rounded-full border-2 block ${padInkColor === ink.hex
+                                                                ? 'border-indigo-500 scale-110'
+                                                                : 'border-white dark:border-slate-700'
+                                                            }`}
+                                                    />
+                                                </button>
                                             ))}
                                         </div>
                                         <button
@@ -2613,8 +2760,9 @@ export default function PdfSignerBatesStudio() {
                                     {isLoaded && config.enableDigitalSignature && (
                                         <button
                                             type="button"
+                                            aria-pressed={simulateTamperTest}
                                             onClick={() => setSimulateTamperTest((prev) => !prev)}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${simulateTamperTest
+                                            className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${simulateTamperTest
                                                 ? 'bg-emerald-600 text-white'
                                                 : 'bg-rose-600 hover:bg-rose-500 text-white'
                                                 }`}
@@ -2653,9 +2801,21 @@ export default function PdfSignerBatesStudio() {
                                             {activeVerification.signerName} ({activeVerification.signingLocation})
                                         </span>
                                     </div>
-                                    <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
-                                        <span className="text-slate-500 block">Computed /ByteRange SHA-256 Digest</span>
-                                        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 break-all">
+                                    <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800 space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-slate-500 block">Computed /ByteRange SHA-256 Digest</span>
+                                            {activeVerification.computedByteRangeSha256Hex && activeVerification.computedByteRangeSha256Hex !== '0' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => copyText(activeVerification.computedByteRangeSha256Hex, 'verifier_sha256')}
+                                                    className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[26px] px-2.5 sm:px-2 py-1 sm:py-0.5 rounded border border-slate-200 dark:border-slate-700 text-xs sm:text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                >
+                                                    <Copy className="w-3 h-3" />
+                                                    <span>{copiedId === 'verifier_sha256' ? 'Copied!' : 'Copy'}</span>
+                                                </button>
+                                            )}
+                                        </div>
+                                        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 break-all block">
                                             {activeVerification.computedByteRangeSha256Hex}
                                         </span>
                                     </div>
@@ -2722,8 +2882,8 @@ export default function PdfSignerBatesStudio() {
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadPrimaryPdf()}
-                                disabled={!isLoaded}
-                                className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 p-4 text-left hover:border-indigo-500 disabled:opacity-40 transition cursor-pointer space-y-1"
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 p-4 text-left hover:border-indigo-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-indigo-900 dark:text-indigo-200">
                                     <Download className="w-4 h-4 text-indigo-600 shrink-0" />
@@ -2737,8 +2897,8 @@ export default function PdfSignerBatesStudio() {
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadBatchZip()}
-                                disabled={!isLoaded}
-                                className="rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/70 dark:bg-purple-950/40 p-4 text-left hover:border-purple-500 disabled:opacity-40 transition cursor-pointer space-y-1"
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/70 dark:bg-purple-950/40 p-4 text-left hover:border-purple-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-purple-900 dark:text-purple-200">
                                     <Archive className="w-4 h-4 text-purple-600 shrink-0" />
@@ -2751,9 +2911,9 @@ export default function PdfSignerBatesStudio() {
 
                             <button
                                 type="button"
-                                onClick={handleDownloadXlsx}
-                                disabled={!isLoaded}
-                                className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 p-4 text-left hover:border-emerald-500 disabled:opacity-40 transition cursor-pointer space-y-1"
+                                onClick={() => void handleDownloadXlsx()}
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 p-4 text-left hover:border-emerald-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
                                     <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -2766,9 +2926,9 @@ export default function PdfSignerBatesStudio() {
 
                             <button
                                 type="button"
-                                onClick={handleDownloadCsv}
-                                disabled={!isLoaded}
-                                className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/40 p-4 text-left hover:border-sky-500 disabled:opacity-40 transition cursor-pointer space-y-1"
+                                onClick={() => void handleDownloadCsv()}
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/40 p-4 text-left hover:border-sky-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-sky-900 dark:text-sky-200">
                                     <FileText className="w-4 h-4 text-sky-600 shrink-0" />
@@ -2781,8 +2941,8 @@ export default function PdfSignerBatesStudio() {
 
                             <button
                                 type="button"
-                                onClick={handleDownloadConcordanceDat}
-                                disabled={!isLoaded}
+                                onClick={() => void handleDownloadConcordanceDat()}
+                                disabled={!isLoaded || isExporting}
                                 className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/40 p-4 text-left hover:border-amber-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
@@ -2836,7 +2996,7 @@ export default function PdfSignerBatesStudio() {
                     </p>
                     <p>
                         <strong>Cryptographic Sealing &amp; eDiscovery Scope:</strong> The engine embeds an ISO 32000-1{' '}
-                        <code>/Type /Sig</code> dictionary with <code>/SubFilter /adbe.pkcs7.detached</code>,{' '}
+                        <code>/Type /Sig</code> dictionary with <code>/SubFilter /Kivaro.SHA256.IntegritySeal</code>,{' '}
                         <code>/ByteRange</code> coverage, and SHA-256 document digests for tamper-evidence. For regulated statutory
                         notarization requiring a hardware USB token or cloud HSM (Qualified Trust Service Provider), verify your
                         jurisdiction&apos;s certificate authority rules.
