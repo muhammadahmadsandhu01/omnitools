@@ -1819,7 +1819,7 @@ export default function PdfSignerBatesStudio() {
                                     <span>A. Legal Bates Numbering, Shrink-to-Fit &amp; Court Exhibit Sticker</span>
                                 </span>
                                 <div className="flex flex-wrap items-center gap-3">
-                                    <label htmlFor="kivaro-pdf-field-1" className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer">
+                                    <label className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer">
                                         <input
                                             type="checkbox"
                                             checked={config.shrinkPageToFitSafeMargins}
@@ -1921,13 +1921,13 @@ export default function PdfSignerBatesStudio() {
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <div>
-                                    <label htmlFor="kivaro-pdf-field-2" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-exhibit-label" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Page 1 Court Exhibit Sticker &amp; Case No.
                                     </label>
                                     <div className="flex gap-1.5">
                                         <input
                                             type="text"
-                                            aria-label="Exhibit sticker label" value={config.exhibitStickerLabel}
+                                            id="kivaro-exhibit-label" aria-label="Exhibit sticker label" value={config.exhibitStickerLabel}
                                             onChange={(e) => updateConfigWithHistory((p) => ({ ...p, exhibitStickerLabel: e.target.value }), 600)}
                                             placeholder="EXHIBIT A"
                                             className="w-2/5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-mono font-bold text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
@@ -1975,7 +1975,7 @@ export default function PdfSignerBatesStudio() {
                                                         watermarkText: `${p.watermarkText} • ${macro}`,
                                                     }))
                                                 }
-                                                className="px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-300 font-mono text-[10px] cursor-pointer"
+                                                className="min-h-[44px] sm:min-h-[24px] px-2.5 sm:px-1.5 py-1 sm:py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-300 font-mono text-[10px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                             >
                                                 +{macro}
                                             </button>
@@ -2050,7 +2050,7 @@ export default function PdfSignerBatesStudio() {
                                 </div>
 
                                 <div>
-                                    <label htmlFor="kivaro-pdf-field-7" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="kivaro-wm-opacity" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                         Opacity ({config.watermarkOpacityPercent}%) &amp; Angle ({config.watermarkRotationDeg}°)
                                     </label>
                                     <div className="flex items-center gap-1.5">
@@ -2065,7 +2065,7 @@ export default function PdfSignerBatesStudio() {
                                                     watermarkOpacityPercent: Number(e.target.value) || 22,
                                                 }))
                                             }
-                                            title="Watermark opacity (%)"
+                                            id="kivaro-wm-opacity" aria-label="Watermark opacity percentage" title="Watermark opacity (%)"
                                             className="w-3/5 accent-violet-600 cursor-pointer"
                                         />
                                         <input
@@ -2520,7 +2520,7 @@ export default function PdfSignerBatesStudio() {
                                             type="button"
                                             onClick={handleUndoLastStroke}
                                             disabled={config.drawnSignaturePoints.length === 0}
-                                            className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:underline font-semibold disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2 text-slate-600 dark:text-slate-300 hover:underline font-semibold disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
                                         >
                                             <Undo2 className="w-3.5 h-3.5" />
                                             <span>Undo Stroke</span>
@@ -2528,7 +2528,7 @@ export default function PdfSignerBatesStudio() {
                                         <button
                                             type="button"
                                             onClick={handleClearSignaturePad}
-                                            className="inline-flex items-center gap-1 text-rose-600 hover:underline font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded"
+                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2 text-rose-600 hover:underline font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded"
                                         >
                                             <Trash2 className="w-3.5 h-3.5" />
                                             <span>Clear Pad</span>
@@ -2570,7 +2570,7 @@ export default function PdfSignerBatesStudio() {
                                 <button
                                     type="button"
                                     onClick={() => sigImgInputRef.current?.click()}
-                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                 >
                                     <Upload className="w-3.5 h-3.5" />
                                     <span>Upload Signature PNG / JPG (Auto-Transparent)</span>

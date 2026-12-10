@@ -1181,10 +1181,10 @@ export function compileStampedPdfBatch(
                 fgOps.push(
                     'q',
                     '0.96 0.98 1.00 rg',
-                    '340 48 236 86 re f',
+                    `${Math.max(36, pageW - 272)} 48 236 86 re f`,
                     `${sgR} ${sgG} ${sgB} RG`,
                     '1.2 w',
-                    '340 48 236 86 re S',
+                    `${Math.max(36, pageW - 272)} 48 236 86 re S`,
                     ...strokeOps,
                     `${sgR} ${sgG} ${sgB} rg`,
                     'BT',
