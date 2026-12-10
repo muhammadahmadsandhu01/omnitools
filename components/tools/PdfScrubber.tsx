@@ -399,12 +399,16 @@ export default function PdfScrubber() {
     });
     const dispatcherRef = useRef<PdfScrubberWorkerDispatcher | null>(null);
     const originalPdfBytesRef = useRef<Uint8Array | null>(null);
+    const copyTimerRef = useRef<number | null>(null);
     const [isBurningFlattenedPdf, setIsBurningFlattenedPdf] = useState<boolean>(false);
 
     useEffect(() => {
         dispatcherRef.current = createPdfScrubberWorkerDispatcher();
         return () => {
             dispatcherRef.current?.dispose();
+            if (copyTimerRef.current !== null) {
+                window.clearTimeout(copyTimerRef.current);
+            }
         };
     }, []);
 
@@ -510,7 +514,7 @@ export default function PdfScrubber() {
         if (!parsed) return;
         const onKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement | null;
-            if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+            if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
                 return;
             }
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -783,10 +787,25 @@ export default function PdfScrubber() {
     const handleAddCustomPatternMatch = () => {
         if (!parsed || !customPatternInput.trim()) return;
         const term = customPatternInput.trim();
+        if (term.length > 200) {
+            setErrorMessage('Custom pattern is too long (maximum 200 characters).');
+            return;
+        }
         let matcher: RegExp;
         try {
             const flags = customPatternCaseSensitive ? 'g' : 'gi';
             if (customPatternIsRegex) {
+                // ReDoS guard: reject nested quantifiers, repeated quantified groups, and quantified backreferences
+                const hasNestedQuantifier =
+                    /\([^)]*(?:[+*]|\{\d+,\d*\})[^)]*\)\s*(?:[+*?]|\{\d+)/.test(term) ||
+                    /(?:[+*]|\{\d+,\d*\})\s*(?:[+*]|\{\d+)/.test(term) ||
+                    /\\[1-9]\s*(?:[+*]|\{\d+)/.test(term);
+                if (hasNestedQuantifier) {
+                    setErrorMessage(
+                        'Rejected unsafe regex pattern (nested or catastrophic quantifiers are blocked to prevent browser freezes).'
+                    );
+                    return;
+                }
                 matcher = new RegExp(term, flags);
             } else {
                 const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1094,6 +1113,10 @@ export default function PdfScrubber() {
                     setStatusBanner('Downloaded & verified True Pixel-Flattened PDF (logos & layout preserved, zero selectable text under redactions, SHA-256 synced).');
                     return;
                 }
+                setErrorMessage(
+                    'Mode A pixel burn-in rasterization could not complete (PDF.js renderer unavailable for this file). Download aborted so an unflattened vector PDF is not silently exported; switch to Mode B (Surgical Vector CDR) if you want a clean vector export.'
+                );
+                return;
             } finally {
                 setIsBurningFlattenedPdf(false);
             }
@@ -1131,12 +1154,39 @@ export default function PdfScrubber() {
     };
 
     const handleCopySha256 = async (value: string, kind: 'input' | 'output') => {
+        let copied = false;
         try {
-            await navigator.clipboard.writeText(value);
-            setCopiedHashKind(kind);
-            window.setTimeout(() => setCopiedHashKind((prev) => (prev === kind ? null : prev)), 2000);
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                await navigator.clipboard.writeText(value);
+                copied = true;
+            }
         } catch {
-            // Clipboard unavailable
+            copied = false;
+        }
+        if (!copied) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = value;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                copied = document.execCommand('copy');
+                document.body.removeChild(ta);
+            } catch {
+                copied = false;
+            }
+        }
+        if (copied) {
+            setCopiedHashKind(kind);
+            if (copyTimerRef.current !== null) {
+                window.clearTimeout(copyTimerRef.current);
+            }
+            copyTimerRef.current = window.setTimeout(() => {
+                setCopiedHashKind((prev) => (prev === kind ? null : prev));
+                copyTimerRef.current = null;
+            }, 2000);
         }
     };
 
@@ -1224,7 +1274,7 @@ export default function PdfScrubber() {
                     }
                     : t;
             });
-            if (unlocked.customRectangles && unlocked.customRectangles.length > 0) {
+            if (Array.isArray(unlocked.customRectangles)) {
                 setCustomRects(unlocked.customRectangles);
             }
             setParsed({
@@ -1318,7 +1368,7 @@ export default function PdfScrubber() {
                     <div className="px-4 py-5 sm:px-6 sm:pt-6 sm:pb-5 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
                         <div className="space-y-1.5">
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80">
-                                <ShieldCheck className="w-3.5 h-3.5" />
+                                <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
                                 <span>100% Local Browser Processing • Zero Upload • v{PDF_SCRUBBER_ENGINE_VERSION}</span>
                             </div>
                             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
@@ -1334,7 +1384,7 @@ export default function PdfScrubber() {
                             onClick={() => fileInputRef.current?.click()}
                             className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-xs transition disabled:opacity-60 cursor-pointer"
                         >
-                            {isLoading ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" /> : <Upload className="w-4 h-4" />}
+                            {isLoading ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin motion-reduce:animate-none" /> : <Upload aria-hidden="true" className="w-4 h-4" />}
                             <span>{isLoading ? 'Analyzing PDF...' : 'Select Financial PDF'}</span>
                         </button>
                     </div>
@@ -1364,7 +1414,7 @@ export default function PdfScrubber() {
                                 }`}
                         >
                             <div className="w-12 h-12 rounded-2xl bg-emerald-100/80 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3.5 shadow-2xs">
-                                {isLoading ? <Loader2 className="w-6 h-6 animate-spin motion-reduce:animate-none" /> : <Upload className="w-6 h-6" />}
+                                {isLoading ? <Loader2 aria-hidden="true" className="w-6 h-6 animate-spin motion-reduce:animate-none" /> : <Upload aria-hidden="true" className="w-6 h-6" />}
                             </div>
                             <p className="text-base font-semibold text-slate-900 dark:text-white">
                                 Drop your Bank Statement, Tax Invoice, or Payroll PDF here
@@ -1392,7 +1442,7 @@ export default function PdfScrubber() {
                         <div className="space-y-3">
                             <div className="flex items-center justify-between gap-2">
                                 <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                                    <Sparkles aria-hidden="true" className="w-3.5 h-3.5 text-amber-500" />
                                     <span>Or try a 1-click sample document</span>
                                 </div>
                                 <span className="text-[11px] text-slate-600 dark:text-slate-400 hidden sm:inline">
@@ -1412,7 +1462,7 @@ export default function PdfScrubber() {
                                             <span className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
                                                 {s.title}
                                             </span>
-                                            <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all shrink-0" />
+                                            <ArrowRight aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all shrink-0" />
                                         </div>
                                         <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 mb-2">
                                             {s.badge}
@@ -1429,7 +1479,7 @@ export default function PdfScrubber() {
                         <details className="rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
                             <summary className="cursor-pointer font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between select-none">
                                 <span className="flex items-center gap-2">
-                                    <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    <Info aria-hidden="true" className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                     <span>Technical Scope, 12-Surface Deep CDR &amp; Local Privacy Disclosure</span>
                                 </span>
                                 <span className="text-[11px] text-slate-600 dark:text-slate-400">Details</span>
@@ -1457,7 +1507,7 @@ export default function PdfScrubber() {
                     className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 flex items-start justify-between gap-3 text-rose-800 dark:text-rose-200 text-sm"
                 >
                     <div className="flex items-start gap-2.5 min-w-0">
-                        <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
+                        <AlertTriangle aria-hidden="true" className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
                         <div className="min-w-0">
                             <p className="font-semibold text-xs sm:text-sm">PDF Processing Alert</p>
                             <p className="text-xs mt-0.5 break-words">{errorMessage}</p>
@@ -1467,24 +1517,24 @@ export default function PdfScrubber() {
                         type="button"
                         onClick={() => setErrorMessage(null)}
                         aria-label="Dismiss error"
-                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                     >
-                        <X className="w-4 h-4" />
+                        <X aria-hidden="true" className="w-4 h-4" />
                     </button>
                 </div>
             )}
 
             {/* Status Toast Banner */}
             {statusBanner && (
-                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/80 bg-emerald-50/90 dark:bg-emerald-950/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
+                <div role="status" aria-live="polite" className="rounded-xl border border-emerald-200 dark:border-emerald-900/80 bg-emerald-50/90 dark:bg-emerald-950/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
                     <div className="flex items-center gap-2 min-w-0">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <span className="truncate">{statusBanner}</span>
                     </div>
                     <button
                         type="button"
                         onClick={() => setStatusBanner(null)}
-                        className="text-emerald-700 dark:text-emerald-300 hover:underline font-semibold shrink-0"
+                        className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg text-emerald-700 dark:text-emerald-300 hover:underline font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                     >
                         Dismiss
                     </button>
@@ -1503,7 +1553,7 @@ export default function PdfScrubber() {
                             {/* Active Document Identity */}
                             <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                                 <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/70 dark:border-emerald-800/70 flex items-center justify-center shrink-0">
-                                    <FileText className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                                    <FileText aria-hidden="true" className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                                 </div>
                                 <div className="min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
@@ -1518,7 +1568,7 @@ export default function PdfScrubber() {
                                         </span>
                                         {redactionOutcome?.forensicReport.passedAllChecks && (
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shrink-0">
-                                                <ShieldCheck className="w-3 h-3" />
+                                                <ShieldCheck aria-hidden="true" className="w-3 h-3" />
                                                 0 Leaks Verified
                                             </span>
                                         )}
@@ -1535,9 +1585,9 @@ export default function PdfScrubber() {
                                     <button
                                         type="button"
                                         onClick={() => fileInputRef.current?.click()}
-                                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-400 dark:hover:border-slate-500 text-slate-700 dark:text-slate-200 transition cursor-pointer whitespace-nowrap"
+                                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-400 dark:hover:border-slate-500 text-slate-700 dark:text-slate-200 transition cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                     >
-                                        <Upload className="w-3.5 h-3.5" />
+                                        <Upload aria-hidden="true" className="w-3.5 h-3.5" />
                                         <span>Open PDF</span>
                                     </button>
 
@@ -1545,9 +1595,9 @@ export default function PdfScrubber() {
                                         type="button"
                                         onClick={handleResetWorkspace}
                                         title="Close current PDF and return to upload screen"
-                                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 transition cursor-pointer whitespace-nowrap"
+                                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 transition cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                     >
-                                        <RotateCcw className="w-3.5 h-3.5" />
+                                        <RotateCcw aria-hidden="true" className="w-3.5 h-3.5" />
                                         <span>Close</span>
                                     </button>
                                 </div>
@@ -1557,12 +1607,12 @@ export default function PdfScrubber() {
                                         type="button"
                                         disabled={isBurningFlattenedPdf}
                                         onClick={() => void handleDownloadScrubbedPdf()}
-                                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[38px] px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition disabled:opacity-60 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                     >
                                         {isBurningFlattenedPdf ? (
-                                            <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
+                                            <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin motion-reduce:animate-none" />
                                         ) : (
-                                            <Download className="w-4 h-4" />
+                                            <Download aria-hidden="true" className="w-4 h-4" />
                                         )}
                                         <span>
                                             {isBurningFlattenedPdf
@@ -1579,7 +1629,7 @@ export default function PdfScrubber() {
                             {/* Sample Switcher */}
                             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-                                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                                    <Sparkles aria-hidden="true" className="w-3.5 h-3.5 text-amber-500" />
                                     Sample Documents:
                                 </span>
                                 <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/90 p-1 w-full sm:w-auto">
@@ -1592,7 +1642,7 @@ export default function PdfScrubber() {
                                                 disabled={isLoading}
                                                 onClick={() => handleSelectSample(s.id)}
                                                 title={s.subtitle}
-                                                className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold text-center truncate transition cursor-pointer ${isCurrent
+                                                className={`min-h-[44px] sm:min-h-[32px] px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold text-center truncate transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${isCurrent
                                                     ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-2xs'
                                                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                                                     }`}
@@ -1607,7 +1657,7 @@ export default function PdfScrubber() {
                             {/* Workflow Presets */}
                             <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-1.5">
                                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 sm:mr-1 shrink-0">
-                                    <Sliders className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    <Sliders aria-hidden="true" className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                     Workflow Preset:
                                 </span>
                                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
@@ -1619,7 +1669,7 @@ export default function PdfScrubber() {
                                                 type="button"
                                                 onClick={() => handlePresetChange(preset.id)}
                                                 title={preset.description}
-                                                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-center truncate transition cursor-pointer ${isActive
+                                                className={`min-h-[44px] sm:min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-center truncate transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${isActive
                                                     ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                                     : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-400 dark:hover:border-emerald-600'
                                                     }`}
@@ -1702,7 +1752,7 @@ export default function PdfScrubber() {
                             <div className="bg-white dark:bg-slate-900 p-3 sm:p-3.5 min-w-0">
                                 <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Forensic Self-Test</div>
                                 <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1">
-                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                    <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                                     <span>
                                         {redactionOutcome?.forensicReport.passedAllChecks ? 'PASSED' : 'Pending'}
                                     </span>
@@ -1719,11 +1769,11 @@ export default function PdfScrubber() {
                         <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-slate-700 dark:text-slate-200">Readiness:</span>
                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${selectedEntitiesCount + customRects.length > 0 ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}`}>
-                                <Check className="w-3 h-3" />
+                                <Check aria-hidden="true" className="w-3 h-3" />
                                 <span>{selectedEntitiesCount + customRects.length} Target(s) Masked</span>
                             </span>
                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${liveMathWarnings.length === 0 || autoMaskCoupledMath ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'}`}>
-                                {liveMathWarnings.length === 0 || autoMaskCoupledMath ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                                {liveMathWarnings.length === 0 || autoMaskCoupledMath ? <Check aria-hidden="true" className="w-3 h-3" /> : <AlertTriangle aria-hidden="true" className="w-3 h-3" />}
                                 <span>
                                     {liveMathWarnings.length === 0
                                         ? '0 Math Leaks'
@@ -1733,12 +1783,12 @@ export default function PdfScrubber() {
                                 </span>
                             </span>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
-                                <Check className="w-3 h-3" />
+                                <Check aria-hidden="true" className="w-3 h-3" />
                                 <span>12 CDR Surfaces Armed</span>
                             </span>
                             {redactionOutcome?.forensicReport.passedAllChecks && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
-                                    <ShieldCheck className="w-3 h-3" />
+                                    <ShieldCheck aria-hidden="true" className="w-3 h-3" />
                                     <span>Safe to Share</span>
                                 </span>
                             )}
@@ -1750,9 +1800,9 @@ export default function PdfScrubber() {
                                 disabled={historyPast.length === 0}
                                 aria-label="Undo last redaction change"
                                 title="Undo (Ctrl+Z)"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                                className="inline-flex items-center justify-center gap-1 min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                             >
-                                <Undo2 className="w-3.5 h-3.5" />
+                                <Undo2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 <span>Undo</span>
                             </button>
                             <button
@@ -1761,9 +1811,9 @@ export default function PdfScrubber() {
                                 disabled={historyFuture.length === 0}
                                 aria-label="Redo last redaction change"
                                 title="Redo (Ctrl+Shift+Z)"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                                className="inline-flex items-center justify-center gap-1 min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                             >
-                                <Redo2 className="w-3.5 h-3.5" />
+                                <Redo2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 <span>Redo</span>
                             </button>
                         </div>
@@ -1785,12 +1835,12 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'redaction_studio' ? 0 : -1}
                             onClick={() => setActiveTab('redaction_studio')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'redaction_studio')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'redaction_studio'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'redaction_studio'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
-                            <EyeOff className="w-3.5 h-3.5" />
+                            <EyeOff aria-hidden="true" className="w-3.5 h-3.5" />
                             <span>Redaction Studio</span>
                             <span
                                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'redaction_studio'
@@ -1812,12 +1862,12 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'math_guard' ? 0 : -1}
                             onClick={() => setActiveTab('math_guard')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'math_guard')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'math_guard'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'math_guard'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
-                            <Calculator className="w-3.5 h-3.5" />
+                            <Calculator aria-hidden="true" className="w-3.5 h-3.5" />
                             <span>Transactions &amp; Math Guard</span>
                             <span
                                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'math_guard'
@@ -1841,12 +1891,12 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'deep_cdr_xray' ? 0 : -1}
                             onClick={() => setActiveTab('deep_cdr_xray')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'deep_cdr_xray')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'deep_cdr_xray'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'deep_cdr_xray'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
-                            <Layers className="w-3.5 h-3.5" />
+                            <Layers aria-hidden="true" className="w-3.5 h-3.5" />
                             <span>12-Surface Deep CDR</span>
                             <span
                                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${activeTab === 'deep_cdr_xray'
@@ -1870,12 +1920,12 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'forensic_proof' ? 0 : -1}
                             onClick={() => setActiveTab('forensic_proof')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'forensic_proof')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'forensic_proof'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'forensic_proof'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
-                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
                             <span>Forensic Proof &amp; SHA-256</span>
                         </button>
 
@@ -1889,12 +1939,12 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'vault_and_logs' ? 0 : -1}
                             onClick={() => setActiveTab('vault_and_logs')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'vault_and_logs')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${activeTab === 'vault_and_logs'
+                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'vault_and_logs'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
                         >
-                            <KeyRound className="w-3.5 h-3.5" />
+                            <KeyRound aria-hidden="true" className="w-3.5 h-3.5" />
                             <span>Vault &amp; Privilege Logs</span>
                         </button>
                     </div>
@@ -1904,6 +1954,7 @@ export default function PdfScrubber() {
                         <div
                             id="panel-redaction_studio"
                             role="tabpanel"
+                            tabIndex={0}
                             aria-labelledby="tab-redaction_studio"
                             className="grid grid-cols-1 lg:grid-cols-12 gap-5"
                         >
@@ -1912,7 +1963,7 @@ export default function PdfScrubber() {
                                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
                                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                                         <div className="flex items-center gap-2">
-                                            <FileText className="w-4 h-4 text-emerald-600" />
+                                            <FileText aria-hidden="true" className="w-4 h-4 text-emerald-600" />
                                             <h3 className="text-sm font-bold">
                                                 Interactive Statement / Invoice Page Preview
                                             </h3>
@@ -1958,12 +2009,12 @@ export default function PdfScrubber() {
                                         <div className="space-y-2">
                                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
                                                 <span className="inline-flex items-center gap-1.5 font-medium">
-                                                    <Square className="w-3.5 h-3.5 text-emerald-600" />
+                                                    <Square aria-hidden="true" className="w-3.5 h-3.5 text-emerald-600" />
                                                     <span>Click &amp; drag directly on the PDF page to draw a permanent redaction box over logos, signatures, or QR codes.</span>
                                                 </span>
                                                 {isRenderingPageCanvas && (
                                                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-                                                        <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" />
+                                                        <Loader2 aria-hidden="true" className="w-3 h-3 animate-spin motion-reduce:animate-none" />
                                                         <span>Rendering...</span>
                                                     </span>
                                                 )}
@@ -2052,9 +2103,9 @@ export default function PdfScrubber() {
                                                                         title={`Click to toggle redaction (${ent.validatorName})`}
                                                                     >
                                                                         {ent.selected ? (
-                                                                            <Lock className="w-2.5 h-2.5 text-emerald-400" />
+                                                                            <Lock aria-hidden="true" className="w-2.5 h-2.5 text-emerald-400" />
                                                                         ) : (
-                                                                            <Unlock className="w-2.5 h-2.5 text-amber-500" />
+                                                                            <Unlock aria-hidden="true" className="w-2.5 h-2.5 text-amber-500" />
                                                                         )}
                                                                         <span>{ent.label}:</span>
                                                                         <span className="underline">
@@ -2077,7 +2128,7 @@ export default function PdfScrubber() {
                                         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                                             Custom Coordinate Zone Redactor (Signatures, Stamps & Bank Logos)
                                         </h4>
-                                        <span className="text-[11px] text-slate-500">
+                                        <span className="text-[11px] text-slate-600 dark:text-slate-400">
                                             {customRects.length} Active Zone(s)
                                         </span>
                                     </div>
@@ -2089,7 +2140,7 @@ export default function PdfScrubber() {
                                                 type="text"
                                                 value={newRectLabel}
                                                 onChange={(e) => setNewRectLabel(e.target.value)}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
+                                                className="w-full min-h-[44px] sm:min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             />
                                         </div>
                                         <div>
@@ -2099,7 +2150,7 @@ export default function PdfScrubber() {
                                                 type="number"
                                                 value={newRectX}
                                                 onChange={(e) => setNewRectX(Number(e.target.value))}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
+                                                className="w-full min-h-[44px] sm:min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             />
                                         </div>
                                         <div>
@@ -2109,7 +2160,7 @@ export default function PdfScrubber() {
                                                 type="number"
                                                 value={newRectY}
                                                 onChange={(e) => setNewRectY(Number(e.target.value))}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
+                                                className="w-full min-h-[44px] sm:min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             />
                                         </div>
                                         <div>
@@ -2120,7 +2171,7 @@ export default function PdfScrubber() {
                                                 min={10}
                                                 value={newRectW}
                                                 onChange={(e) => setNewRectW(Number(e.target.value))}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
+                                                className="w-full min-h-[44px] sm:min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             />
                                         </div>
                                         <div>
@@ -2131,7 +2182,7 @@ export default function PdfScrubber() {
                                                 min={8}
                                                 value={newRectH}
                                                 onChange={(e) => setNewRectH(Number(e.target.value))}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
+                                                className="w-full min-h-[44px] sm:min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             />
                                         </div>
                                     </div>
@@ -2150,7 +2201,7 @@ export default function PdfScrubber() {
                                             onClick={handleAddCustomRect}
                                             className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-emerald-600 text-white"
                                         >
-                                            <Plus className="w-3.5 h-3.5" />
+                                            <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                                             <span>Add Zone Redaction</span>
                                         </button>
                                     </div>
@@ -2169,9 +2220,9 @@ export default function PdfScrubber() {
                                                         type="button"
                                                         aria-label={`Remove custom redaction zone ${r.label}`}
                                                         onClick={() => handleRemoveCustomRect(r.id)}
-                                                        className="p-1.5 text-rose-600 hover:text-rose-500 cursor-pointer"
+                                                        className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:text-rose-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                                     >
-                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                                                     </button>
                                                 </div>
                                             ))}
@@ -2185,18 +2236,19 @@ export default function PdfScrubber() {
                                 {/* Execution Mode & Anti-Inference Controls */}
                                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">
                                     <h3 className="text-sm font-bold flex items-center gap-2">
-                                        <Shield className="w-4 h-4 text-emerald-600" />
+                                        <Shield aria-hidden="true" className="w-4 h-4 text-emerald-600" />
                                         <span>Permanent Redaction Engine & Output Controls</span>
                                     </h3>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                                         <div>
-                                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                            <label htmlFor="pdf-reconstruction-mode" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                                 PDF Reconstruction Mode
                                             </label>
                                             <select
+                                                id="pdf-reconstruction-mode"
                                                 value={outputMode}
                                                 onChange={(e) => setOutputMode(e.target.value as RedactionOutputMode)}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-xs font-medium"
+                                                className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-base sm:text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             >
                                                 <option value="surgical_cdr">
                                                     Mode B: Surgical Vector CDR Rebuild (Searchable Unredacted Text)
@@ -2207,13 +2259,14 @@ export default function PdfScrubber() {
                                             </select>
                                         </div>
                                         <div>
-                                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                            <label htmlFor="default-exemption-code" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                                 Default Exemption / Overlay Code
                                             </label>
                                             <select
+                                                id="default-exemption-code"
                                                 value={defaultReasonCode}
                                                 onChange={(e) => setDefaultReasonCode(e.target.value as ExemptionReasonCode)}
-                                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-xs font-medium"
+                                                className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-base sm:text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             >
                                                 {REASON_CODE_LABELS.map((rc) => (
                                                     <option key={rc.code} value={rc.code}>
@@ -2265,14 +2318,14 @@ export default function PdfScrubber() {
                                             <button
                                                 type="button"
                                                 onClick={() => handleBulkSelectEntities(true)}
-                                                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200"
+                                                className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             >
                                                 Select All
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => handleBulkSelectEntities(false)}
-                                                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200"
+                                                className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             >
                                                 Clear All
                                             </button>
@@ -2283,14 +2336,14 @@ export default function PdfScrubber() {
                                     <div className="space-y-2">
                                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                                             <div className="sm:col-span-7 relative">
-                                                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
+                                                <Search aria-hidden="true" className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                                                 <input
                                                     type="text"
                                                     aria-label="Filter detected entities by IBAN, card number, SSN, or label"
                                                     value={entitySearch}
                                                     onChange={(e) => setEntitySearch(e.target.value)}
                                                     placeholder="Filter by IBAN, PAN, SSN, amount..."
-                                                    className="w-full pl-8 pr-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                                                    className="w-full min-h-[44px] sm:min-h-[36px] pl-8 pr-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                                 />
                                             </div>
                                             <div className="sm:col-span-5">
@@ -2298,7 +2351,7 @@ export default function PdfScrubber() {
                                                     aria-label="Filter entities by PII category"
                                                     value={categoryFilter}
                                                     onChange={(e) => setCategoryFilter(e.target.value)}
-                                                    className="w-full py-2 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                                                    className="w-full min-h-[44px] sm:min-h-[36px] py-2 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                                 >
                                                     <option value="ALL">All Categories ({parsed.entities.length})</option>
                                                     <option value="CARD_PAN">Card PAN (Luhn)</option>
@@ -2329,14 +2382,14 @@ export default function PdfScrubber() {
                                                     }
                                                 }}
                                                 placeholder={customPatternIsRegex ? 'Regex e.g. INV-\d{4}-\d+' : '+ Add custom word or phrase (matches all occurrences)'}
-                                                className="flex-1 min-w-[180px] px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                                                className="flex-1 min-w-[180px] min-h-[44px] sm:min-h-[36px] px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base sm:text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             />
                                             <button
                                                 type="button"
                                                 aria-pressed={customPatternIsRegex}
                                                 onClick={() => setCustomPatternIsRegex((v) => !v)}
                                                 title="Toggle Regular Expression mode"
-                                                className={`px-2.5 py-2 rounded-lg text-xs font-mono font-bold border transition cursor-pointer ${customPatternIsRegex ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'}`}
+                                                className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] px-2.5 py-2 rounded-lg text-xs font-mono font-bold border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${customPatternIsRegex ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'}`}
                                             >
                                                 .*
                                             </button>
@@ -2345,14 +2398,14 @@ export default function PdfScrubber() {
                                                 aria-pressed={customPatternCaseSensitive}
                                                 onClick={() => setCustomPatternCaseSensitive((v) => !v)}
                                                 title="Toggle Case-Sensitive matching"
-                                                className={`px-2.5 py-2 rounded-lg text-xs font-mono font-bold border transition cursor-pointer ${customPatternCaseSensitive ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'}`}
+                                                className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] px-2.5 py-2 rounded-lg text-xs font-mono font-bold border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${customPatternCaseSensitive ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'}`}
                                             >
                                                 Aa
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={handleAddCustomPatternMatch}
-                                                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 cursor-pointer"
+                                                className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                             >
                                                 Add Rule
                                             </button>
@@ -2468,6 +2521,7 @@ export default function PdfScrubber() {
                         <div
                             id="panel-math_guard"
                             role="tabpanel"
+                            tabIndex={0}
                             aria-labelledby="tab-math_guard"
                             className="space-y-5"
                         >
@@ -2476,7 +2530,7 @@ export default function PdfScrubber() {
                                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
                                     <div>
                                         <h3 className="text-base font-bold flex items-center gap-2">
-                                            <Calculator className="w-5 h-5 text-amber-500" />
+                                            <Calculator aria-hidden="true" className="w-5 h-5 text-amber-500" />
                                             <span>Financial Math Dependency & Reverse-Engineering Leak Guard</span>
                                         </h3>
                                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -2490,7 +2544,7 @@ export default function PdfScrubber() {
                                                 onClick={handleLockAllMathLeaks}
                                                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-sm"
                                             >
-                                                <Lock className="w-3.5 h-3.5" />
+                                                <Lock aria-hidden="true" className="w-3.5 h-3.5" />
                                                 <span>Lock All Coupled Balances & Totals ({liveMathWarnings.length})</span>
                                             </button>
                                         )}
@@ -2499,7 +2553,7 @@ export default function PdfScrubber() {
                                             onClick={handleRedactPersonalSpendOnly}
                                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-emerald-600 text-white"
                                         >
-                                            <ShieldCheck className="w-3.5 h-3.5" />
+                                            <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
                                             <span>Redact All Personal Spend Rows + Lock Running Balances</span>
                                         </button>
                                     </div>
@@ -2507,7 +2561,7 @@ export default function PdfScrubber() {
 
                                 {liveMathWarnings.length === 0 ? (
                                     <div className="mt-4 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-3 text-xs text-emerald-900 dark:text-emerald-200">
-                                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                                        <CheckCircle2 aria-hidden="true" className="w-5 h-5 text-emerald-600 shrink-0" />
                                         <div>
                                             <p className="font-bold">Zero Arithmetic Reverse-Engineering Leaks Detected</p>
                                             <p className="mt-0.5">
@@ -2524,7 +2578,7 @@ export default function PdfScrubber() {
                                             >
                                                 <div className="flex items-center justify-between gap-2">
                                                     <span className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                                                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                                                        <AlertTriangle aria-hidden="true" className="w-4 h-4 text-amber-600 shrink-0" />
                                                         <span>{w.title}</span>
                                                     </span>
                                                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200">
@@ -2544,18 +2598,18 @@ export default function PdfScrubber() {
                             {/* Transaction & Invoice Line-Item Table */}
                             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
                                 <h3 className="text-sm font-bold mb-3 flex items-center gap-2">
-                                    <Table className="w-4 h-4 text-emerald-600" />
+                                    <Table aria-hidden="true" className="w-4 h-4 text-emerald-600" />
                                     <span>Extracted Statement Transactions & Invoice Line Items ({parsed.transactions.length})</span>
                                 </h3>
                                 {parsed.transactions.length === 0 ? (
-                                    <p className="text-xs text-slate-500">
+                                    <p className="text-xs text-slate-600 dark:text-slate-400">
                                         No structured tabular transaction or line-item rows detected in this document (see Entity Queue for standalone financial figures).
                                     </p>
                                 ) : (
                                     <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
                                         <table className="w-full text-left border-collapse text-xs">
                                             <thead>
-                                                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 uppercase">
+                                                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 uppercase">
                                                     <th className="py-2 px-2.5">Row / Date</th>
                                                     <th className="py-2 px-2.5">Description</th>
                                                     <th className="py-2 px-2.5">Classification</th>
@@ -2674,12 +2728,13 @@ export default function PdfScrubber() {
                         <div
                             id="panel-deep_cdr_xray"
                             role="tabpanel"
+                            tabIndex={0}
                             aria-labelledby="tab-deep_cdr_xray"
                             className="space-y-5"
                         >
                             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
                                 <h3 className="text-base font-bold mb-1 flex items-center gap-2">
-                                    <Layers className="w-5 h-5 text-emerald-600" />
+                                    <Layers aria-hidden="true" className="w-5 h-5 text-emerald-600" />
                                     <span>12-Surface PDF Deep Content Disarm & Reconstruction (CDR) X-Ray Matrix</span>
                                 </h3>
                                 <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
@@ -2689,7 +2744,7 @@ export default function PdfScrubber() {
                                 <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
                                     <table className="w-full text-left border-collapse text-xs">
                                         <thead>
-                                            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 uppercase">
+                                            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 uppercase">
                                                 <th className="py-2 px-2.5">#</th>
                                                 <th className="py-2 px-2.5">Internal PDF Surface</th>
                                                 <th className="py-2 px-2.5">Status in Source PDF</th>
@@ -2730,7 +2785,7 @@ export default function PdfScrubber() {
                                                     </td>
                                                     <td className="py-2.5 px-2.5">
                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
-                                                            <Check className="w-3 h-3" />
+                                                            <Check aria-hidden="true" className="w-3 h-3" />
                                                             <span>{s.statusAfterScrub}</span>
                                                         </span>
                                                     </td>
@@ -2744,11 +2799,11 @@ export default function PdfScrubber() {
                             {/* Decoded QR & Hybrid XML Payloads */}
                             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
                                 <h3 className="text-sm font-bold mb-2 flex items-center gap-2">
-                                    <QrCode className="w-4 h-4 text-emerald-600" />
+                                    <QrCode aria-hidden="true" className="w-4 h-4 text-emerald-600" />
                                     <span>Decoded ZATCA TLV Base64 QR & Factur-X / ZUGFeRD Hybrid E-Invoice XML Payloads</span>
                                 </h3>
                                 {parsed.metadata.decodedPayloads.length === 0 ? (
-                                    <p className="text-xs text-slate-500">
+                                    <p className="text-xs text-slate-600 dark:text-slate-400">
                                         No ZATCA TLV QR codes or Factur-X / ZUGFeRD XML attachments detected in this PDF (load the &quot;Hybrid B2B Tax Invoice&quot; sample to inspect live TLV &amp; XML decoding).
                                     </p>
                                 ) : (
@@ -2766,13 +2821,13 @@ export default function PdfScrubber() {
                                                         Scrubbed on Export
                                                     </span>
                                                 </div>
-                                                <div className="font-mono text-[10px] text-slate-500 break-all">
+                                                <div className="font-mono text-[10px] text-slate-600 dark:text-slate-400 break-all">
                                                     Raw: {pl.rawPayloadPreview}
                                                 </div>
                                                 <div className="space-y-1 pt-1 border-t border-slate-200 dark:border-slate-700">
                                                     {Object.entries(pl.decodedFields).map(([k, v]) => (
                                                         <div key={k} className="flex justify-between gap-2 font-mono text-[11px]">
-                                                            <span className="text-slate-500">{k}:</span>
+                                                            <span className="text-slate-600 dark:text-slate-400">{k}:</span>
                                                             <span className="font-bold text-rose-600 dark:text-rose-400">
                                                                 {v}
                                                             </span>
@@ -2797,6 +2852,7 @@ export default function PdfScrubber() {
                             <div
                                 id="panel-forensic_proof"
                                 role="tabpanel"
+                                tabIndex={0}
                                 aria-labelledby="tab-forensic_proof"
                                 className="space-y-5"
                             >
@@ -2804,7 +2860,7 @@ export default function PdfScrubber() {
                                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
                                         <div>
                                             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 mb-1">
-                                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                                <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
                                                 <span>
                                                     Forensic Self-Test ({outputMode === 'burn_in_flattened' ? (modeAForensicReport ? 'Mode A Verified' : 'Mode B Baseline') : 'Mode B Vector CDR'}):{' '}
                                                     {activeForensic.passedAllChecks
@@ -2827,7 +2883,7 @@ export default function PdfScrubber() {
                                                     onClick={() => void handleVerifyModeABytes()}
                                                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white cursor-pointer disabled:opacity-60"
                                                 >
-                                                    {isVerifyingModeA ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" /> : <ShieldCheck className="w-4 h-4" />}
+                                                    {isVerifyingModeA ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin motion-reduce:animate-none" /> : <ShieldCheck aria-hidden="true" className="w-4 h-4" />}
                                                     <span>{isVerifyingModeA ? 'Verifying Mode A...' : 'Verify Mode A Burn-In Hash'}</span>
                                                 </button>
                                             )}
@@ -2836,7 +2892,7 @@ export default function PdfScrubber() {
                                                 onClick={() => void handleDownloadCertificateJson()}
                                                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-emerald-600 text-white cursor-pointer"
                                             >
-                                                <FileCheck className="w-4 h-4" />
+                                                <FileCheck aria-hidden="true" className="w-4 h-4" />
                                                 <span>Download SHA-256 Audit Certificate (.json)</span>
                                             </button>
                                             <button
@@ -2844,7 +2900,7 @@ export default function PdfScrubber() {
                                                 onClick={() => void handleDownloadScrubbedPdf()}
                                                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
                                             >
-                                                <Download className="w-4 h-4" />
+                                                <Download aria-hidden="true" className="w-4 h-4" />
                                                 <span>Download Verified PDF</span>
                                             </button>
                                         </div>
@@ -2863,7 +2919,7 @@ export default function PdfScrubber() {
                                                     aria-label="Copy original input SHA-256 hash"
                                                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 cursor-pointer"
                                                 >
-                                                    {copiedHashKind === 'input' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                                    {copiedHashKind === 'input' ? <Check aria-hidden="true" className="w-3 h-3 text-emerald-600" /> : <Copy aria-hidden="true" className="w-3 h-3" />}
                                                     <span>{copiedHashKind === 'input' ? 'Copied' : 'Copy'}</span>
                                                 </button>
                                             </div>
@@ -2882,7 +2938,7 @@ export default function PdfScrubber() {
                                                     aria-label="Copy sanitized output SHA-256 hash"
                                                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 cursor-pointer"
                                                 >
-                                                    {copiedHashKind === 'output' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                                    {copiedHashKind === 'output' ? <Check aria-hidden="true" className="w-3 h-3 text-emerald-600" /> : <Copy aria-hidden="true" className="w-3 h-3" />}
                                                     <span>{copiedHashKind === 'output' ? 'Copied' : 'Copy'}</span>
                                                 </button>
                                             </div>
@@ -2906,7 +2962,7 @@ export default function PdfScrubber() {
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/30 dark:bg-rose-950/20 p-3.5">
                                             <div className="text-xs font-bold text-rose-800 dark:text-rose-300 mb-2 flex items-center gap-1.5">
-                                                <Terminal className="w-3.5 h-3.5" />
+                                                <Terminal aria-hidden="true" className="w-3.5 h-3.5" />
                                                 <span>BEFORE: Raw Text Stream Extracted from Original PDF</span>
                                             </div>
                                             <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-slate-700 dark:text-slate-300 max-h-64 overflow-y-auto">
@@ -2916,7 +2972,7 @@ export default function PdfScrubber() {
 
                                         <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/20 p-3.5">
                                             <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300 mb-2 flex items-center gap-1.5">
-                                                <Terminal className="w-3.5 h-3.5" />
+                                                <Terminal aria-hidden="true" className="w-3.5 h-3.5" />
                                                 <span>AFTER: Raw Text Stream Extracted from Scrubbed Output PDF</span>
                                             </div>
                                             <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-slate-700 dark:text-slate-300 max-h-64 overflow-y-auto">
@@ -2934,9 +2990,9 @@ export default function PdfScrubber() {
                                                 className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 text-xs flex items-start gap-2.5"
                                             >
                                                 {chk.passed ? (
-                                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                                    <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                                                 ) : (
-                                                    <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                                                    <XCircle aria-hidden="true" className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                                                 )}
                                                 <div>
                                                     <div className="font-bold text-slate-900 dark:text-white">
@@ -2959,6 +3015,7 @@ export default function PdfScrubber() {
                         <div
                             id="panel-vault_and_logs"
                             role="tabpanel"
+                            tabIndex={0}
                             aria-labelledby="tab-vault_and_logs"
                             className="grid grid-cols-1 lg:grid-cols-12 gap-5"
                         >
@@ -2967,10 +3024,10 @@ export default function PdfScrubber() {
                                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
                                     <div>
                                         <h3 className="text-sm font-bold flex items-center gap-2">
-                                            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                                            <FileSpreadsheet aria-hidden="true" className="w-4 h-4 text-emerald-600" />
                                             <span>eDiscovery Redaction Privilege Log (.xlsx & .csv)</span>
                                         </h3>
-                                        <p className="text-xs text-slate-500 mt-0.5">
+                                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                                             Lists every applied redaction ID, page number, category, masked replacement, and statutory exemption code without exposing raw secret PII values (CWE-1236 formula-safe).
                                         </p>
                                     </div>
@@ -2978,17 +3035,17 @@ export default function PdfScrubber() {
                                         <button
                                             type="button"
                                             onClick={handleDownloadPrivilegeLogXlsx}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
+                                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                         >
-                                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                                            <FileSpreadsheet aria-hidden="true" className="w-3.5 h-3.5" />
                                             <span>Export Excel (.xlsx)</span>
                                         </button>
                                         <button
                                             type="button"
                                             onClick={handleDownloadPrivilegeLogCsv}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-700 text-white"
+                                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                         >
-                                            <FileCode className="w-3.5 h-3.5" />
+                                            <FileCode aria-hidden="true" className="w-3.5 h-3.5" />
                                             <span>Export CSV (.csv)</span>
                                         </button>
                                     </div>
@@ -2997,7 +3054,7 @@ export default function PdfScrubber() {
                                 <div className="w-full max-h-80 overflow-x-auto overflow-y-auto overscroll-x-contain">
                                     <table className="w-full min-w-[540px] text-left border-collapse text-xs">
                                         <thead>
-                                            <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-500 uppercase">
+                                            <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-600 dark:text-slate-400 uppercase">
                                                 <th className="py-1.5 px-2">ID</th>
                                                 <th className="py-1.5 px-2">Page</th>
                                                 <th className="py-1.5 px-2">Category</th>
@@ -3029,10 +3086,10 @@ export default function PdfScrubber() {
                             {/* Right: Encrypted .kivaro-vault Sidecar */}
                             <div className="min-w-0 lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-3">
                                 <h3 className="text-sm font-bold flex items-center gap-2">
-                                    <KeyRound className="w-4 h-4 text-emerald-600" />
+                                    <KeyRound aria-hidden="true" className="w-4 h-4 text-emerald-600" />
                                     <span>Reversible Encrypted Sidecar (.kivaro-vault)</span>
                                 </h3>
-                                <p className="text-xs text-slate-500 leading-relaxed">
+                                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                                     The scrubbed PDF you share externally contains <strong>0 bytes</strong> of recoverable PII. If your team needs to restore or audit redaction selections later, save a passphrase-encrypted <code>.kivaro-vault</code> sidecar file locally.
                                 </p>
 
@@ -3047,7 +3104,7 @@ export default function PdfScrubber() {
                                             value={vaultPassphrase}
                                             onChange={(e) => setVaultPassphrase(e.target.value)}
                                             placeholder="Enter secret passphrase..."
-                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-3 pr-10 py-2 text-xs"
+                                            className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-3 pr-10 py-2 text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                         />
                                         <button
                                             type="button"
@@ -3055,7 +3112,7 @@ export default function PdfScrubber() {
                                             aria-label={showVaultPassphrase ? 'Hide vault passphrase' : 'Show vault passphrase'}
                                             className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                                         >
-                                            {showVaultPassphrase ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                            {showVaultPassphrase ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
                                         </button>
                                     </div>
                                 </div>
@@ -3063,22 +3120,23 @@ export default function PdfScrubber() {
                                 <button
                                     type="button"
                                     onClick={handleCreateEncryptedVault}
-                                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-emerald-600 text-white"
+                                    className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-emerald-600 hover:opacity-95 text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                 >
-                                    <Lock className="w-3.5 h-3.5" />
+                                    <Lock aria-hidden="true" className="w-3.5 h-3.5" />
                                     <span>Encrypt & Download .kivaro-vault Sidecar</span>
                                 </button>
 
                                 {generatedVaultText && (
                                     <div>
-                                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                                        <label htmlFor="generated-vault-preview" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                                             Generated Encrypted Vault Envelope (Preview):
                                         </label>
                                         <textarea
+                                            id="generated-vault-preview"
                                             readOnly
                                             rows={3}
                                             value={generatedVaultText}
-                                            className="w-full font-mono text-[10px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2"
+                                            className="w-full font-mono text-base sm:text-[10px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                         />
                                     </div>
                                 )}
@@ -3093,7 +3151,7 @@ export default function PdfScrubber() {
                                             onClick={() => vaultFileInputRef.current?.click()}
                                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                                         >
-                                            <Upload className="w-3 h-3" />
+                                            <Upload aria-hidden="true" className="w-3 h-3" />
                                             <span>Load .kivaro-vault File</span>
                                         </button>
                                     </div>
@@ -3103,20 +3161,20 @@ export default function PdfScrubber() {
                                         value={vaultRestoreInput}
                                         onChange={(e) => setVaultRestoreInput(e.target.value)}
                                         placeholder="Load a .kivaro-vault file above or paste JSON content here..."
-                                        className="w-full font-mono text-[10px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2"
+                                        className="w-full font-mono text-base sm:text-[10px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                     />
                                     <button
                                         type="button"
                                         onClick={handleRestoreFromVault}
-                                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white hover:bg-slate-300"
+                                        className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                     >
-                                        <Unlock className="w-3.5 h-3.5" />
+                                        <Unlock aria-hidden="true" className="w-3.5 h-3.5" />
                                         <span>Decrypt & Restore Selections</span>
                                     </button>
                                 </div>
 
                                 {vaultStatusMsg && (
-                                    <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200">
+                                    <div role="status" aria-live="polite" className="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200">
                                         {vaultStatusMsg}
                                     </div>
                                 )}
@@ -3127,7 +3185,7 @@ export default function PdfScrubber() {
                     <details className="rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
                         <summary className="cursor-pointer font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between select-none">
                             <span className="flex items-center gap-2">
-                                <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <Info aria-hidden="true" className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                 <span>Technical Scope, 12-Surface Deep CDR &amp; Local Privacy Disclosure</span>
                             </span>
                             <span className="text-[11px] text-slate-600 dark:text-slate-400">Details</span>

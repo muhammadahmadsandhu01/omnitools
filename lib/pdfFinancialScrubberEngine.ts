@@ -1685,7 +1685,7 @@ function detectFinancialEntitiesAndTables(
 
             // 14. Structured Bank Statement Transaction Row:
             // Format: YYYY-MM-DD | DESCRIPTION | CATEGORY | DEBIT | CREDIT | BALANCE
-            const CURR_PREFIX = '(?:[\$€£₹]|(?:USD|EUR|GBP|PKR|SAR|AED|INR|AUD|CAD|CHF)\s*)?';
+            const CURR_PREFIX = '(?:[\\$€£₹]|(?:USD|EUR|GBP|PKR|SAR|AED|INR|AUD|CAD|CHF)\\s*)?';
             const txRe = new RegExp(`^(\\d{4}-\\d{2}-\\d{2})\\s+\\|\\s+([^|]+?)\\s+\\|\\s+(PAYROLL_DEPOSIT|CLIENT_INFLOW|PERSONAL_SPEND|WIRE_TRANSFER|TAX_OR_FEE)\\s+\\|\\s+(-|${CURR_PREFIX}[\\d,]+\\.\\d{2})\\s+\\|\\s+(-|${CURR_PREFIX}[\\d,]+\\.\\d{2})\\s+\\|\\s+(${CURR_PREFIX}[\\d,]+\\.\\d{2})$`, 'i');
             const txMatch = txt.match(txRe);
             if (txMatch) {
@@ -3011,7 +3011,10 @@ export function generateComplianceCertificateJson(
             verifiedAt: effectiveReport.verifiedAtIso,
             document: {
                 originalFileName: parsed.metadata.fileName,
-                redactedFileName: outcome.redactedFileName,
+                redactedFileName:
+                    overrides?.outputMode === 'burn_in_flattened'
+                        ? outcome.redactedFileName.replace(/_scrubbed_verified\.pdf$/i, '_burned_flattened.pdf')
+                        : outcome.redactedFileName,
                 outputMode: overrides?.outputMode || 'surgical_cdr',
                 detectedDocumentType: parsed.metadata.detectedDocType,
                 pageCount: parsed.metadata.pageCount,
@@ -3119,6 +3122,7 @@ export function exportPrivilegeLogCsv(
 export function exportPrivilegeLogXlsx(parsed: PdfScrubberParseResult): Uint8Array {
     const xmlEscape = (str: string): string =>
         str
+            .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
