@@ -54,6 +54,7 @@ import JwtPasetoSamlDebugger from '@/components/tools/JwtPasetoSamlDebugger';
 import ImageCompressor from '@/components/tools/ImageCompressor';
 import QrGenerator from '@/components/tools/QrGenerator';
 import LlmsTxtGenerator from '@/components/tools/LlmsTxtGenerator';
+import LocalBusinessContactFinder from '@/components/tools/LocalBusinessContactFinder';
 import TextAnalyzer from '@/components/tools/TextAnalyzer';
 import TextCaseConverter from '@/components/tools/TextCaseConverter';
 import MetaGenerator from '@/components/tools/MetaGenerator';
@@ -112,6 +113,7 @@ import JwtPasetoSamlDebuggerSeo from '@/components/seo/JwtPasetoSamlDebuggerSeo'
 import ImageCompressorSeo from '@/components/seo/ImageCompressorSeo';
 import QrGeneratorSeo from '@/components/seo/QrGeneratorSeo';
 import LlmsTxtGeneratorSeo from '@/components/seo/LlmsTxtGeneratorSeo';
+import LocalBusinessContactSeo from '@/components/seo/LocalBusinessContactSeo';
 import TextAnalyzerSeo from '@/components/seo/TextAnalyzerSeo';
 import TextCaseConverterSeo from '@/components/seo/TextCaseConverterSeo';
 import MetaGeneratorSeo from '@/components/seo/MetaGeneratorSeo';
@@ -305,6 +307,10 @@ export const toolComponents: Record<string, ComponentType<Record<string, never>>
   'ai-robots-txt-generator': LlmsTxtGenerator,
   'ai-crawler-generator': LlmsTxtGenerator,
   'tdmrep-generator': LlmsTxtGenerator,
+  'business-contact-finder': LocalBusinessContactFinder,
+  'local-business-contact-finder': LocalBusinessContactFinder, // Alias
+  'business-email-finder': LocalBusinessContactFinder, // Alias
+  'local-lead-extractor': LocalBusinessContactFinder, // Alias
 };
 
 /**
@@ -497,6 +503,10 @@ export const seoComponents: Record<string, ComponentType<Record<string, never>>>
   'ai-robots-txt-generator': LlmsTxtGeneratorSeo,
   'ai-crawler-generator': LlmsTxtGeneratorSeo,
   'tdmrep-generator': LlmsTxtGeneratorSeo,
+  'business-contact-finder': LocalBusinessContactSeo,
+  'local-business-contact-finder': LocalBusinessContactSeo, // Alias
+  'business-email-finder': LocalBusinessContactSeo, // Alias
+  'local-lead-extractor': LocalBusinessContactSeo, // Alias
 };
 
 /**

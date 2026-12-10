@@ -50,8 +50,6 @@ import {
   Undo2,
 } from 'lucide-react';
 
-import '@/styles/kivaro-tokens.css';
-
 import {
   PROFESSION_REGISTRY,
   CITY_PRESETS,

@@ -1,5 +1,5 @@
 /**
- * KivaroTools Client-Side AI Tool & MCP JSON Schema Builder, Validator & Multi-Provider Compiler (v2.0)
+ * KivaroTools Client-Side AI Tool & MCP JSON Schema Builder, Validator & Multi-Provider Compiler (v2.1)
  *
  * 100% browser-local Model Context Protocol (MCP 2025-06+), OpenAI Strict Structured Outputs,
  * Anthropic Claude Tool Use, Google Gemini Function Declarations, Vercel AI SDK,
@@ -9,8 +9,11 @@
  */
 
 // ============================================================================
-// 1. TYPES & INTERFACES
+// 1. TYPES, CONSTANTS & INTERFACES
 // ============================================================================
+
+export const MAX_SAFE_JSON_BYTES = 1_000_000; // 1 MB paste/validation safety cap
+export const MAX_SHARE_TOKEN_CHARS = 200_000;
 
 export type SchemaNodeType = 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
 
@@ -113,12 +116,37 @@ export interface PayloadValidationResult {
     parsedPayload: Record<string, unknown> | null;
 }
 
+export interface ExportTransformationNote {
+    path: string;
+    kind: 'strict' | 'stripped' | 'transformed' | 'reordered';
+    message: string;
+}
+
 export interface AiToolPreset {
     id: string;
     label: string;
     category: string;
     definition: AiToolDefinition;
 }
+
+const VALID_NODE_TYPES: readonly SchemaNodeType[] = [
+    'string',
+    'number',
+    'integer',
+    'boolean',
+    'array',
+    'object',
+];
+
+const VALID_STRING_FORMATS: readonly StringFormat[] = [
+    '',
+    'email',
+    'uri',
+    'date-time',
+    'date',
+    'uuid',
+    'ipv4',
+];
 
 // ============================================================================
 // 2. 8 REAL-WORLD ENTERPRISE AI TOOL PRESETS
@@ -294,6 +322,21 @@ export function createDefaultAiToolDefinition(): AiToolDefinition {
     return JSON.parse(JSON.stringify(AI_TOOL_PRESETS[0].definition)) as AiToolDefinition;
 }
 
+export function estimateTokensForText(text: string): number {
+    return Math.max(1, Math.ceil(text.length / 4));
+}
+
+/**
+ * Heuristic ReDoS guard: flags common catastrophic nested-quantifier patterns
+ * before running RegExp.test() on user-provided payload strings.
+ */
+export function isPotentiallyUnsafeRegex(pattern: string): boolean {
+    if (pattern.length > 500) return true;
+    if (/\([^)]*[+*][^)]*\)\s*[+*{]/.test(pattern)) return true;
+    if (/\([^)]*\|[^)]*\)\s*[+*{]/.test(pattern) && pattern.length > 60) return true;
+    return false;
+}
+
 // ============================================================================
 // 3. RECURSIVE JSON SCHEMA BUILDER (PROVIDER-AWARE)
 // ============================================================================
@@ -305,6 +348,19 @@ export function buildPropertySchemaObject(
     const schema: Record<string, unknown> = {};
     // In OpenAI Strict mode, optional fields (!node.required) are emitted as required + nullable
     const effectiveNullable = Boolean(node.nullable) || (mode === 'openai_strict' && !node.required);
+    const hasStringEnum = node.type === 'string' && Boolean(node.enumValues && node.enumValues.length > 0);
+
+    // P0-01: OpenAI Strict nullable enums must use anyOf: [{ type: 'string', enum }, { type: 'null' }]
+    if (mode === 'openai_strict' && effectiveNullable && hasStringEnum) {
+        if (node.description.trim()) {
+            schema.description = node.description.trim();
+        }
+        schema.anyOf = [
+            { type: 'string', enum: node.enumValues },
+            { type: 'null' },
+        ];
+        return schema;
+    }
 
     if (mode === 'gemini') {
         schema.type = node.type.toUpperCase();
@@ -319,7 +375,7 @@ export function buildPropertySchemaObject(
         schema.description = node.description.trim();
     }
 
-    if (node.enumValues && node.enumValues.length > 0 && node.type === 'string') {
+    if (hasStringEnum) {
         schema.enum = node.enumValues;
     }
 
@@ -435,8 +491,24 @@ function nextNodeId(): string {
     return `imp_${nodeIdSeq++}`;
 }
 
-function inferNodeFromValue(name: string, val: unknown): SchemaPropertyNode {
-    if (val === null) {
+function detectStringFormat(strVal: string): StringFormat {
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(strVal)) return 'email';
+    if (/^https?:\/\//.test(strVal)) return 'uri';
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(strVal)) return 'date-time';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(strVal)) return 'date';
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(strVal)) return 'uuid';
+    const ipv4Parts = strVal.split('.');
+    if (
+        ipv4Parts.length === 4 &&
+        ipv4Parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255 && String(Number(p)) === p)
+    ) {
+        return 'ipv4';
+    }
+    return '';
+}
+
+function inferNodeFromValue(name: string, val: unknown, depth = 0): SchemaPropertyNode {
+    if (val === null || val === undefined) {
         return { id: nextNodeId(), name, type: 'string', description: `${name} field.`, required: true, nullable: true };
     }
     if (typeof val === 'boolean') {
@@ -452,15 +524,45 @@ function inferNodeFromValue(name: string, val: unknown): SchemaPropertyNode {
         };
     }
     if (Array.isArray(val)) {
-        const first = val[0];
+        const sampleSlice = val.slice(0, 50).filter((el) => el !== null && el !== undefined);
         let itemType: Exclude<SchemaNodeType, 'array'> = 'string';
         let children: SchemaPropertyNode[] | undefined;
-        if (typeof first === 'boolean') itemType = 'boolean';
-        else if (typeof first === 'number') itemType = Number.isInteger(first) ? 'integer' : 'number';
-        else if (first && typeof first === 'object' && !Array.isArray(first)) {
-            itemType = 'object';
-            children = Object.entries(first as Record<string, unknown>).map(([k, v]) => inferNodeFromValue(k, v));
+
+        if (sampleSlice.length > 0) {
+            const allBool = sampleSlice.every((el) => typeof el === 'boolean');
+            const allNum = sampleSlice.every((el) => typeof el === 'number');
+            const allInt = allNum && sampleSlice.every((el) => Number.isInteger(el as number));
+            const allObj = sampleSlice.every((el) => typeof el === 'object' && !Array.isArray(el));
+
+            if (allBool) {
+                itemType = 'boolean';
+            } else if (allInt) {
+                itemType = 'integer';
+            } else if (allNum) {
+                itemType = 'number';
+            } else if (allObj && depth < 5) {
+                itemType = 'object';
+                const merged: Record<string, unknown> = {};
+                const keyCounts: Record<string, number> = {};
+                for (const el of sampleSlice as Array<Record<string, unknown>>) {
+                    for (const [k, v] of Object.entries(el)) {
+                        keyCounts[k] = (keyCounts[k] || 0) + 1;
+                        if (!(k in merged) || merged[k] === null) {
+                            merged[k] = v;
+                        }
+                    }
+                }
+                children = Object.entries(merged).map(([k, v]) => {
+                    const childNode = inferNodeFromValue(k, v, depth + 1);
+                    if (keyCounts[k] < sampleSlice.length) {
+                        childNode.required = false;
+                        childNode.nullable = true;
+                    }
+                    return childNode;
+                });
+            }
         }
+
         return {
             id: nextNodeId(),
             name,
@@ -472,9 +574,12 @@ function inferNodeFromValue(name: string, val: unknown): SchemaPropertyNode {
         };
     }
     if (typeof val === 'object') {
-        const children = Object.entries(val as Record<string, unknown>).map(([k, v]) =>
-            inferNodeFromValue(k, v)
-        );
+        const children =
+            depth < 5
+                ? Object.entries(val as Record<string, unknown>).map(([k, v]) =>
+                    inferNodeFromValue(k, v, depth + 1)
+                )
+                : [];
         return {
             id: nextNodeId(),
             name,
@@ -485,12 +590,7 @@ function inferNodeFromValue(name: string, val: unknown): SchemaPropertyNode {
         };
     }
     const strVal = String(val);
-    let format: StringFormat = '';
-    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(strVal)) format = 'email';
-    else if (/^https?:\/\//.test(strVal)) format = 'uri';
-    else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(strVal)) format = 'date-time';
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(strVal)) format = 'date';
-    else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(strVal)) format = 'uuid';
+    const format = detectStringFormat(strVal);
 
     return {
         id: nextNodeId(),
@@ -502,28 +602,89 @@ function inferNodeFromValue(name: string, val: unknown): SchemaPropertyNode {
     };
 }
 
+function unwrapNullableUnion(raw: Record<string, unknown>): {
+    effective: Record<string, unknown>;
+    nullableFromUnion: boolean;
+} {
+    const unionArr = Array.isArray(raw.anyOf)
+        ? (raw.anyOf as unknown[])
+        : Array.isArray(raw.oneOf)
+            ? (raw.oneOf as unknown[])
+            : null;
+    if (!unionArr || unionArr.length === 0) {
+        return { effective: raw, nullableFromUnion: false };
+    }
+
+    let hasNullBranch = false;
+    let primaryBranch: Record<string, unknown> | null = null;
+    for (const branch of unionArr) {
+        if (!branch || typeof branch !== 'object') continue;
+        const b = branch as Record<string, unknown>;
+        if (String(b.type || '').toLowerCase() === 'null') {
+            hasNullBranch = true;
+        } else if (!primaryBranch) {
+            primaryBranch = b;
+        }
+    }
+
+    if (!primaryBranch) {
+        return { effective: raw, nullableFromUnion: hasNullBranch };
+    }
+    return {
+        effective: {
+            ...primaryBranch,
+            description:
+                typeof raw.description === 'string' && raw.description.trim()
+                    ? raw.description
+                    : primaryBranch.description,
+            default: raw.default !== undefined ? raw.default : primaryBranch.default,
+        },
+        nullableFromUnion: hasNullBranch,
+    };
+}
+
 function parseJsonSchemaProperties(
-    schemaObj: Record<string, unknown>
+    schemaObj: Record<string, unknown>,
+    depth = 0
 ): SchemaPropertyNode[] {
+    if (depth > 8) return [];
     const props = (schemaObj.properties || {}) as Record<string, Record<string, unknown>>;
     const reqSet = new Set<string>(
         Array.isArray(schemaObj.required) ? schemaObj.required.map(String) : []
     );
 
     const nodes: SchemaPropertyNode[] = [];
-    for (const [key, raw] of Object.entries(props)) {
-        if (!raw || typeof raw !== 'object') continue;
+    for (const [key, rawOriginal] of Object.entries(props)) {
+        if (!rawOriginal || typeof rawOriginal !== 'object') continue;
+        const { effective: raw, nullableFromUnion } = unwrapNullableUnion(rawOriginal);
+
         let rawType = raw.type;
-        let nullable = Boolean(raw.nullable);
+        let nullable = Boolean(raw.nullable) || Boolean(rawOriginal.nullable) || nullableFromUnion;
         if (Array.isArray(rawType)) {
-            nullable = rawType.includes('null');
+            nullable = nullable || rawType.includes('null');
             rawType = rawType.find((t) => t !== 'null') || 'string';
         }
-        const lowerType = String(rawType || 'string').toLowerCase();
-        const validTypes: SchemaNodeType[] = ['string', 'number', 'integer', 'boolean', 'array', 'object'];
-        const type: SchemaNodeType = validTypes.includes(lowerType as SchemaNodeType)
+        const lowerType = String(rawType || (raw.properties ? 'object' : raw.items ? 'array' : 'string')).toLowerCase();
+        const type: SchemaNodeType = VALID_NODE_TYPES.includes(lowerType as SchemaNodeType)
             ? (lowerType as SchemaNodeType)
             : 'string';
+
+        let rawEnum: string[] | undefined;
+        if (Array.isArray(raw.enum)) {
+            const nonNull = raw.enum.filter((v) => v !== null);
+            if (nonNull.length < raw.enum.length) nullable = true;
+            if (nonNull.length > 0) rawEnum = nonNull.map(String);
+        }
+
+        const rawFmt = typeof raw.format === 'string' ? raw.format : '';
+        const safeFormat: StringFormat | undefined = VALID_STRING_FORMATS.includes(rawFmt as StringFormat)
+            ? (rawFmt as StringFormat)
+            : undefined;
+
+        const defaultVal =
+            raw.default !== undefined && raw.default !== null && typeof raw.default !== 'object'
+                ? String(raw.default)
+                : undefined;
 
         const node: SchemaPropertyNode = {
             id: nextNodeId(),
@@ -532,25 +693,27 @@ function parseJsonSchemaProperties(
             description: typeof raw.description === 'string' ? raw.description : '',
             required: reqSet.has(key),
             nullable,
-            enumValues: Array.isArray(raw.enum) ? raw.enum.map(String) : undefined,
-            minLength: typeof raw.minLength === 'number' ? raw.minLength : undefined,
-            maxLength: typeof raw.maxLength === 'number' ? raw.maxLength : undefined,
-            minimum: typeof raw.minimum === 'number' ? raw.minimum : undefined,
-            maximum: typeof raw.maximum === 'number' ? raw.maximum : undefined,
-            pattern: typeof raw.pattern === 'string' ? raw.pattern : undefined,
-            format: typeof raw.format === 'string' ? (raw.format as StringFormat) : undefined,
+            defaultValue: defaultVal,
+            enumValues: type === 'string' ? rawEnum : undefined,
+            minLength: type === 'string' && typeof raw.minLength === 'number' ? raw.minLength : undefined,
+            maxLength: type === 'string' && typeof raw.maxLength === 'number' ? raw.maxLength : undefined,
+            minimum: (type === 'number' || type === 'integer') && typeof raw.minimum === 'number' ? raw.minimum : undefined,
+            maximum: (type === 'number' || type === 'integer') && typeof raw.maximum === 'number' ? raw.maximum : undefined,
+            pattern: type === 'string' && typeof raw.pattern === 'string' ? raw.pattern : undefined,
+            format: type === 'string' ? safeFormat : undefined,
         };
 
         if (type === 'object' && raw.properties) {
-            node.children = parseJsonSchemaProperties(raw);
+            node.children = parseJsonSchemaProperties(raw, depth + 1);
         } else if (type === 'array' && raw.items && typeof raw.items === 'object') {
-            const itemsObj = raw.items as Record<string, unknown>;
-            const itemLower = String(itemsObj.type || 'string').toLowerCase();
-            node.itemType = validTypes.includes(itemLower as SchemaNodeType) && itemLower !== 'array'
-                ? (itemLower as Exclude<SchemaNodeType, 'array'>)
-                : 'string';
+            const itemsObj = unwrapNullableUnion(raw.items as Record<string, unknown>).effective;
+            const itemLower = String(itemsObj.type || (itemsObj.properties ? 'object' : 'string')).toLowerCase();
+            node.itemType =
+                VALID_NODE_TYPES.includes(itemLower as SchemaNodeType) && itemLower !== 'array'
+                    ? (itemLower as Exclude<SchemaNodeType, 'array'>)
+                    : 'string';
             if (node.itemType === 'object' && itemsObj.properties) {
-                node.children = parseJsonSchemaProperties(itemsObj);
+                node.children = parseJsonSchemaProperties(itemsObj, depth + 1);
             }
         }
         nodes.push(node);
@@ -559,18 +722,63 @@ function parseJsonSchemaProperties(
 }
 
 export function reverseImportToAiTool(rawJson: string): AiToolDefinition {
-    const parsed = JSON.parse(rawJson);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('Input must be a JSON object (tool schema or sample JSON payload).');
+    if (rawJson.length > MAX_SAFE_JSON_BYTES) {
+        throw new Error(`Input exceeds the ${(MAX_SAFE_JSON_BYTES / 1_000_000).toFixed(0)} MB safety limit.`);
     }
 
-    const obj = parsed as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(rawJson);
+    let targetObj: Record<string, unknown>;
+
+    // P0-07: Support top-level array of tools (e.g. OpenAI / Anthropic tools[])
+    if (Array.isArray(parsed)) {
+        const firstTool = parsed.find((item) => item && typeof item === 'object' && !Array.isArray(item));
+        if (!firstTool) {
+            throw new Error('JSON array must contain at least one tool definition or sample JSON object.');
+        }
+        targetObj = firstTool as Record<string, unknown>;
+    } else if (parsed && typeof parsed === 'object') {
+        const root = parsed as Record<string, unknown>;
+        if (Array.isArray(root.tools) && root.tools.length > 0 && typeof root.tools[0] === 'object' && root.tools[0] !== null) {
+            targetObj = root.tools[0] as Record<string, unknown>;
+        } else {
+            targetObj = root;
+        }
+    } else {
+        throw new Error('Input must be a JSON object or tools array (tool schema or sample JSON payload).');
+    }
+
     const base = createDefaultAiToolDefinition();
 
+    // Support OpenAI Structured Outputs envelope: { type: 'json_schema', json_schema: { name, strict, schema } }
+    if (
+        targetObj.type === 'json_schema' &&
+        targetObj.json_schema &&
+        typeof targetObj.json_schema === 'object'
+    ) {
+        const js = targetObj.json_schema as Record<string, unknown>;
+        const innerSchema = (js.schema || {}) as Record<string, unknown>;
+        if (innerSchema.properties && typeof innerSchema.properties === 'object') {
+            return {
+                name: typeof js.name === 'string' ? js.name : 'imported_structured_output',
+                title: typeof js.name === 'string' ? toPascalCase(js.name) : undefined,
+                description:
+                    typeof js.description === 'string'
+                        ? js.description
+                        : typeof innerSchema.description === 'string'
+                            ? innerSchema.description
+                            : 'Imported from OpenAI Structured Output json_schema.',
+                strict: js.strict !== undefined ? Boolean(js.strict) : true,
+                includeOutputSchema: false,
+                annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+                properties: parseJsonSchemaProperties(innerSchema),
+            };
+        }
+    }
+
     const fnObj =
-        obj.type === 'function' && obj.function && typeof obj.function === 'object'
-            ? (obj.function as Record<string, unknown>)
-            : obj;
+        targetObj.type === 'function' && targetObj.function && typeof targetObj.function === 'object'
+            ? (targetObj.function as Record<string, unknown>)
+            : targetObj;
 
     const schemaContainer = (fnObj.inputSchema ||
         fnObj.input_schema ||
@@ -594,12 +802,15 @@ export function reverseImportToAiTool(rawJson: string): AiToolDefinition {
         };
     }
 
-    if (obj.properties && typeof obj.properties === 'object') {
+    if (targetObj.properties && typeof targetObj.properties === 'object') {
         return {
             ...base,
-            name: typeof obj.title === 'string' ? obj.title.toLowerCase().replace(/[^a-z0-9_]+/g, '_') : 'imported_schema_tool',
-            description: typeof obj.description === 'string' ? obj.description : 'Imported from JSON Schema.',
-            properties: parseJsonSchemaProperties(obj),
+            name:
+                typeof targetObj.title === 'string'
+                    ? targetObj.title.toLowerCase().replace(/[^a-z0-9_]+/g, '_')
+                    : 'imported_schema_tool',
+            description: typeof targetObj.description === 'string' ? targetObj.description : 'Imported from JSON Schema.',
+            properties: parseJsonSchemaProperties(targetObj),
         };
     }
 
@@ -610,7 +821,7 @@ export function reverseImportToAiTool(rawJson: string): AiToolDefinition {
         strict: true,
         includeOutputSchema: false,
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-        properties: Object.entries(obj).map(([k, v]) => inferNodeFromValue(k, v)),
+        properties: Object.entries(targetObj).map(([k, v]) => inferNodeFromValue(k, v)),
     };
 }
 
@@ -767,8 +978,8 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                 );
             }
 
-            // Rule 9 (REGEX-001): Invalid regex syntax in pattern
-            if (node.pattern) {
+            // Rule 9 (REGEX-001): Invalid regex syntax in pattern (string only — P0-02)
+            if (node.type === 'string' && node.pattern) {
                 try {
                     new RegExp(node.pattern);
                 } catch {
@@ -786,8 +997,13 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                 }
             }
 
-            // Rule 10 (BOUNDS-001): minLength > maxLength
-            if (node.minLength !== undefined && node.maxLength !== undefined && node.minLength > node.maxLength) {
+            // Rule 10 (BOUNDS-001): minLength > maxLength (string only — P0-02)
+            if (
+                node.type === 'string' &&
+                node.minLength !== undefined &&
+                node.maxLength !== undefined &&
+                node.minLength > node.maxLength
+            ) {
                 push(
                     {
                         ruleCode: 'BOUNDS-001',
@@ -801,8 +1017,13 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                 );
             }
 
-            // Rule 11 (BOUNDS-002): minimum > maximum
-            if (node.minimum !== undefined && node.maximum !== undefined && node.minimum > node.maximum) {
+            // Rule 11 (BOUNDS-002): minimum > maximum (number/integer only — P0-02)
+            if (
+                (node.type === 'number' || node.type === 'integer') &&
+                node.minimum !== undefined &&
+                node.maximum !== undefined &&
+                node.minimum > node.maximum
+            ) {
                 push(
                     {
                         ruleCode: 'BOUNDS-002',
@@ -816,8 +1037,11 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
                 );
             }
 
-            // Rule 12 (GEM-001): Gemini unsupported string constraints info
-            if (node.pattern || node.minLength !== undefined || node.maxLength !== undefined) {
+            // Rule 12 (GEM-001): Gemini unsupported string constraints info (string only — P0-02)
+            if (
+                node.type === 'string' &&
+                (node.pattern || node.minLength !== undefined || node.maxLength !== undefined)
+            ) {
                 push(
                     {
                         ruleCode: 'GEM-001',
@@ -912,7 +1136,7 @@ export function auditAiToolDefinition(def: AiToolDefinition): SchemaAuditReport 
         description: def.description,
         inputSchema: buildRootJsonSchema(def, 'standard'),
     });
-    const estimatedTokens = Math.max(1, Math.ceil(mcpJsonStr.length / 4));
+    const estimatedTokens = estimateTokensForText(mcpJsonStr);
 
     const providerList: Array<{ id: AiProviderId; label: string }> = [
         { id: 'mcp', label: 'MCP Spec' },
@@ -962,42 +1186,89 @@ export function autoFixAiToolDefinition(def: AiToolDefinition): AiToolDefinition
             .replace(/^[^a-z]+/, 'tool_')
             .slice(0, 64) || 'custom_ai_tool';
 
-    const fixNodes = (nodes: SchemaPropertyNode[]): SchemaPropertyNode[] =>
-        nodes
-            .filter((n) => n.name.trim().length > 0)
-            .map((n) => {
-                const safePropName = n.name.trim().replace(/[^a-zA-Z0-9_]/g, '_').replace(/^(\d)/, '_$1');
-                const minLen = n.minLength;
-                const maxLen =
-                    n.maxLength !== undefined && minLen !== undefined && minLen > n.maxLength
-                        ? minLen
-                        : def.annotations.destructiveHint && n.type === 'string' && !n.enumValues?.length && !n.pattern && n.maxLength === undefined
-                            ? 500
-                            : n.maxLength;
-                const minVal = n.minimum;
-                const maxVal = n.maximum !== undefined && minVal !== undefined && minVal > n.maximum ? minVal : n.maximum;
-                let safePattern = n.pattern;
-                if (safePattern) {
-                    try {
-                        new RegExp(safePattern);
-                    } catch {
-                        safePattern = undefined;
-                    }
+    const effectiveDestructive = def.annotations.readOnlyHint ? false : def.annotations.destructiveHint;
+
+    const fixNodes = (nodes: SchemaPropertyNode[]): SchemaPropertyNode[] => {
+        const seen = new Set<string>();
+        return nodes.map((n, idx) => {
+            const rawTrimmed = n.name.trim();
+            let basePropName = rawTrimmed
+                ? rawTrimmed.replace(/[^a-zA-Z0-9_]/g, '_').replace(/^(\d)/, '_$1')
+                : `param_${idx + 1}`;
+            if (!basePropName) basePropName = `param_${idx + 1}`;
+
+            let safePropName = basePropName;
+            let suffix = 2;
+            while (seen.has(safePropName)) {
+                safePropName = `${basePropName}_${suffix++}`;
+            }
+            seen.add(safePropName);
+
+            const isString = n.type === 'string';
+            const isNumeric = n.type === 'number' || n.type === 'integer';
+
+            const minLen = isString ? n.minLength : undefined;
+            const maxLen = isString
+                ? n.maxLength !== undefined && minLen !== undefined && minLen > n.maxLength
+                    ? minLen
+                    : effectiveDestructive && !n.enumValues?.length && !n.pattern && n.maxLength === undefined
+                        ? 500
+                        : n.maxLength
+                : undefined;
+
+            const minVal = isNumeric ? n.minimum : undefined;
+            const maxVal = isNumeric
+                ? n.maximum !== undefined && minVal !== undefined && minVal > n.maximum
+                    ? minVal
+                    : n.maximum
+                : undefined;
+
+            let safePattern = isString ? n.pattern : undefined;
+            if (safePattern) {
+                try {
+                    new RegExp(safePattern);
+                } catch {
+                    safePattern = undefined;
                 }
-                return {
-                    ...n,
-                    name: safePropName,
-                    description: n.description.trim() || `Parameter ${safePropName} (${n.type}).`,
-                    required: true,
-                    nullable: !n.required ? true : Boolean(n.nullable),
-                    minLength: minLen,
-                    maxLength: maxLen,
-                    minimum: minVal,
-                    maximum: maxVal,
-                    pattern: safePattern,
-                    children: n.children ? fixNodes(n.children) : undefined,
-                };
-            });
+            }
+
+            let fixedChildren: SchemaPropertyNode[] | undefined;
+            if (n.type === 'object') {
+                if (n.children && n.children.length > 0) {
+                    fixedChildren = fixNodes(n.children);
+                } else {
+                    fixedChildren = [
+                        {
+                            id: `${n.id}_value`,
+                            name: 'value',
+                            type: 'string',
+                            description: `Primary value for ${safePropName}.`,
+                            required: true,
+                        },
+                    ];
+                }
+            } else if (n.type === 'array' && n.itemType === 'object' && n.children) {
+                fixedChildren = fixNodes(n.children);
+            }
+
+            return {
+                ...n,
+                name: safePropName,
+                description: n.description.trim() || `Parameter ${safePropName} (${n.type}).`,
+                required: true,
+                nullable: !n.required ? true : Boolean(n.nullable),
+                enumValues: isString ? n.enumValues : undefined,
+                format: isString ? n.format : undefined,
+                minLength: minLen,
+                maxLength: maxLen,
+                minimum: minVal,
+                maximum: maxVal,
+                pattern: safePattern,
+                itemType: n.type === 'array' ? n.itemType || 'string' : undefined,
+                children: fixedChildren,
+            };
+        });
+    };
 
     return {
         ...def,
@@ -1009,14 +1280,14 @@ export function autoFixAiToolDefinition(def: AiToolDefinition): AiToolDefinition
         strict: true,
         annotations: {
             ...def.annotations,
-            destructiveHint: def.annotations.readOnlyHint ? false : def.annotations.destructiveHint,
+            destructiveHint: effectiveDestructive,
         },
         properties: fixNodes(def.properties),
     };
 }
 
 // ============================================================================
-// 6. LIVE TOOL-CALL PAYLOAD VALIDATOR (WITH REAL STRING FORMAT CHECKS) & MOCKS
+// 6. LIVE TOOL-CALL PAYLOAD VALIDATOR (WITH REAL FORMAT & REDOS GUARDS) & MOCKS
 // ============================================================================
 
 function validateStringFormat(val: string, format: StringFormat): string | null {
@@ -1089,12 +1360,19 @@ function validateValueAgainstNode(
             if (fmtErr) issues.push({ path, message: fmtErr });
         }
         if (node.pattern) {
-            try {
-                if (!new RegExp(node.pattern).test(val)) {
-                    issues.push({ path, message: `String "${val}" does not match pattern /${node.pattern}/.` });
+            if (isPotentiallyUnsafeRegex(node.pattern)) {
+                issues.push({
+                    path,
+                    message: `Skipped regex check for /${node.pattern}/ (potential catastrophic backtracking / ReDoS pattern).`,
+                });
+            } else {
+                try {
+                    if (!new RegExp(node.pattern).test(val)) {
+                        issues.push({ path, message: `String "${val}" does not match pattern /${node.pattern}/.` });
+                    }
+                } catch {
+                    issues.push({ path, message: `Invalid regex pattern /${node.pattern}/ in schema.` });
                 }
-            } catch {
-                issues.push({ path, message: `Invalid regex pattern /${node.pattern}/ in schema.` });
             }
         }
         return;
@@ -1132,12 +1410,34 @@ function validateValueAgainstNode(
         const itemType = node.itemType || 'string';
         val.forEach((item, idx) => {
             const itemPath = `${path}[${idx}]`;
-            if (itemType === 'object' && node.children) {
-                validateObjectAgainstNodes(item, node.children, disallowAdditional, itemPath, issues);
-            } else if (itemType === 'integer' && (typeof item !== 'number' || !Number.isInteger(item))) {
-                issues.push({ path: itemPath, message: `Expected integer item, received ${typeof item}.` });
-            } else if (itemType !== 'integer' && typeof item !== itemType) {
-                issues.push({ path: itemPath, message: `Expected ${itemType} item, received ${typeof item}.` });
+            if (itemType === 'object') {
+                if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+                    issues.push({
+                        path: itemPath,
+                        message: `Expected object item, received ${item === null ? 'null' : Array.isArray(item) ? 'array' : typeof item}.`,
+                    });
+                } else if (node.children && node.children.length > 0) {
+                    validateObjectAgainstNodes(item, node.children, disallowAdditional, itemPath, issues);
+                }
+            } else if (itemType === 'integer') {
+                if (typeof item !== 'number' || !Number.isInteger(item)) {
+                    issues.push({
+                        path: itemPath,
+                        message: `Expected integer item, received ${item === null ? 'null' : typeof item}.`,
+                    });
+                }
+            } else if (itemType === 'number') {
+                if (typeof item !== 'number' || !Number.isFinite(item)) {
+                    issues.push({
+                        path: itemPath,
+                        message: `Expected number item, received ${item === null ? 'null' : typeof item}.`,
+                    });
+                }
+            } else if (typeof item !== itemType) {
+                issues.push({
+                    path: itemPath,
+                    message: `Expected ${itemType} item, received ${item === null ? 'null' : typeof item}.`,
+                });
             }
         });
         return;
@@ -1189,6 +1489,19 @@ export function validateToolCallPayload(
     def: AiToolDefinition,
     rawPayloadJson: string
 ): PayloadValidationResult {
+    if (rawPayloadJson.length > MAX_SAFE_JSON_BYTES) {
+        return {
+            valid: false,
+            issues: [
+                {
+                    path: '$',
+                    message: `Payload exceeds ${(MAX_SAFE_JSON_BYTES / 1_000_000).toFixed(0)} MB safety limit.`,
+                },
+            ],
+            parsedPayload: null,
+        };
+    }
+
     let parsed: unknown;
     try {
         parsed = JSON.parse(rawPayloadJson);
@@ -1209,6 +1522,54 @@ export function validateToolCallPayload(
     };
 }
 
+function synthesizeStringFromPattern(pattern: string): string | null {
+    if (pattern === '^[A-Z]{2}$') return 'US';
+    if (pattern === '^[A-Z]{2,10}$') return 'ENG';
+    if (pattern === '^[CG][A-Z0-9]{8,12}$') return 'C0123456789';
+    if (pattern.startsWith('^ch_')) return 'ch_3Q9xK2LkdIwHu7ix';
+    if (pattern.includes('/')) return 'kivarotools/core';
+
+    if (isPotentiallyUnsafeRegex(pattern)) return null;
+    let compiled: RegExp;
+    try {
+        compiled = new RegExp(pattern);
+    } catch {
+        return null;
+    }
+
+    const body = pattern.replace(/^\^/, '').replace(/\$$/, '');
+    const tokenRe = /(\\[dDwWs]|\[[^\]]+\]|[^\\[\]{}()|+*?]+)(?:\{(\d+)(?:,(\d*))?\}|([+*?]))?/g;
+    let out = '';
+    let match: RegExpExecArray | null;
+    let consumed = 0;
+
+    while ((match = tokenRe.exec(body)) !== null) {
+        if (match.index !== consumed) break;
+        consumed = tokenRe.lastIndex;
+        const unit = match[1];
+        const minRepeat = match[2] ? Number(match[2]) : match[4] === '?' ? 0 : match[4] === '*' ? 1 : match[4] === '+' ? 3 : 1;
+        const count = Math.min(24, Math.max(0, minRepeat));
+
+        let char = '';
+        if (unit === '\\d') char = '7';
+        else if (unit === '\\w') char = 'a';
+        else if (unit === '\\s') char = ' ';
+        else if (unit.startsWith('[') && unit.endsWith(']')) {
+            const inner = unit.slice(1, -1);
+            if (inner.includes('A-Z')) char = 'A';
+            else if (inner.includes('a-z')) char = 'a';
+            else if (inner.includes('0-9')) char = '5';
+            else char = inner.replace(/\\./g, '').charAt(0) || 'a';
+        } else {
+            char = unit;
+        }
+        out += char.repeat(count);
+    }
+
+    if (out && compiled.test(out)) return out;
+    return null;
+}
+
 function generateMockValue(node: SchemaPropertyNode): unknown {
     if (node.type === 'string') {
         if (node.enumValues && node.enumValues.length > 0) return node.enumValues[0];
@@ -1218,11 +1579,19 @@ function generateMockValue(node: SchemaPropertyNode): unknown {
         if (node.format === 'date') return '2026-06-15';
         if (node.format === 'uuid') return '550e8400-e29b-41d4-a716-446655440000';
         if (node.format === 'ipv4') return '192.0.2.1';
-        if (node.pattern === '^[A-Z]{2}$') return 'US';
-        if (node.pattern === '^[A-Z]{2,10}$') return 'ENG';
-        if (node.pattern === '^[CG][A-Z0-9]{8,12}$') return 'C0123456789';
-        if (node.pattern && node.pattern.startsWith('^ch_')) return 'ch_3Q9xK2LkdIwHu7ix';
-        if (node.pattern && node.pattern.includes('/')) return 'kivarotools/core';
+        if (node.pattern) {
+            const synthesized = synthesizeStringFromPattern(node.pattern);
+            if (synthesized !== null) {
+                let candidate = synthesized;
+                if (node.minLength !== undefined && candidate.length < node.minLength) {
+                    candidate = candidate.padEnd(node.minLength, candidate.slice(-1) || 'a');
+                }
+                if (node.maxLength !== undefined && node.maxLength >= 0 && candidate.length > node.maxLength) {
+                    candidate = candidate.slice(0, node.maxLength);
+                }
+                return candidate;
+            }
+        }
         let base = node.defaultValue || `sample_${node.name}`;
         if (node.minLength !== undefined && base.length < node.minLength) {
             base = base.padEnd(node.minLength, '_');
@@ -1277,8 +1646,32 @@ export function generateMockToolCallPayload(def: AiToolDefinition): string {
     return JSON.stringify(payload, null, 2);
 }
 
+export function generateBrokenMockToolCallPayload(def: AiToolDefinition): string {
+    const payload: Record<string, unknown> = {};
+    def.properties.forEach((prop, idx) => {
+        const key = prop.name.trim();
+        if (!key) return;
+        if (idx === 0) {
+            if (prop.type === 'string') payload[key] = 12345;
+            else if (prop.type === 'integer') payload[key] = 'not_an_integer';
+            else if (prop.type === 'number') payload[key] = 'not_a_number';
+            else if (prop.type === 'boolean') payload[key] = 'yes';
+            else if (prop.type === 'array') payload[key] = 'not_an_array';
+            else payload[key] = 'not_an_object';
+        } else if (idx === 1 && prop.required) {
+            return;
+        } else {
+            payload[key] = generateMockValue(prop);
+        }
+    });
+    if (def.strict) {
+        payload.unexpected_extra_param = 'hallucinated_by_llm';
+    }
+    return JSON.stringify(payload, null, 2);
+}
+
 // ============================================================================
-// 7. 10-TARGET MULTI-PROVIDER CODE & SCHEMA EXPORTERS (HYPHEN-SAFE + NESTED PYDANTIC)
+// 7. 10-TARGET MULTI-PROVIDER CODE & SCHEMA EXPORTERS + TRANSFORMATION NOTES
 // ============================================================================
 
 function escapePyDoc(s: string): string {
@@ -1309,7 +1702,7 @@ function buildZodExpr(node: SchemaPropertyNode, indent = '  '): string {
     let expr = 'z.string()';
     if (node.type === 'string') {
         if (node.enumValues && node.enumValues.length > 0) {
-            expr = `z.enum([${node.enumValues.map((e) => `'${e.replace(/'/g, "\\'")}'`).join(', ')}])`;
+            expr = `z.enum([${node.enumValues.map((e) => JSON.stringify(e)).join(', ')}])`;
         } else {
             expr = 'z.string()';
             if (node.format === 'email') expr += '.email()';
@@ -1320,7 +1713,7 @@ function buildZodExpr(node: SchemaPropertyNode, indent = '  '): string {
             else if (node.format === 'ipv4') expr += '.ip({ version: "v4" })';
             if (node.minLength !== undefined) expr += `.min(${node.minLength})`;
             if (node.maxLength !== undefined) expr += `.max(${node.maxLength})`;
-            if (node.pattern) expr += `.regex(/${node.pattern.replace(/\//g, '\\/')}/)`;
+            if (node.pattern) expr += `.regex(new RegExp(${JSON.stringify(node.pattern)}))`;
         }
     } else if (node.type === 'integer') {
         expr = 'z.number().int()';
@@ -1369,7 +1762,7 @@ function buildTsTypeExpr(node: SchemaPropertyNode, indent = '  '): string {
     if (node.type === 'string') {
         expr =
             node.enumValues && node.enumValues.length > 0
-                ? node.enumValues.map((e) => `'${e.replace(/'/g, "\\'")}'`).join(' | ')
+                ? node.enumValues.map((e) => JSON.stringify(e)).join(' | ')
                 : 'string';
     } else if (node.type === 'number' || node.type === 'integer') {
         expr = 'number';
@@ -1417,12 +1810,17 @@ function pyBaseTypeForNode(node: SchemaPropertyNode, nestedModelName?: string): 
     return 'str';
 }
 
-function buildPydanticModels(def: AiToolDefinition, rootClassName: string): string {
+function buildPydanticClassTree(
+    nodes: SchemaPropertyNode[],
+    prefixName: string,
+    strict: boolean
+): { nestedClasses: string[]; topLevelNestedNames: Map<string, string> } {
     const nestedClasses: string[] = [];
+    const topLevelNestedNames = new Map<string, string>();
 
-    const emitModel = (className: string, nodes: SchemaPropertyNode[], doc: string): string => {
+    const emitModel = (className: string, childNodes: SchemaPropertyNode[], doc: string): string => {
         const lines: string[] = [];
-        for (const p of nodes) {
+        for (const p of childNodes) {
             if (!p.name.trim()) continue;
             const safeField = toSafeIdentifier(p.name);
             let nestedName: string | undefined;
@@ -1437,19 +1835,166 @@ function buildPydanticModels(def: AiToolDefinition, rootClassName: string): stri
             if (!p.required || p.nullable) fieldArgs.push('default=None');
             else fieldArgs.push('...');
             if (p.description.trim()) fieldArgs.push(`description=${JSON.stringify(p.description.trim())}`);
-            if (p.minLength !== undefined) fieldArgs.push(`min_length=${p.minLength}`);
-            if (p.maxLength !== undefined) fieldArgs.push(`max_length=${p.maxLength}`);
-            if (p.pattern) fieldArgs.push(`pattern=${JSON.stringify(p.pattern)}`);
-            if (p.minimum !== undefined) fieldArgs.push(`ge=${p.minimum}`);
-            if (p.maximum !== undefined) fieldArgs.push(`le=${p.maximum}`);
+
+            if (p.type === 'string' && !(p.enumValues && p.enumValues.length > 0)) {
+                if (p.minLength !== undefined) fieldArgs.push(`min_length=${p.minLength}`);
+                if (p.maxLength !== undefined) fieldArgs.push(`max_length=${p.maxLength}`);
+                if (p.pattern) fieldArgs.push(`pattern=${JSON.stringify(p.pattern)}`);
+            }
+            if (p.type === 'number' || p.type === 'integer') {
+                if (p.minimum !== undefined) fieldArgs.push(`ge=${p.minimum}`);
+                if (p.maximum !== undefined) fieldArgs.push(`le=${p.maximum}`);
+            }
 
             lines.push(`    ${safeField}: ${pyType} = Field(${fieldArgs.join(', ')})`);
         }
-        return `class ${className}(BaseModel):\n    """${escapePyDoc(doc)}"""\n    model_config = ConfigDict(extra=${def.strict ? "'forbid'" : "'ignore'"})\n\n${lines.join('\n') || '    pass'}`;
+        return `class ${className}(BaseModel):\n    """${escapePyDoc(doc)}"""\n    model_config = ConfigDict(extra=${strict ? "'forbid'" : "'ignore'"})\n\n${lines.join('\n') || '    pass'}`;
     };
 
-    const rootModel = emitModel(rootClassName, def.properties, def.description);
+    for (const p of nodes) {
+        if (!p.name.trim()) continue;
+        if ((p.type === 'object' || (p.type === 'array' && p.itemType === 'object')) && p.children && p.children.length > 0) {
+            const safeField = toSafeIdentifier(p.name);
+            const nestedName = `${prefixName}${toPascalCase(safeField)}`;
+            topLevelNestedNames.set(p.id, nestedName);
+            nestedClasses.push(emitModel(nestedName, p.children, p.description.trim() || `Nested ${safeField} model.`));
+        }
+    }
+
+    return { nestedClasses, topLevelNestedNames };
+}
+
+function buildPydanticModels(def: AiToolDefinition, rootClassName: string): string {
+    const { nestedClasses, topLevelNestedNames } = buildPydanticClassTree(def.properties, rootClassName, def.strict);
+
+    const lines: string[] = [];
+    for (const p of def.properties) {
+        if (!p.name.trim()) continue;
+        const safeField = toSafeIdentifier(p.name);
+        const nestedName = topLevelNestedNames.get(p.id);
+        const base = pyBaseTypeForNode(p, nestedName);
+        const pyType = p.nullable || !p.required ? `Optional[${base}]` : base;
+
+        const fieldArgs: string[] = [];
+        if (!p.required || p.nullable) fieldArgs.push('default=None');
+        else fieldArgs.push('...');
+        if (p.description.trim()) fieldArgs.push(`description=${JSON.stringify(p.description.trim())}`);
+
+        if (p.type === 'string' && !(p.enumValues && p.enumValues.length > 0)) {
+            if (p.minLength !== undefined) fieldArgs.push(`min_length=${p.minLength}`);
+            if (p.maxLength !== undefined) fieldArgs.push(`max_length=${p.maxLength}`);
+            if (p.pattern) fieldArgs.push(`pattern=${JSON.stringify(p.pattern)}`);
+        }
+        if (p.type === 'number' || p.type === 'integer') {
+            if (p.minimum !== undefined) fieldArgs.push(`ge=${p.minimum}`);
+            if (p.maximum !== undefined) fieldArgs.push(`le=${p.maximum}`);
+        }
+
+        lines.push(`    ${safeField}: ${pyType} = Field(${fieldArgs.join(', ')})`);
+    }
+    const rootModel = `class ${rootClassName}(BaseModel):\n    """${escapePyDoc(def.description)}"""\n    model_config = ConfigDict(extra=${def.strict ? "'forbid'" : "'ignore'"})\n\n${lines.join('\n') || '    pass'}`;
     return [...nestedClasses, rootModel].join('\n\n\n');
+}
+
+export function getExportTransformationNotes(
+    def: AiToolDefinition,
+    target: AiExportTargetId
+): ExportTransformationNote[] {
+    const notes: ExportTransformationNote[] = [];
+
+    const walk = (nodes: SchemaPropertyNode[], prefix: string) => {
+        for (const n of nodes) {
+            const pName = n.name.trim();
+            if (!pName) continue;
+            const path = prefix ? `${prefix}.${pName}` : pName;
+
+            if (target === 'openai_strict') {
+                if (!n.required) {
+                    const isEnum = n.type === 'string' && Boolean(n.enumValues?.length);
+                    notes.push({
+                        path,
+                        kind: 'strict',
+                        message: isEnum
+                            ? 'Optional enum promoted to required[] and wrapped in anyOf: [string+enum, null] for OpenAI Strict mode.'
+                            : `Optional field promoted to required[] and widened to ["${n.type}", "null"] for OpenAI Strict mode.`,
+                    });
+                } else if (n.nullable && n.type === 'string' && n.enumValues?.length) {
+                    notes.push({
+                        path,
+                        kind: 'strict',
+                        message: 'Nullable enum wrapped in anyOf: [{ type: "string", enum }, { type: "null" }] so OpenAI Strict accepts null.',
+                    });
+                }
+            }
+
+            if (target === 'google_gemini') {
+                if (n.type === 'string' && (n.pattern || n.minLength !== undefined || n.maxLength !== undefined)) {
+                    notes.push({
+                        path,
+                        kind: 'stripped',
+                        message: 'Stripped pattern / minLength / maxLength (unsupported by Gemini FunctionDeclaration).',
+                    });
+                }
+                if ((n.type === 'number' || n.type === 'integer') && (n.minimum !== undefined || n.maximum !== undefined)) {
+                    notes.push({
+                        path,
+                        kind: 'stripped',
+                        message: 'Stripped minimum / maximum numeric bounds (unsupported by Gemini FunctionDeclaration).',
+                    });
+                }
+                if (n.nullable) {
+                    notes.push({
+                        path,
+                        kind: 'transformed',
+                        message: 'Nullable type converted to Gemini nullable: true with UPPERCASE type.',
+                    });
+                }
+            }
+
+            if (n.children && n.children.length > 0) {
+                walk(n.children, path);
+            }
+        }
+    };
+
+    if (target === 'openai_strict') {
+        notes.push({
+            path: '$',
+            kind: 'strict',
+            message: 'Set strict: true and additionalProperties: false on root and all nested objects.',
+        });
+    } else if (target === 'google_gemini') {
+        notes.push({
+            path: '$',
+            kind: 'transformed',
+            message: 'Converted all JSON Schema types to UPPERCASE (OBJECT, STRING, INTEGER, NUMBER, BOOLEAN, ARRAY).',
+        });
+    } else if (target === 'mcp_python_fastmcp') {
+        const validProps = def.properties.filter((p) => p.name.trim());
+        const hasNested = validProps.some(
+            (p) => (p.type === 'object' || (p.type === 'array' && p.itemType === 'object')) && p.children && p.children.length > 0
+        );
+        if (hasNested) {
+            notes.push({
+                path: '$',
+                kind: 'transformed',
+                message: 'Generated typed Pydantic v2 BaseModel classes for nested object parameters.',
+            });
+        }
+        const firstOptIdx = validProps.findIndex((p) => !p.required || p.nullable);
+        const hasReqAfterOpt =
+            firstOptIdx !== -1 && validProps.slice(firstOptIdx + 1).some((p) => p.required && !p.nullable);
+        if (hasReqAfterOpt) {
+            notes.push({
+                path: '$',
+                kind: 'reordered',
+                message: 'Reordered required non-nullable parameters before Optional[...]=None parameters to satisfy Python syntax.',
+            });
+        }
+    }
+
+    walk(def.properties, '');
+    return notes;
 }
 
 export function exportAiToolSchema(
@@ -1509,24 +2054,30 @@ ${zodFields}
 
         case 'mcp_python_fastmcp': {
             const validProps = def.properties.filter((p) => p.name.trim());
-            // Python syntax rule: required params (no default) MUST precede optional params (= None)
+            const { nestedClasses, topLevelNestedNames } = buildPydanticClassTree(validProps, pascal, def.strict);
+
             const reqProps = validProps.filter((p) => p.required && !p.nullable);
             const optProps = validProps.filter((p) => !p.required || p.nullable);
             const ordered = [...reqProps, ...optProps];
             const pyParams = ordered
                 .map((p) => {
                     const isOpt = !p.required || p.nullable;
-                    const base = pyBaseTypeForNode(p);
+                    const base = pyBaseTypeForNode(p, topLevelNestedNames.get(p.id));
                     const pyType = isOpt ? `Optional[${base}]` : base;
                     const suffix = isOpt ? ' = None' : '';
                     return `    ${toSafeIdentifier(p.name)}: ${pyType}${suffix},`;
                 })
                 .join('\n');
+
+            const pydanticImport =
+                nestedClasses.length > 0 ? '\nfrom pydantic import BaseModel, ConfigDict, Field' : '';
+            const nestedBlock =
+                nestedClasses.length > 0 ? `\n\n${nestedClasses.join('\n\n\n')}\n` : '\n';
+
             const code = `# FastMCP Python Server Tool — Generated by KivaroTools
 from typing import Any, Literal, Optional
 from mcp.server.fastmcp import FastMCP
-from mcp.types import ToolAnnotations
-
+from mcp.types import ToolAnnotations${pydanticImport}${nestedBlock}
 mcp = FastMCP("my-mcp-server")
 
 @mcp.tool(
@@ -1630,8 +2181,59 @@ ${zodFields}
 }
 
 // ============================================================================
-// 8. ZERO-BACKEND SHAREABLE URL CODEC
+// 8. ZERO-BACKEND SHAREABLE URL CODEC (WITH DEFENSIVE SANITIZATION)
 // ============================================================================
+
+function sanitizeDecodedNode(raw: unknown, idx: number, depth: number): SchemaPropertyNode | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || depth > 8) return null;
+    const obj = raw as Record<string, unknown>;
+    const rawType = typeof obj.type === 'string' ? obj.type : 'string';
+    const type: SchemaNodeType = VALID_NODE_TYPES.includes(rawType as SchemaNodeType)
+        ? (rawType as SchemaNodeType)
+        : 'string';
+
+    const rawFmt = typeof obj.format === 'string' ? obj.format : '';
+    const format: StringFormat | undefined = VALID_STRING_FORMATS.includes(rawFmt as StringFormat)
+        ? (rawFmt as StringFormat)
+        : undefined;
+
+    const rawItemType = typeof obj.itemType === 'string' ? obj.itemType : 'string';
+    const itemType: Exclude<SchemaNodeType, 'array'> | undefined =
+        type === 'array'
+            ? VALID_NODE_TYPES.includes(rawItemType as SchemaNodeType) && rawItemType !== 'array'
+                ? (rawItemType as Exclude<SchemaNodeType, 'array'>)
+                : 'string'
+            : undefined;
+
+    let children: SchemaPropertyNode[] | undefined;
+    if (Array.isArray(obj.children) && (type === 'object' || (type === 'array' && itemType === 'object'))) {
+        children = obj.children
+            .map((c, ci) => sanitizeDecodedNode(c, ci, depth + 1))
+            .filter((c): c is SchemaPropertyNode => c !== null);
+    }
+
+    return {
+        id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : `dec_${depth}_${idx}_${nextNodeId()}`,
+        name: typeof obj.name === 'string' ? obj.name : `param_${idx + 1}`,
+        type,
+        description: typeof obj.description === 'string' ? obj.description : '',
+        required: obj.required !== undefined ? Boolean(obj.required) : true,
+        nullable: Boolean(obj.nullable),
+        defaultValue: typeof obj.defaultValue === 'string' ? obj.defaultValue : undefined,
+        enumValues:
+            type === 'string' && Array.isArray(obj.enumValues)
+                ? obj.enumValues.map(String).filter(Boolean)
+                : undefined,
+        minLength: type === 'string' && typeof obj.minLength === 'number' && Number.isFinite(obj.minLength) ? obj.minLength : undefined,
+        maxLength: type === 'string' && typeof obj.maxLength === 'number' && Number.isFinite(obj.maxLength) ? obj.maxLength : undefined,
+        minimum: (type === 'number' || type === 'integer') && typeof obj.minimum === 'number' && Number.isFinite(obj.minimum) ? obj.minimum : undefined,
+        maximum: (type === 'number' || type === 'integer') && typeof obj.maximum === 'number' && Number.isFinite(obj.maximum) ? obj.maximum : undefined,
+        pattern: type === 'string' && typeof obj.pattern === 'string' ? obj.pattern : undefined,
+        format: type === 'string' ? format : undefined,
+        itemType,
+        children,
+    };
+}
 
 export function encodeAiToolToShareToken(def: AiToolDefinition): string {
     const bytes = new TextEncoder().encode(JSON.stringify(def));
@@ -1648,6 +2250,7 @@ export function encodeAiToolToShareToken(def: AiToolDefinition): string {
 
 export function decodeAiToolFromShareToken(token: string): AiToolDefinition | null {
     try {
+        if (!token || token.length > MAX_SHARE_TOKEN_CHARS) return null;
         const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
         const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
         let json = '';
@@ -1662,11 +2265,26 @@ export function decodeAiToolFromShareToken(token: string): AiToolDefinition | nu
         const parsed = JSON.parse(json) as Partial<AiToolDefinition>;
         if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.properties)) return null;
         const base = createDefaultAiToolDefinition();
+        const sanitizedProps = parsed.properties
+            .map((p, idx) => sanitizeDecodedNode(p, idx, 0))
+            .filter((p): p is SchemaPropertyNode => p !== null);
+
         return {
-            ...base,
-            ...parsed,
-            annotations: { ...base.annotations, ...(parsed.annotations || {}) },
-            properties: parsed.properties,
+            name: typeof parsed.name === 'string' ? parsed.name : base.name,
+            title: typeof parsed.title === 'string' ? parsed.title : undefined,
+            description: typeof parsed.description === 'string' ? parsed.description : base.description,
+            strict: parsed.strict !== undefined ? Boolean(parsed.strict) : base.strict,
+            includeOutputSchema: Boolean(parsed.includeOutputSchema),
+            annotations: {
+                readOnlyHint: Boolean(parsed.annotations?.readOnlyHint),
+                destructiveHint: Boolean(parsed.annotations?.destructiveHint),
+                idempotentHint: Boolean(parsed.annotations?.idempotentHint),
+                openWorldHint:
+                    parsed.annotations?.openWorldHint !== undefined
+                        ? Boolean(parsed.annotations.openWorldHint)
+                        : base.annotations.openWorldHint,
+            },
+            properties: sanitizedProps,
         };
     } catch {
         return null;

@@ -2995,6 +2995,51 @@ export const tools: Tool[] = [
   },
 
   {
+    id: 'business-contact-finder',
+    name: 'Local Business, Profession & Contact Finder',
+    slug: 'business-contact-finder',
+    categoryId: 'seo',
+    description:
+      'Find local businesses, doctors, clinics, plumbers, lawyers, and B2B leads across 60 global city presets (or any custom city via Nominatim) and 36 professions using live OpenStreetMap Overpass queries and smart copy-paste enrichment. Filter emails, phones/WhatsApp, or complete profiles and export to 3-sheet Excel (.xlsx), CSV, vCard (.vcf), GeoJSON, and JSON.',
+    isPopular: true,
+    status: 'draft', // Flip to 'published' when ready to go live
+    seoTitle: 'Local Business, Profession & Contact Finder', // 43 chars (57 chars with | KivaroTools)
+    seoDescription:
+      'Find local businesses, doctors, plumbers & B2B leads across 60 cities and 36 professions via OpenStreetMap & smart paste. Export Excel, CSV & vCard.', // 148 chars
+    keywords: [
+      'local business contact finder by city and profession',
+      'extract business emails and phone numbers online free',
+      'openstreetmap overpass business lead extractor',
+      'free google maps copy paste contact extractor',
+      'find dental clinics and doctors official emails',
+      'find plumbers and electricians phone numbers by city',
+      'deobfuscate email addresses and cloudflare data-cfemail',
+      'pakistan +92 ptcl 061 042 111 uan phone normalizer',
+      'uae +971 and saudi +966 whatsapp link generator',
+      'bulk business contacts to mobile vcard vcf converter',
+      'verify email domain mx records via cloudflare doh',
+      'export local business directory to 3-sheet excel xlsx',
+    ],
+    featureList: [
+      'Live OpenStreetMap Overpass API Discovery Across 60 Global City Presets (Plus Any Custom City via Nominatim Geocoding) & 36 Professions (2–40 km Radius)',
+      'Smart Copy-Paste Enricher for Google Search, Google Maps, Regional Directories, Raw HTML (Schema.org JSON-LD & Cloudflare data-cfemail), CSV, and vCard (.vcf)',
+      'Weighted Profession Classifier with Word-Boundary Matching (3x Business Name Weight Over Street Landmarks) & Multi-Index Deduplication',
+      '69-Country Telecom Normalizer (ITU-T E.164, Pakistan +92 PTCL/111 UAN, UAE +971, Saudi +966, UK, US, EU) with 1-Click wa.me WhatsApp Links',
+      'Client-Side Email De-obfuscation & Live DNS MX Record Verification via Cloudflare DNS-over-HTTPS (DoH) + Corporate vs. Free Webmail Filter',
+      '5 Export Formats Locally in Browser RAM: CWE-1236 Guarded 3-Sheet Excel (.xlsx), RFC 4180 CSV, Multi-Contact Mobile vCard 3.0 (.vcf), GeoJSON & JSON',
+    ],
+    relatedToolSlugs: [
+      'llms-txt-generator',
+      'meta-generator',
+      'text-analyzer',
+      'json-formatter',
+      'parquet-viewer',
+      'pdf-scrubber',
+    ],
+    applicationCategory: 'BusinessApplication',
+  },
+
+  {
     id: 'text-analyzer',
     name: 'Word Counter, Readability Auditor & Grammar Writing Coach',
     slug: 'text-analyzer',
