@@ -256,6 +256,7 @@ export default function PdfRedlineCompareStudio() {
         ledger: null,
     });
     const changeElMapRef = useRef<Map<string, HTMLElement>>(new Map());
+    const pendingScrollChangeIdRef = useRef<string | null>(null);
     const pendingRevokeTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
     const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -346,13 +347,15 @@ export default function PdfRedlineCompareStudio() {
             const targetChange = navigableChanges[wrapped];
             if (!targetChange) return;
 
-            // In Split view, automatically switch to the aligned page pair containing this change
+            // In Split view, defer scrolling until React commits the switched aligned page pair
             if (viewMode === 'split') {
                 const pairIdx = comparison.alignedPages.findIndex((pair) =>
                     pair.changes.some((c) => c.id === targetChange.id)
                 );
                 if (pairIdx !== -1 && pairIdx !== safePairIdx) {
+                    pendingScrollChangeIdRef.current = targetChange.id;
                     setSelectedPairIndex(pairIdx);
+                    return;
                 }
             }
 
@@ -363,6 +366,17 @@ export default function PdfRedlineCompareStudio() {
         },
         [comparison, navigableChanges, viewMode, safePairIdx]
     );
+
+    // Execute deferred cross-page Split View scroll after the new page rows commit
+    useEffect(() => {
+        const pendingId = pendingScrollChangeIdRef.current;
+        if (!pendingId) return;
+        pendingScrollChangeIdRef.current = null;
+        requestAnimationFrame(() => {
+            const el = changeElMapRef.current.get(pendingId) ?? null;
+            scrollElementIntoViewSafe(el);
+        });
+    }, [safePairIdx, viewMode, splitViewRows]);
 
     // True PDF.js rasterization + RGBA Pixel Diff + Diff Bounding Boxes
     useEffect(() => {
@@ -949,7 +963,7 @@ export default function PdfRedlineCompareStudio() {
                         role="status"
                         className="mt-4 flex items-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200"
                     >
-                        <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+                        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
                         Parsing PDF text layers &amp; computing local SHA-256 checksums…
                     </div>
                 )}
@@ -1375,7 +1389,7 @@ export default function PdfRedlineCompareStudio() {
                                                             : row.op === 'moved'
                                                                 ? 'bg-indigo-50/90 border-l-4 border-indigo-500 dark:bg-indigo-950/40 dark:border-indigo-400'
                                                                 : row.op === 'insert'
-                                                                    ? 'bg-slate-100/60 border-l-4 border-transparent text-slate-400 dark:bg-slate-900/30 dark:text-slate-500'
+                                                                    ? 'bg-slate-100/60 border-l-4 border-transparent text-slate-600 dark:bg-slate-900/40 dark:text-slate-300'
                                                                     : 'bg-white/90 border-l-4 border-transparent dark:bg-slate-900/70';
 
                                                 return (
@@ -1385,7 +1399,7 @@ export default function PdfRedlineCompareStudio() {
                                                         className={`flex gap-2.5 rounded px-2.5 py-1.5 ${rowBg} ${isActive ? 'ring-2 ring-blue-500' : ''
                                                             }`}
                                                     >
-                                                        <span className="w-6 shrink-0 select-none text-right text-[10px] text-slate-500 dark:text-slate-400">
+                                                        <span className="w-6 shrink-0 select-none text-right text-[10px] text-slate-700 dark:text-slate-300">
                                                             {row.origLineNum ?? '·'}
                                                         </span>
                                                         <div className="min-w-0 flex-1 leading-relaxed">
@@ -1447,7 +1461,7 @@ export default function PdfRedlineCompareStudio() {
                                                             : row.op === 'moved'
                                                                 ? 'bg-indigo-50/90 border-l-4 border-indigo-500 dark:bg-indigo-950/40 dark:border-indigo-400'
                                                                 : row.op === 'delete'
-                                                                    ? 'bg-slate-100/60 border-l-4 border-transparent text-slate-400 dark:bg-slate-900/30 dark:text-slate-500'
+                                                                    ? 'bg-slate-100/60 border-l-4 border-transparent text-slate-600 dark:bg-slate-900/40 dark:text-slate-300'
                                                                     : 'bg-white/90 border-l-4 border-transparent dark:bg-slate-900/70';
 
                                                 return (
@@ -1456,7 +1470,7 @@ export default function PdfRedlineCompareStudio() {
                                                         className={`flex gap-2.5 rounded px-2.5 py-1.5 ${rowBg} ${isActive ? 'ring-2 ring-blue-500' : ''
                                                             }`}
                                                     >
-                                                        <span className="w-6 shrink-0 select-none text-right text-[10px] text-slate-500 dark:text-slate-400">
+                                                        <span className="w-6 shrink-0 select-none text-right text-[10px] text-slate-700 dark:text-slate-300">
                                                             {row.revLineNum ?? '·'}
                                                         </span>
                                                         <div className="min-w-0 flex-1 leading-relaxed">
@@ -1507,6 +1521,7 @@ export default function PdfRedlineCompareStudio() {
                                     <div className="flex flex-wrap items-center gap-2">
                                         <button
                                             type="button"
+                                            aria-pressed={overlaySubmode === 'red-cyan'}
                                             onClick={() => setOverlaySubmode('red-cyan')}
                                             className={`min-h-[44px] sm:min-h-[34px] rounded-lg px-3 py-1.5 font-semibold ${focusRingClass} ${overlaySubmode === 'red-cyan'
                                                     ? 'bg-slate-900 text-white dark:bg-blue-600'
@@ -1517,6 +1532,7 @@ export default function PdfRedlineCompareStudio() {
                                         </button>
                                         <button
                                             type="button"
+                                            aria-pressed={overlaySubmode === 'heatmap'}
                                             onClick={() => setOverlaySubmode('heatmap')}
                                             className={`min-h-[44px] sm:min-h-[34px] rounded-lg px-3 py-1.5 font-semibold ${focusRingClass} ${overlaySubmode === 'heatmap'
                                                     ? 'bg-slate-900 text-white dark:bg-blue-600'
@@ -1541,6 +1557,7 @@ export default function PdfRedlineCompareStudio() {
                                                 <button
                                                     key={sc}
                                                     type="button"
+                                                    aria-pressed={renderScale === sc}
                                                     onClick={() => setRenderScale(sc)}
                                                     className={`min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[36px] rounded px-2 py-1 text-[11px] font-semibold ${focusRingClass} ${renderScale === sc
                                                             ? 'bg-blue-600 text-white'
@@ -1579,7 +1596,7 @@ export default function PdfRedlineCompareStudio() {
                                         role="status"
                                         className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200"
                                     >
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
                                         Rasterizing PDF pages &amp; computing pixel diff overlay…
                                     </div>
                                 )}
@@ -1630,7 +1647,7 @@ export default function PdfRedlineCompareStudio() {
                                         role="status"
                                         className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200"
                                     >
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
                                         Rendering Original &amp; Revised page canvases…
                                     </div>
                                 )}
@@ -1679,6 +1696,7 @@ export default function PdfRedlineCompareStudio() {
                                             <button
                                                 key={f}
                                                 type="button"
+                                                aria-pressed={ledgerFilter === f}
                                                 onClick={() => {
                                                     setLedgerFilter(f);
                                                     setActiveChangeIdx(0);

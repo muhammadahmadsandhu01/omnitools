@@ -1007,15 +1007,28 @@ export function diffWordsMyers(original: string, revised: string): WordDiffToken
 /**
  * Unicode-aware Jaccard word similarity (supports Latin, Arabic, Urdu, CJK, Cyrillic, Greek, etc.).
  */
+const CJK_SCRIPT_REGEX = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
 export function jaccardWordSimilarity(a: string, b: string): number {
-    const tokenizeUnicode = (str: string): Set<string> =>
-        new Set(
-            str
-                .toLowerCase()
-                .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-                .split(/\s+/)
-                .filter(Boolean)
-        );
+    const tokenizeUnicode = (str: string): Set<string> => {
+        const tokens = new Set<string>();
+        const words = str
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+            .split(/\s+/)
+            .filter(Boolean);
+        for (const word of words) {
+            if (CJK_SCRIPT_REGEX.test(word) && word.length > 1) {
+                const chars = Array.from(word);
+                for (let i = 0; i < chars.length - 1; i++) {
+                    tokens.add(chars[i] + chars[i + 1]);
+                }
+            } else {
+                tokens.add(word);
+            }
+        }
+        return tokens;
+    };
 
     const setA = tokenizeUnicode(a);
     const setB = tokenizeUnicode(b);
@@ -1666,7 +1679,7 @@ export function compareParsedPdfs(
         pair.changes = allChanges.filter(
             (c) =>
                 (origNum !== null && c.originalPage === origNum && (revNum === null || c.revisedPage === revNum || c.type === 'moved')) ||
-                (origNum === null && revNum !== null && c.revisedPage === revNum)
+                (revNum !== null && c.revisedPage === revNum && (origNum === null || c.type === 'moved'))
         );
         pair.changeCount = pair.changes.length;
         pair.criticalCount = pair.changes.filter((c) => c.severity === 'CRITICAL').length;
