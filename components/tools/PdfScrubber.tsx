@@ -1823,7 +1823,7 @@ export default function PdfScrubber() {
                     <div
                         role="tablist"
                         aria-label="PDF Scrubber Workbench Sections"
-                        className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-2 border-b border-slate-200 dark:border-slate-800"
+                        className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-200 dark:border-slate-800"
                     >
                         <button
                             ref={(el) => { tabButtonRefs.current.redaction_studio = el; }}
@@ -1835,7 +1835,7 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'redaction_studio' ? 0 : -1}
                             onClick={() => setActiveTab('redaction_studio')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'redaction_studio')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'redaction_studio'
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'redaction_studio'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
@@ -1862,7 +1862,7 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'math_guard' ? 0 : -1}
                             onClick={() => setActiveTab('math_guard')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'math_guard')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'math_guard'
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'math_guard'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
@@ -1891,7 +1891,7 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'deep_cdr_xray' ? 0 : -1}
                             onClick={() => setActiveTab('deep_cdr_xray')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'deep_cdr_xray')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'deep_cdr_xray'
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'deep_cdr_xray'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
@@ -1920,7 +1920,7 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'forensic_proof' ? 0 : -1}
                             onClick={() => setActiveTab('forensic_proof')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'forensic_proof')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'forensic_proof'
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'forensic_proof'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
@@ -1939,7 +1939,7 @@ export default function PdfScrubber() {
                             tabIndex={activeTab === 'vault_and_logs' ? 0 : -1}
                             onClick={() => setActiveTab('vault_and_logs')}
                             onKeyDown={(e) => handleTabKeyDown(e, 'vault_and_logs')}
-                            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'vault_and_logs'
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${activeTab === 'vault_and_logs'
                                 ? 'bg-slate-900 text-white dark:bg-emerald-600 shadow-2xs'
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                                 }`}
@@ -2045,7 +2045,7 @@ export default function PdfScrubber() {
                                         </div>
                                     ) : (
                                         /* Structured Text & Token Inspector Surface */
-                                        <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-4 font-mono text-xs space-y-2 overflow-x-auto">
+                                        <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-4 font-mono text-xs space-y-2 max-h-[700px] overflow-y-auto overflow-x-auto overscroll-contain">
                                             {currentPageModel?.lines.map((line) => {
                                                 const lineEntities = parsed.entities.filter(
                                                     (e) =>
@@ -3051,15 +3051,15 @@ export default function PdfScrubber() {
                                     </div>
                                 </div>
 
-                                <div className="w-full max-h-80 overflow-x-auto overflow-y-auto overscroll-x-contain">
-                                    <table className="w-full min-w-[540px] text-left border-collapse text-xs">
+                                <div className="w-full max-h-80 overflow-x-auto overflow-y-auto overscroll-contain">
+                                    <table className="w-full text-left border-collapse text-xs">
                                         <thead>
                                             <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-600 dark:text-slate-400 uppercase">
-                                                <th className="py-1.5 px-2">ID</th>
-                                                <th className="py-1.5 px-2">Page</th>
-                                                <th className="py-1.5 px-2">Category</th>
-                                                <th className="py-1.5 px-2">Replacement Mask</th>
-                                                <th className="py-1.5 px-2">Statutory Reason Code</th>
+                                                <th className="py-1.5 px-1.5">ID</th>
+                                                <th className="py-1.5 px-1.5">Pg</th>
+                                                <th className="py-1.5 px-1.5">Category</th>
+                                                <th className="py-1.5 px-1.5">Replacement Mask</th>
+                                                <th className="py-1.5 px-1.5">Reason Code</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -3067,13 +3067,13 @@ export default function PdfScrubber() {
                                                 .filter((e) => e.selected)
                                                 .map((e) => (
                                                     <tr key={e.id}>
-                                                        <td className="py-1.5 px-2 font-mono text-[11px]">{e.id}</td>
-                                                        <td className="py-1.5 px-2">{e.pageIndex + 1}</td>
-                                                        <td className="py-1.5 px-2 font-semibold">{e.category}</td>
-                                                        <td className="py-1.5 px-2 font-mono text-emerald-700 dark:text-emerald-400">
+                                                        <td className="py-1.5 px-1.5 font-mono text-[11px] whitespace-nowrap">{e.id}</td>
+                                                        <td className="py-1.5 px-1.5 whitespace-nowrap">{e.pageIndex + 1}</td>
+                                                        <td className="py-1.5 px-1.5 font-semibold break-words">{e.category}</td>
+                                                        <td className="py-1.5 px-1.5 font-mono text-[11px] text-emerald-700 dark:text-emerald-400 break-all">
                                                             {e.maskedPreview}
                                                         </td>
-                                                        <td className="py-1.5 px-2 font-mono text-[11px]">
+                                                        <td className="py-1.5 px-1.5 font-mono text-[11px] break-all">
                                                             {e.reasonCode}
                                                         </td>
                                                     </tr>

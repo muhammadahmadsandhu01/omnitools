@@ -1178,8 +1178,8 @@ export default function PdfSignerBatesStudio() {
           SECTION 1: TOP STUDIO HEADER, MULTI-PDF LOADER & 6 INSTANT 1-CLICK PRESETS
           ============================================================================ */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm space-y-4">
-                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
-                    <div className="min-w-0 space-y-1.5">
+                <div className="flex flex-col gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+                    <div className="w-full min-w-0 space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                                 <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -1193,7 +1193,7 @@ export default function PdfSignerBatesStudio() {
                         <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                             PDF Digital Signer (<code>/ByteRange</code> &amp; SHA-256 Seal), Multi-Layer Watermark &amp; Legal Bates Stamper
                         </h2>
-                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-4xl">
                             Execute PDF agreements with handwritten signatures, page initials, corporate seals, and ISO 32000-1{' '}
                             <code>/Sig /ByteRange</code> dictionaries; apply diagonal tiled <code>Underlay</code> or{' '}
                             <code>Overlay</code> watermarks with dynamic macros; and stamp sequential multi-PDF legal Bates numbers
@@ -1201,7 +1201,7 @@ export default function PdfSignerBatesStudio() {
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
                         <input
                             ref={pdfInputRef}
                             type="file"
@@ -1387,7 +1387,7 @@ export default function PdfSignerBatesStudio() {
                             : 'border-emerald-500/40 bg-gradient-to-r from-indigo-950 via-slate-900 to-emerald-950 text-white'
                     }`}
             >
-                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
                     <div className="min-w-0 space-y-1.5 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                             <span
@@ -1408,7 +1408,7 @@ export default function PdfSignerBatesStudio() {
                                 <span>
                                     {!isLoaded
                                         ? 'READY TO SIGN, WATERMARK OR BATES STAMP (0 FILES)'
-                                        : report.signatureVerification.hasEmbeddedSigDictionary
+                                        : config.enableDigitalSignature && report.signatureVerification.hasEmbeddedSigDictionary
                                             ? '✓ ISO 32000-1 /SIG & /BYTERANGE SEALED'
                                             : '✓ BATES & WATERMARK STREAM COMPILED'}
                                 </span>
@@ -1430,7 +1430,7 @@ export default function PdfSignerBatesStudio() {
                         <div className="text-base sm:text-lg font-extrabold tracking-tight text-white break-words">
                             {!isLoaded
                                 ? '0 Active PDF Documents — Select a Scenario Preset Above or Drop PDF Files Below'
-                                : `${report.totalFilesCount} PDF File(s) • ${report.totalInputPagesCount} Input Pages → ${report.totalOutputPagesCount} Output Pages (${config.appendAuditCertificatePage && config.enableDigitalSignature
+                                : `${report.totalFilesCount} PDF File(s) • ${report.totalInputPagesCount} Input Pages → ${report.totalOutputPagesCount} Output Pages (${report.totalOutputPagesCount > report.totalInputPagesCount
                                     ? 'Includes SHA-256 Audit Certificate Page'
                                     : 'Direct Page Stream'
                                 })`}
@@ -1708,7 +1708,7 @@ export default function PdfSignerBatesStudio() {
                                 </div>
 
                                 {report.pageBatesIndex.length > 1 && (
-                                    <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
                                         <button
                                             type="button"
                                             onClick={() =>
@@ -1719,9 +1719,9 @@ export default function PdfSignerBatesStudio() {
                                             }
                                             disabled={(config.previewPageIndex || 0) <= 0}
                                             aria-label="Previous preview page"
-                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                            className="shrink-0 inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         >
-                                            <ChevronLeft className="w-3.5 h-3.5" />
+                                            <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
                                             <span>Prev</span>
                                         </button>
                                         <select
@@ -1736,11 +1736,11 @@ export default function PdfSignerBatesStudio() {
                                                     previewPageIndex: Number(e.target.value),
                                                 }))
                                             }
-                                            className="min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-base sm:text-base sm:text-xs font-mono font-bold bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                            className="min-w-0 flex-1 w-0 max-w-full truncate min-h-[44px] sm:min-h-[30px] px-2 py-1 rounded-lg text-base sm:text-xs font-mono font-bold bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         >
                                             {report.pageBatesIndex.map((pgRec, idx) => (
                                                 <option key={pgRec.globalPageNumber} value={idx}>
-                                                    Page {pgRec.globalPageNumber} / {report.pageBatesIndex.length} ({pgRec.assignedBatesId})
+                                                    Pg {pgRec.globalPageNumber}/{report.pageBatesIndex.length} ({pgRec.assignedBatesId})
                                                 </option>
                                             ))}
                                         </select>
@@ -1757,10 +1757,10 @@ export default function PdfSignerBatesStudio() {
                                             }
                                             disabled={(config.previewPageIndex || 0) >= report.pageBatesIndex.length - 1}
                                             aria-label="Next preview page"
-                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                            className="shrink-0 inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         >
                                             <span>Next</span>
-                                            <ChevronRight className="w-3.5 h-3.5" />
+                                            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                                         </button>
                                     </div>
                                 )}
@@ -1779,8 +1779,9 @@ export default function PdfSignerBatesStudio() {
                                         <span className="font-semibold text-slate-500">
                                             Page #{activePreviewPageRec?.globalPageNumber || 1} Bates ID:
                                         </span>
-                                        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 break-all">
-                                            {activePreviewPageRec?.assignedBatesId || '—'} ({config.batesPosition})
+                                        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 text-right break-words">
+                                            <span>{activePreviewPageRec?.assignedBatesId || '—'}</span>{' '}
+                                            <span className="whitespace-nowrap">({config.batesPosition})</span>
                                         </span>
                                     </div>
                                     <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
@@ -1972,10 +1973,12 @@ export default function PdfSignerBatesStudio() {
                                                 onClick={() =>
                                                     updateConfigWithHistory((p) => ({
                                                         ...p,
-                                                        watermarkText: `${p.watermarkText} • ${macro}`,
+                                                        watermarkText: p.watermarkText.trim()
+                                                            ? `${p.watermarkText.trim()} • ${macro}`
+                                                            : macro,
                                                     }))
                                                 }
-                                                className="min-h-[44px] sm:min-h-[24px] px-2.5 sm:px-1.5 py-1 sm:py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-300 font-mono text-[10px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                className="min-h-[44px] sm:min-h-[26px] px-2.5 sm:px-1.5 py-1 sm:py-0.5 rounded bg-violet-100 dark:bg-violet-950 hover:bg-violet-200 dark:hover:bg-violet-900 text-violet-800 dark:text-violet-300 font-mono text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                             >
                                                 +{macro}
                                             </button>
@@ -2102,7 +2105,7 @@ export default function PdfSignerBatesStudio() {
                                             onChange={(e) => updateConfigWithHistory((p) => ({ ...p, initialAllPages: e.target.checked }), 600)}
                                             className="rounded accent-emerald-600"
                                         />
-                                        <span>Initial Pages ({config.signerInitials})</span>
+                                        <span>{config.signerInitials.trim() ? `Initial Pages (${config.signerInitials.trim()})` : 'Initial Pages'}</span>
                                     </label>
                                     <label className="inline-flex items-center gap-1 font-semibold cursor-pointer">
                                         <input
@@ -2326,7 +2329,7 @@ export default function PdfSignerBatesStudio() {
                     </div>
                     <div className="text-sm font-extrabold font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
                         {isLoaded
-                            ? report.signatureVerification.hasEmbeddedSigDictionary
+                            ? config.enableDigitalSignature && report.signatureVerification.hasEmbeddedSigDictionary
                                 ? '✓ /ByteRange Sealed'
                                 : 'Unsigned Stamp'
                             : '0'}
@@ -2646,7 +2649,7 @@ export default function PdfSignerBatesStudio() {
                                                             </span>
                                                         ) : row.hasInitialsStamp ? (
                                                             <span className="px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 font-bold text-[10px]">
-                                                                Initialed ({config.signerInitials})
+                                                                {config.signerInitials.trim() ? `Initialed (${config.signerInitials.trim()})` : 'Initialed'}
                                                             </span>
                                                         ) : (
                                                             '—'
@@ -2798,7 +2801,7 @@ export default function PdfSignerBatesStudio() {
                                     <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
                                         <span className="text-slate-500 block">Signer Identity &amp; Location</span>
                                         <span className="font-mono font-bold text-slate-900 dark:text-white break-words">
-                                            {activeVerification.signerName} ({activeVerification.signingLocation})
+                                            {activeVerification.signerName}{activeVerification.signingLocation ? ` (${activeVerification.signingLocation.replace(/\)+$/, '')})` : ''}
                                         </span>
                                     </div>
                                     <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800 space-y-1">

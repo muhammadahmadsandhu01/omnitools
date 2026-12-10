@@ -2566,7 +2566,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
                 appendAuditCertificatePage: false,
             },
             description:
-                'Loaded Compliance & eDiscovery Defect Demo: Triggers 9 CRITICAL/WARNING findings (Bates bottom footnote collision risk, 2-digit non-sortable padding, unflattened AcroForm fields, missing signer location, 78% opaque overlay watermark blocking text, exposed Author metadata, and missing SHA-256 Audit Certificate). Click "1-Click Auto-Fix" to remediate!',
+                'Loaded Compliance & eDiscovery Defect Demo: Triggers 10 compliance alerts (Bates bottom footnote collision risk, 2-digit non-sortable padding, unflattened AcroForm fields, missing signer location, 78% opaque overlay watermark blocking text, exposed Author metadata, and missing SHA-256 Audit Certificate). Click "1-Click Auto-Fix" to remediate!',
         };
     }
 
