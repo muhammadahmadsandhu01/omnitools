@@ -2385,6 +2385,19 @@ export function exportBatesProductionXlsx(report: ComprehensivePdfStudioReport):
 // SECTION 9: DEFAULT ZERO STATE & 6 BUILT-IN LEGAL / ENTERPRISE PDF PRESETS
 // ============================================================================
 
+function generateSessionSealPassphrase(): string {
+    try {
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+            const bytes = new Uint8Array(16);
+            crypto.getRandomValues(bytes);
+            return `kivaro-session-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+        }
+    } catch {
+        // Fallback when Web Crypto API is unavailable
+    }
+    return `kivaro-session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function getDefaultPdfStudioConfig(): PdfStudioConfig {
     return {
         enableDigitalSignature: true,
@@ -2392,7 +2405,7 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         enableBatesStamping: false,
         enableExhibitStickerPage1: false,
 
-        batesPrefix: 'ACME-PROD-',
+        batesPrefix: '',
         batesStartNumber: 1,
         batesZeroPadDigits: 6,
         batesSuffix: '',
@@ -2401,12 +2414,12 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         batesFontSizePt: 10,
         skipFirstCoverPageForBates: false,
         shrinkPageToFitSafeMargins: false,
-        confidentialityFooterText: 'CONFIDENTIAL — SUBJECT TO PROTECTIVE ORDER',
+        confidentialityFooterText: '',
         exhibitStickerLabel: 'EXHIBIT A',
-        exhibitCaseNumber: 'Case No. 2026-CV-04918',
+        exhibitCaseNumber: '',
 
-        watermarkText: 'CONFIDENTIAL • {{RECIPIENT}} • {{BATES}} • {{DATE}}',
-        watermarkRecipientName: 'Opposing Counsel / Data Room',
+        watermarkText: 'CONFIDENTIAL',
+        watermarkRecipientName: '',
         watermarkLayout: 'TILED_DIAGONAL_GRID',
         watermarkLayer: 'UNDERLAY_BEHIND_TEXT',
         watermarkOpacityPercent: 22,
@@ -2427,7 +2440,7 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         flattenFormFieldsAndAnnotations: true,
         scrubDocumentInfoMetadata: true,
         appendAuditCertificatePage: false,
-        signingSecretPassphrase: 'kivaro-2026-pades-seal-key',
+        signingSecretPassphrase: generateSessionSealPassphrase(),
         drawnSignaturePoints: [],
         uploadedSignatureDataUri: null,
     };
@@ -2440,8 +2453,15 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
 } {
     const baseCfg: PdfStudioConfig = {
         ...getDefaultPdfStudioConfig(),
+        batesPrefix: 'ACME-PROD-',
+        confidentialityFooterText: 'CONFIDENTIAL — SUBJECT TO PROTECTIVE ORDER',
+        exhibitStickerLabel: 'EXHIBIT A',
+        exhibitCaseNumber: 'Case No. 2026-CV-04918',
+        watermarkText: 'CONFIDENTIAL • {{RECIPIENT}} • {{BATES}} • {{DATE}}',
+        watermarkRecipientName: 'Opposing Counsel / Data Room',
         shrinkPageToFitSafeMargins: true,
         initialAllPages: true,
+        signingSecretPassphrase: 'kivaro-2026-pades-seal-key',
         signerFullName: 'Elena Vance, Chief Legal Officer',
         signerTitleRole: 'Chief Legal Officer & General Counsel',
         signerEmail: 'elena.vance@kivarotools.com',

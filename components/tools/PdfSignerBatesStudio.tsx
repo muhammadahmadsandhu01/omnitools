@@ -95,35 +95,35 @@ const QUICK_GOALS: {
     step2Label: string;
     downloadLabel: string;
 }[] = [
-        {
-            id: 'sign',
-            title: 'Sign a PDF',
-            subtitle: 'Draw, type, or upload your signature',
-            step2Label: 'Sign',
-            downloadLabel: 'Download Signed PDF',
-        },
-        {
-            id: 'watermark',
-            title: 'Add Watermark',
-            subtitle: 'Stamp confidential text behind or over pages',
-            step2Label: 'Watermark',
-            downloadLabel: 'Download Watermarked PDF',
-        },
-        {
-            id: 'bates',
-            title: 'Number Pages (Bates)',
-            subtitle: 'Sequential legal page numbering with safe margins',
-            step2Label: 'Number Pages',
-            downloadLabel: 'Download Bates-Stamped PDF',
-        },
-        {
-            id: 'exhibit_package',
-            title: 'Legal Exhibit Package',
-            subtitle: 'Sign + Watermark + Bates + Exhibit A + Audit Page',
-            step2Label: 'Configure Package',
-            downloadLabel: 'Download PDF Package',
-        },
-    ];
+    {
+        id: 'sign',
+        title: 'Sign a PDF',
+        subtitle: 'Draw, type, or upload your signature',
+        step2Label: 'Sign',
+        downloadLabel: 'Download Signed PDF',
+    },
+    {
+        id: 'watermark',
+        title: 'Add Watermark',
+        subtitle: 'Stamp confidential text behind or over pages',
+        step2Label: 'Watermark',
+        downloadLabel: 'Download Watermarked PDF',
+    },
+    {
+        id: 'bates',
+        title: 'Number Pages (Bates)',
+        subtitle: 'Sequential legal page numbering with safe margins',
+        step2Label: 'Number Pages',
+        downloadLabel: 'Download Bates-Stamped PDF',
+    },
+    {
+        id: 'exhibit_package',
+        title: 'Legal Exhibit Package',
+        subtitle: 'Sign + Watermark + Bates + Exhibit A + Audit Page',
+        step2Label: 'Configure Package',
+        downloadLabel: 'Download PDF Package',
+    },
+];
 
 function InfoTooltip({
     label,
@@ -214,9 +214,9 @@ const QUICK_PDF_PRESETS: {
             title: '3. Executive Mutual NDA (Digital Signature + Page Initials + Audit Page)',
             plainTitle: '3. Signed NDA with Page Initials & Verification Page',
             subtitle: 'Stamps initials ("EV") on pages 1–2, handwritten signature on page 3, /Sig /ByteRange & SHA-256 Certificate page.',
-            plainSubtitle: 'Adds initials on pages 1–2, a signature on page 3, a tamper-proof seal, and a verification summary page.',
+            plainSubtitle: 'Adds initials on pages 1–2, a signature on page 3, an edit-detection digest seal, and a verification summary page.',
             badge: '/ByteRange Sealed',
-            plainBadge: 'Tamper-Proof Seal',
+            plainBadge: 'Edit-Detection Seal',
             pipelineTag: 'Digital Signer',
         },
         {
@@ -255,7 +255,7 @@ const QUICK_PDF_PRESETS: {
     ];
 
 const BATES_POSITIONS: { id: BatesStampPosition; label: string }[] = [
-    { id: 'BOTTOM_RIGHT', label: 'Bottom Right (Standard)' },
+    { id: 'BOTTOM_RIGHT', label: 'Bottom Right' },
     { id: 'BOTTOM_CENTER', label: 'Bottom Center' },
     { id: 'BOTTOM_LEFT', label: 'Bottom Left' },
     { id: 'TOP_RIGHT', label: 'Top Right' },
@@ -264,11 +264,11 @@ const BATES_POSITIONS: { id: BatesStampPosition; label: string }[] = [
 ];
 
 const STAMP_COLORS: { id: StampColorPreset; label: string }[] = [
-    { id: 'NAVY_BLUE', label: 'Legal Navy Blue' },
-    { id: 'CRIMSON_RED', label: 'Exhibit Crimson Red' },
-    { id: 'SLATE_GRAY', label: 'Subtle Slate Gray' },
-    { id: 'EMERALD_GREEN', label: 'Verified Emerald' },
-    { id: 'JET_BLACK', label: 'Archival Jet Black' },
+    { id: 'NAVY_BLUE', label: 'Navy Blue' },
+    { id: 'CRIMSON_RED', label: 'Crimson Red' },
+    { id: 'SLATE_GRAY', label: 'Slate Gray' },
+    { id: 'EMERALD_GREEN', label: 'Emerald' },
+    { id: 'JET_BLACK', label: 'Jet Black' },
 ];
 
 /**
@@ -832,18 +832,22 @@ export default function PdfSignerBatesStudio() {
         };
     }, []);
 
+    const configRef = useRef<PdfStudioConfig>(config);
+    configRef.current = config;
+
     const updateConfigWithHistory = useCallback(
         (updater: (prev: PdfStudioConfig) => PdfStudioConfig, coalesceMs = 0) => {
+            const prev = configRef.current;
+            const next = updater(prev);
+            if (next === prev) return;
             const now = Date.now();
-            setConfig((prev) => {
-                const next = updater(prev);
-                if (coalesceMs === 0 || now - lastHistoryCommitRef.current > coalesceMs) {
-                    setUndoStack((hist) => [...hist.slice(-19), prev]);
-                    setRedoStack([]);
-                    lastHistoryCommitRef.current = now;
-                }
-                return next;
-            });
+            configRef.current = next;
+            setConfig(next);
+            if (coalesceMs === 0 || now - lastHistoryCommitRef.current > coalesceMs) {
+                setUndoStack((hist) => [...hist.slice(-19), prev]);
+                setRedoStack([]);
+                lastHistoryCommitRef.current = now;
+            }
         },
         []
     );
@@ -1155,8 +1159,42 @@ export default function PdfSignerBatesStudio() {
         return sf;
     };
 
+    const missingSignatureRequirement = useMemo(() => {
+        if (!config.enableDigitalSignature) return null;
+        if (!config.signerFullName.trim()) {
+            return 'Enter your name in Step 2 to sign this PDF';
+        }
+        if (
+            uiMode === 'simple' &&
+            !activePresetId &&
+            config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' &&
+            config.drawnSignaturePoints.length === 0
+        ) {
+            return 'Draw your signature in Step 2 (or switch to Type / Upload Photo)';
+        }
+        if (
+            config.signatureStyle === 'UPLOADED_WET_INK_PNG' &&
+            !config.uploadedSignatureDataUri
+        ) {
+            return 'Upload a signature photo in Step 2 (or switch to Draw / Type)';
+        }
+        return null;
+    }, [
+        config.enableDigitalSignature,
+        config.signerFullName,
+        config.signatureStyle,
+        config.drawnSignaturePoints.length,
+        config.uploadedSignatureDataUri,
+        uiMode,
+        activePresetId,
+    ]);
+
     const handleDownloadPrimaryPdf = async () => {
         if (report.stampedFiles.length === 0 || isExporting) return;
+        if (missingSignatureRequirement) {
+            setErrorNotice(missingSignatureRequirement);
+            return;
+        }
         setIsExporting(true);
         try {
             const unified = await buildUnifiedStampedFile(report.stampedFiles[0]);
@@ -1169,6 +1207,10 @@ export default function PdfSignerBatesStudio() {
 
     const handleDownloadBatchZip = async () => {
         if (report.stampedFiles.length === 0 || isExporting) return;
+        if (missingSignatureRequirement) {
+            setErrorNotice(missingSignatureRequirement);
+            return;
+        }
         setIsExporting(true);
         try {
             const upgradedFiles = await Promise.all(
@@ -1552,12 +1594,12 @@ export default function PdfSignerBatesStudio() {
                             </span>
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                                <span>{uiMode === 'simple' ? 'Tamper-proof seal' : `v${PDF_SIGNER_BATES_ENGINE_VERSION}`}</span>
+                                <span>{uiMode === 'simple' ? 'Edit-detection seal' : `v${PDF_SIGNER_BATES_ENGINE_VERSION}`}</span>
                                 {uiMode === 'simple' && (
                                     <InfoTooltip
-                                        label="Tamper-proof seal"
-                                        term="/ByteRange SHA-256"
-                                        description="Embeds an ISO 32000-1 cryptographic digest inside the PDF so any later byte modification is immediately detectable."
+                                        label="Edit-detection seal"
+                                        term="Local /ByteRange SHA-256"
+                                        description="Embeds a local SHA-256 edit-detection digest so later byte changes can be detected. Not a CA/PKI certificate-based qualified legal e-signature."
                                     />
                                 )}
                             </span>
@@ -1995,8 +2037,8 @@ export default function PdfSignerBatesStudio() {
                 )}
             </div>
 
-            {/* Compact Auto-Fix Alert Bar in Simple Mode when issues exist (e.g. Defect Demo Preset) */}
-            {uiMode === 'simple' && isLoaded && report.lintFindings.length > 0 && (
+            {/* Compact Auto-Fix Alert Bar in Simple Mode only for the Compliance Defect Demo Preset */}
+            {uiMode === 'simple' && isLoaded && activePresetId === 'compliance_defect_linter_demo' && report.lintFindings.length > 0 && (
                 <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
                     <div className="flex items-start sm:items-center gap-2 min-w-0 text-amber-950 dark:text-amber-200">
                         <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
@@ -2188,7 +2230,14 @@ export default function PdfSignerBatesStudio() {
                                     type="button"
                                     aria-pressed={config.enableBatesStamping}
                                     onClick={() =>
-                                        updateConfigWithHistory((p) => ({ ...p, enableBatesStamping: !p.enableBatesStamping }))
+                                        updateConfigWithHistory((p) => {
+                                            const nextOn = !p.enableBatesStamping;
+                                            return {
+                                                ...p,
+                                                enableBatesStamping: nextOn,
+                                                shrinkPageToFitSafeMargins: nextOn ? true : p.shrinkPageToFitSafeMargins,
+                                            };
+                                        })
                                     }
                                     className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold border transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.enableBatesStamping
                                         ? 'bg-indigo-600 text-white border-indigo-600'
@@ -2537,10 +2586,34 @@ export default function PdfSignerBatesStudio() {
                                                         }
                                                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                     >
-                                                        <option value="LAST_PAGE_ONLY">Last Page Only (Standard)</option>
+                                                        <option value="LAST_PAGE_ONLY">Last Page Only</option>
                                                         <option value="FIRST_PAGE_ONLY">First Page Only</option>
                                                         <option value="ALL_PAGES">Every Page</option>
                                                     </select>
+                                                </div>
+                                            )}
+                                            {uiMode === 'simple' && activePresetId === 'compliance_defect_linter_demo' && (
+                                                <div className="sm:col-span-2">
+                                                    <label htmlFor="kivaro-pdf-field-9-simple" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                        Signing Location {config.signingLocation.trim() ? '' : '(Required for 100/100 Compliance)'}
+                                                    </label>
+                                                    <input
+                                                        id="kivaro-pdf-field-9-simple"
+                                                        type="text"
+                                                        value={config.signingLocation}
+                                                        onChange={(e) => {
+                                                            const nextLoc = e.target.value;
+                                                            updateConfigWithHistory((p) => ({ ...p, signingLocation: nextLoc }), 600);
+                                                            if (nextLoc.trim() && errorNotice?.includes('Signing Location')) {
+                                                                setErrorNotice(null);
+                                                            }
+                                                        }}
+                                                        placeholder="e.g. New York, NY"
+                                                        className={`w-full rounded-lg border px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${!config.signingLocation.trim()
+                                                            ? 'border-amber-400 dark:border-amber-600 bg-amber-50/60 dark:bg-amber-950/30'
+                                                            : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950'
+                                                            }`}
+                                                    />
                                                 </div>
                                             )}
                                             {uiMode === 'pro' && (
@@ -2841,10 +2914,10 @@ export default function PdfSignerBatesStudio() {
                                                         }
                                                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                     >
-                                                        <option value="DRAWN_CURSIVE_VECTOR">Handwritten Cursive Vector</option>
-                                                        <option value="CORPORATE_ROUND_SEAL">Official Corporate Round Seal</option>
-                                                        <option value="TYPOGRAPHIC_EXECUTIVE">Typographic Executive Script</option>
-                                                        <option value="UPLOADED_WET_INK_PNG">Uploaded Wet-Ink PNG (Auto-Alpha)</option>
+                                                        <option value="DRAWN_CURSIVE_VECTOR">Handwritten Cursive</option>
+                                                        <option value="CORPORATE_ROUND_SEAL">Corporate Round Seal</option>
+                                                        <option value="TYPOGRAPHIC_EXECUTIVE">Executive Script</option>
+                                                        <option value="UPLOADED_WET_INK_PNG">Uploaded Wet-Ink PNG</option>
                                                     </select>
                                                 </div>
 
@@ -3025,9 +3098,9 @@ export default function PdfSignerBatesStudio() {
                                                     }
                                                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                 >
-                                                    <option value="TILED_DIAGONAL_GRID">Tiled 3x4 Grid (Anti-Crop)</option>
-                                                    <option value="SINGLE_CENTER">Single Diagonal Center</option>
-                                                    <option value="SINGLE_TOP_BANNER">Single Top Header Banner</option>
+                                                    <option value="TILED_DIAGONAL_GRID">Tiled 3×4 Grid</option>
+                                                    <option value="SINGLE_CENTER">Single Diagonal</option>
+                                                    <option value="SINGLE_TOP_BANNER">Top Header Banner</option>
                                                 </select>
                                             </div>
 
@@ -3054,10 +3127,10 @@ export default function PdfSignerBatesStudio() {
                                                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                 >
                                                     <option value="UNDERLAY_BEHIND_TEXT">
-                                                        {uiMode === 'simple' ? 'Behind text (Recommended)' : 'Underlay (Behind Text)'}
+                                                        {uiMode === 'simple' ? 'Behind Text' : 'Underlay (Behind)'}
                                                     </option>
                                                     <option value="OVERLAY_OVER_TEXT">
-                                                        {uiMode === 'simple' ? 'On top of text' : 'Overlay (Over Text)'}
+                                                        {uiMode === 'simple' ? 'Over Text' : 'Overlay (Over)'}
                                                     </option>
                                                 </select>
                                             </div>
@@ -3141,6 +3214,7 @@ export default function PdfSignerBatesStudio() {
                                                 return {
                                                     ...p,
                                                     enableBatesStamping: nextOn,
+                                                    shrinkPageToFitSafeMargins: nextOn ? true : p.shrinkPageToFitSafeMargins,
                                                     enableExhibitStickerPage1: nextOn ? p.enableExhibitStickerPage1 : false,
                                                 };
                                             })
@@ -3362,702 +3436,702 @@ export default function PdfSignerBatesStudio() {
           ============================================================================ */}
             {uiMode === 'pro' && (
                 <>
-                    <div className="grid grid-cols-1 gap-2.5 text-xs min-w-0">
-                        {/* Row 1: Active Pipelines, Document Batch & Total Stamped Pages */}
-                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
-                            <div className="min-w-0 space-y-0.5">
-                                <div className="font-bold text-slate-800 dark:text-slate-100">
-                                    1. Active Execution Pipelines, Document Queue &amp; Output Page Count
-                                </div>
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
-                                    {isLoaded
-                                        ? `Sign: ${config.enableDigitalSignature ? 'ON' : 'OFF'} • Watermark: ${config.enableWatermark ? 'ON (' + config.watermarkLayout + ')' : 'OFF'
-                                        } • Bates: ${config.enableBatesStamping ? 'ON' : 'OFF'} • Exhibit Sticker: ${config.enableExhibitStickerPage1 ? config.exhibitStickerLabel : 'OFF'
-                                        }`
-                                        : '0 active PDF files — click any preset above or drop a PDF'}
-                                </div>
-                            </div>
-                            <div className="text-sm font-extrabold font-mono text-indigo-600 dark:text-indigo-400 shrink-0">
-                                {isLoaded
-                                    ? `${report.totalFilesCount} File(s) • ${report.totalInputPagesCount} → ${report.totalOutputPagesCount} Pages`
-                                    : '0 Files (0 Pages)'}
-                            </div>
+            <div className="grid grid-cols-1 gap-2.5 text-xs min-w-0">
+                {/* Row 1: Active Pipelines, Document Batch & Total Stamped Pages */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
+                    <div className="min-w-0 space-y-0.5">
+                        <div className="font-bold text-slate-800 dark:text-slate-100">
+                            1. Active Execution Pipelines, Document Queue &amp; Output Page Count
                         </div>
-
-                        {/* Row 2: Sequential Bates Numbering Range & Shrink-to-Fit Margin Protection */}
-                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
-                            <div className="min-w-0 space-y-0.5">
-                                <div className="font-bold text-slate-800 dark:text-slate-100">
-                                    2. Sequential eDiscovery Bates Range &amp; Shrink-to-Fit Safe MarginBox
-                                </div>
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all">
-                                    {isLoaded && config.enableBatesStamping
-                                        ? `Position: ${config.batesPosition} • Padding: ${config.batesZeroPadDigits} Digits • Margin Scaling: ${config.shrinkPageToFitSafeMargins ? '94% Safe MarginBox (Zero Collision)' : '100% Unscaled'
-                                        }`
-                                        : '0 Bates numbers assigned'}
-                                </div>
-                            </div>
-                            <div className="text-sm font-extrabold font-mono text-slate-900 dark:text-white break-words sm:whitespace-nowrap sm:shrink-0 sm:text-right">
-                                {isLoaded && config.enableBatesStamping
-                                    ? `${report.globalFirstBatesId} → ${report.globalLastBatesId}`
-                                    : '0'}
-                            </div>
-                        </div>
-
-                        {/* Row 3: Cryptographic Signature Seal (/Sig /ByteRange) & SHA-256 Digest */}
-                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
-                            <div className="min-w-0 space-y-0.5">
-                                <div className="font-bold text-slate-800 dark:text-slate-100">
-                                    3. ISO 32000-1 Cryptographic Signature (<code>/Sig /ByteRange</code>) &amp; SHA-256 Seal
-                                </div>
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all">
-                                    {isLoaded && report.stampedFiles[0]
-                                        ? `SHA-256: ${report.stampedFiles[0].stampedSha256Hex} • SubFilter: ${report.signatureVerification.subFilter}`
-                                        : '0 cryptographic signatures embedded'}
-                                </div>
-                            </div>
-                            <div className="text-sm font-extrabold font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
-                                {isLoaded
-                                    ? config.enableDigitalSignature && report.signatureVerification.hasEmbeddedSigDictionary
-                                        ? '✓ /ByteRange Sealed'
-                                        : 'Unsigned Stamp'
-                                    : '0'}
-                            </div>
-                        </div>
-
-                        {/* Row 4: 12-Rule Legal, eDiscovery & Cryptographic Readiness Linter */}
-                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
-                            <div className="min-w-0 space-y-0.5">
-                                <div className="font-bold text-slate-800 dark:text-slate-100">
-                                    4. 12-Rule Legal, eDiscovery &amp; Cryptographic Readiness Audit
-                                </div>
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
-                                    {isLoaded
-                                        ? `${report.criticalFindingsCount} Critical • ${report.warningFindingsCount} Warnings • AcroForm Flattened: ${config.flattenFormFieldsAndAnnotations ? 'Yes' : 'No'
-                                        } • /Info Scrubbed: ${config.scrubDocumentInfoMetadata ? 'Yes' : 'No'}`
-                                        : '0 compliance checks evaluated'}
-                                </div>
-                            </div>
-                            <div
-                                className={`text-sm font-extrabold font-mono shrink-0 ${!isLoaded
-                                    ? 'text-slate-900 dark:text-white'
-                                    : report.complianceScore >= 90
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-rose-600 dark:text-rose-400'
-                                    }`}
-                            >
-                                {isLoaded ? `${report.complianceScore}/100 (Grade ${report.complianceGrade})` : '0 / 100'}
-                            </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
+                            {isLoaded
+                                ? `Sign: ${config.enableDigitalSignature ? 'ON' : 'OFF'} • Watermark: ${config.enableWatermark ? 'ON (' + config.watermarkLayout + ')' : 'OFF'
+                                } • Bates: ${config.enableBatesStamping ? 'ON' : 'OFF'} • Exhibit Sticker: ${config.enableExhibitStickerPage1 ? config.exhibitStickerLabel : 'OFF'
+                                }`
+                                : '0 active PDF files — click any preset above or drop a PDF'}
                         </div>
                     </div>
+                    <div className="text-sm font-extrabold font-mono text-indigo-600 dark:text-indigo-400 shrink-0">
+                        {isLoaded
+                            ? `${report.totalFilesCount} File(s) • ${report.totalInputPagesCount} → ${report.totalOutputPagesCount} Pages`
+                            : '0 Files (0 Pages)'}
+                    </div>
+                </div>
 
-                    {/* ============================================================================
+                {/* Row 2: Sequential Bates Numbering Range & Shrink-to-Fit Margin Protection */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
+                    <div className="min-w-0 space-y-0.5">
+                        <div className="font-bold text-slate-800 dark:text-slate-100">
+                            2. Sequential eDiscovery Bates Range &amp; Shrink-to-Fit Safe MarginBox
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all">
+                            {isLoaded && config.enableBatesStamping
+                                ? `Position: ${config.batesPosition} • Padding: ${config.batesZeroPadDigits} Digits • Margin Scaling: ${config.shrinkPageToFitSafeMargins ? '94% Safe MarginBox (Zero Collision)' : '100% Unscaled'
+                                }`
+                                : '0 Bates numbers assigned'}
+                        </div>
+                    </div>
+                    <div className="text-sm font-extrabold font-mono text-slate-900 dark:text-white break-words sm:whitespace-nowrap sm:shrink-0 sm:text-right">
+                        {isLoaded && config.enableBatesStamping
+                            ? `${report.globalFirstBatesId} → ${report.globalLastBatesId}`
+                            : '0'}
+                    </div>
+                </div>
+
+                {/* Row 3: Cryptographic Signature Seal (/Sig /ByteRange) & SHA-256 Digest */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
+                    <div className="min-w-0 space-y-0.5">
+                        <div className="font-bold text-slate-800 dark:text-slate-100">
+                            3. ISO 32000-1 Cryptographic Signature (<code>/Sig /ByteRange</code>) &amp; SHA-256 Seal
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all">
+                            {isLoaded && report.stampedFiles[0]
+                                ? `SHA-256: ${report.stampedFiles[0].stampedSha256Hex} • SubFilter: ${report.signatureVerification.subFilter}`
+                                : '0 cryptographic signatures embedded'}
+                        </div>
+                    </div>
+                    <div className="text-sm font-extrabold font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
+                        {isLoaded
+                            ? config.enableDigitalSignature && report.signatureVerification.hasEmbeddedSigDictionary
+                                ? '✓ /ByteRange Sealed'
+                                : 'Unsigned Stamp'
+                            : '0'}
+                    </div>
+                </div>
+
+                {/* Row 4: 12-Rule Legal, eDiscovery & Cryptographic Readiness Linter */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
+                    <div className="min-w-0 space-y-0.5">
+                        <div className="font-bold text-slate-800 dark:text-slate-100">
+                            4. 12-Rule Legal, eDiscovery &amp; Cryptographic Readiness Audit
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
+                            {isLoaded
+                                ? `${report.criticalFindingsCount} Critical • ${report.warningFindingsCount} Warnings • AcroForm Flattened: ${config.flattenFormFieldsAndAnnotations ? 'Yes' : 'No'
+                                } • /Info Scrubbed: ${config.scrubDocumentInfoMetadata ? 'Yes' : 'No'}`
+                                : '0 compliance checks evaluated'}
+                        </div>
+                    </div>
+                    <div
+                        className={`text-sm font-extrabold font-mono shrink-0 ${!isLoaded
+                            ? 'text-slate-900 dark:text-white'
+                            : report.complianceScore >= 90
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                    >
+                        {isLoaded ? `${report.complianceScore}/100 (Grade ${report.complianceGrade})` : '0 / 100'}
+                    </div>
+                </div>
+            </div>
+
+            {/* ============================================================================
           SECTION 5: 5 DEEP-DIVE ENTERPRISE STUDIO TABS
           ============================================================================ */}
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
-                        <div
-                            role="tablist"
-                            aria-label="PDF Studio Deep Inspection Tabs"
-                            onKeyDown={(e) => {
-                                const order: PdfStudioDeepTab[] = [
-                                    'signature_pad_seal',
-                                    'bates_batch_index',
-                                    'compliance_linter_12',
-                                    'byterange_sha256_verifier',
-                                    'ediscovery_audit_exports',
-                                ];
-                                const cur = order.indexOf(activeDeepTab);
-                                let nextIdx = cur;
-                                if (e.key === 'ArrowRight') nextIdx = (cur + 1) % order.length;
-                                else if (e.key === 'ArrowLeft') nextIdx = (cur - 1 + order.length) % order.length;
-                                else if (e.key === 'Home') nextIdx = 0;
-                                else if (e.key === 'End') nextIdx = order.length - 1;
-                                else return;
-                                e.preventDefault();
-                                const nextTab = order[nextIdx];
-                                setActiveDeepTab(nextTab);
-                                document.getElementById(`tab-${nextTab}`)?.focus();
-                            }}
-                            className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2 flex flex-wrap gap-1.5"
-                        >
-                            <button
-                                type="button"
-                                role="tab"
-                                id="tab-signature_pad_seal"
-                                tabIndex={activeDeepTab === 'signature_pad_seal' ? 0 : -1}
-                                aria-selected={activeDeepTab === 'signature_pad_seal'}
-                                aria-controls="panel-signature_pad_seal"
-                                onClick={() => setActiveDeepTab('signature_pad_seal')}
-                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'signature_pad_seal'
-                                    ? 'bg-indigo-600 text-white shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                                    }`}
-                            >
-                                <PenTool className="w-3.5 h-3.5 shrink-0" />
-                                <span>1. Signature Pad &amp; Wet-Ink Auto-Background Remover</span>
-                            </button>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
+                <div
+                    role="tablist"
+                    aria-label="PDF Studio Deep Inspection Tabs"
+                    onKeyDown={(e) => {
+                        const order: PdfStudioDeepTab[] = [
+                            'signature_pad_seal',
+                            'bates_batch_index',
+                            'compliance_linter_12',
+                            'byterange_sha256_verifier',
+                            'ediscovery_audit_exports',
+                        ];
+                        const cur = order.indexOf(activeDeepTab);
+                        let nextIdx = cur;
+                        if (e.key === 'ArrowRight') nextIdx = (cur + 1) % order.length;
+                        else if (e.key === 'ArrowLeft') nextIdx = (cur - 1 + order.length) % order.length;
+                        else if (e.key === 'Home') nextIdx = 0;
+                        else if (e.key === 'End') nextIdx = order.length - 1;
+                        else return;
+                        e.preventDefault();
+                        const nextTab = order[nextIdx];
+                        setActiveDeepTab(nextTab);
+                        document.getElementById(`tab-${nextTab}`)?.focus();
+                    }}
+                    className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2 flex flex-wrap gap-1.5"
+                >
+                    <button
+                        type="button"
+                        role="tab"
+                        id="tab-signature_pad_seal"
+                        tabIndex={activeDeepTab === 'signature_pad_seal' ? 0 : -1}
+                        aria-selected={activeDeepTab === 'signature_pad_seal'}
+                        aria-controls="panel-signature_pad_seal"
+                        onClick={() => setActiveDeepTab('signature_pad_seal')}
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'signature_pad_seal'
+                            ? 'bg-indigo-600 text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                            }`}
+                    >
+                        <PenTool className="w-3.5 h-3.5 shrink-0" />
+                        <span>1. Signature Pad &amp; Wet-Ink Auto-Background Remover</span>
+                    </button>
 
-                            <button
-                                type="button"
-                                role="tab"
-                                id="tab-bates_batch_index"
-                                tabIndex={activeDeepTab === 'bates_batch_index' ? 0 : -1}
-                                aria-selected={activeDeepTab === 'bates_batch_index'}
-                                aria-controls="panel-bates_batch_index"
-                                onClick={() => setActiveDeepTab('bates_batch_index')}
-                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'bates_batch_index'
-                                    ? 'bg-indigo-600 text-white shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                                    }`}
-                            >
-                                <Stamp className="w-3.5 h-3.5 shrink-0" />
-                                <span>2. Batch Bates Production Index ({report.pageBatesIndex.length} Pages)</span>
-                            </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        id="tab-bates_batch_index"
+                        tabIndex={activeDeepTab === 'bates_batch_index' ? 0 : -1}
+                        aria-selected={activeDeepTab === 'bates_batch_index'}
+                        aria-controls="panel-bates_batch_index"
+                        onClick={() => setActiveDeepTab('bates_batch_index')}
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'bates_batch_index'
+                            ? 'bg-indigo-600 text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                            }`}
+                    >
+                        <Stamp className="w-3.5 h-3.5 shrink-0" />
+                        <span>2. Batch Bates Production Index ({report.pageBatesIndex.length} Pages)</span>
+                    </button>
 
-                            <button
-                                type="button"
-                                role="tab"
-                                id="tab-compliance_linter_12"
-                                tabIndex={activeDeepTab === 'compliance_linter_12' ? 0 : -1}
-                                aria-selected={activeDeepTab === 'compliance_linter_12'}
-                                aria-controls="panel-compliance_linter_12"
-                                onClick={() => setActiveDeepTab('compliance_linter_12')}
-                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'compliance_linter_12'
-                                    ? 'bg-indigo-600 text-white shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                                    }`}
-                            >
-                                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                                <span>3. 12-Rule Legal &amp; eDiscovery Linter ({report.lintFindings.length})</span>
-                            </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        id="tab-compliance_linter_12"
+                        tabIndex={activeDeepTab === 'compliance_linter_12' ? 0 : -1}
+                        aria-selected={activeDeepTab === 'compliance_linter_12'}
+                        aria-controls="panel-compliance_linter_12"
+                        onClick={() => setActiveDeepTab('compliance_linter_12')}
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'compliance_linter_12'
+                            ? 'bg-indigo-600 text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                            }`}
+                    >
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                        <span>3. 12-Rule Legal &amp; eDiscovery Linter ({report.lintFindings.length})</span>
+                    </button>
 
-                            <button
-                                type="button"
-                                role="tab"
-                                id="tab-byterange_sha256_verifier"
-                                tabIndex={activeDeepTab === 'byterange_sha256_verifier' ? 0 : -1}
-                                aria-selected={activeDeepTab === 'byterange_sha256_verifier'}
-                                aria-controls="panel-byterange_sha256_verifier"
-                                onClick={() => setActiveDeepTab('byterange_sha256_verifier')}
-                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'byterange_sha256_verifier'
-                                    ? 'bg-indigo-600 text-white shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                                    }`}
-                            >
-                                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                                <span>4. Cryptographic /Sig &amp; /ByteRange Verifier</span>
-                            </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        id="tab-byterange_sha256_verifier"
+                        tabIndex={activeDeepTab === 'byterange_sha256_verifier' ? 0 : -1}
+                        aria-selected={activeDeepTab === 'byterange_sha256_verifier'}
+                        aria-controls="panel-byterange_sha256_verifier"
+                        onClick={() => setActiveDeepTab('byterange_sha256_verifier')}
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'byterange_sha256_verifier'
+                            ? 'bg-indigo-600 text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                            }`}
+                    >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>4. Cryptographic /Sig &amp; /ByteRange Verifier</span>
+                    </button>
 
-                            <button
-                                type="button"
-                                role="tab"
-                                id="tab-ediscovery_audit_exports"
-                                tabIndex={activeDeepTab === 'ediscovery_audit_exports' ? 0 : -1}
-                                aria-selected={activeDeepTab === 'ediscovery_audit_exports'}
-                                aria-controls="panel-ediscovery_audit_exports"
-                                onClick={() => setActiveDeepTab('ediscovery_audit_exports')}
-                                className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'ediscovery_audit_exports'
-                                    ? 'bg-indigo-600 text-white shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                                    }`}
-                            >
-                                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-                                <span>5. Export .PDF, .ZIP, Bates .XLSX / .CSV &amp; .JSON</span>
-                            </button>
-                        </div>
+                    <button
+                        type="button"
+                        role="tab"
+                        id="tab-ediscovery_audit_exports"
+                        tabIndex={activeDeepTab === 'ediscovery_audit_exports' ? 0 : -1}
+                        aria-selected={activeDeepTab === 'ediscovery_audit_exports'}
+                        aria-controls="panel-ediscovery_audit_exports"
+                        onClick={() => setActiveDeepTab('ediscovery_audit_exports')}
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 py-2 rounded-xl text-xs font-bold transition motion-reduce:transition-none flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeDeepTab === 'ediscovery_audit_exports'
+                            ? 'bg-indigo-600 text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                            }`}
+                    >
+                        <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                        <span>5. Export .PDF, .ZIP, Bates .XLSX / .CSV &amp; .JSON</span>
+                    </button>
+                </div>
 
-                        <div role="tabpanel" tabIndex={0} id={`panel-${activeDeepTab}`} aria-labelledby={`tab-${activeDeepTab}`} className="p-4 sm:p-6 space-y-5">
-                            {/* ====================================================================
+                <div role="tabpanel" tabIndex={0} id={`panel-${activeDeepTab}`} aria-labelledby={`tab-${activeDeepTab}`} className="p-4 sm:p-6 space-y-5">
+                    {/* ====================================================================
               TAB 1: INTERACTIVE SIGNATURE PAD & WET-INK BACKGROUND REMOVER
               ==================================================================== */}
-                            {activeDeepTab === 'signature_pad_seal' && (
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
-                                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="font-bold text-slate-900 dark:text-white">
-                                                Draw Handwritten Signature (Touch / Mouse / Stylus Pad)
-                                            </span>
-                                            <div className="flex items-center gap-2">
-                                                <div className="inline-flex items-center gap-1" role="group" aria-label="Signature ink color">
-                                                    {(
-                                                        [
-                                                            { hex: '#1e3a8a', label: 'Navy', preset: 'NAVY_BLUE' as StampColorPreset },
-                                                            { hex: '#0f172a', label: 'Black', preset: 'JET_BLACK' as StampColorPreset },
-                                                            { hex: '#991b1b', label: 'Crimson', preset: 'CRIMSON_RED' as StampColorPreset },
-                                                        ] as const
-                                                    ).map((ink) => (
-                                                        <button
-                                                            key={ink.hex}
-                                                            type="button"
-                                                            aria-label={`${ink.label} ink`}
-                                                            aria-pressed={padInkColor === ink.hex}
-                                                            onClick={() => {
-                                                                setPadInkColor(ink.hex);
-                                                                redrawSignaturePad(config.drawnSignaturePoints, ink.hex);
-                                                                updateConfigWithHistory((prev) => ({ ...prev, signatureColor: ink.preset }));
-                                                            }}
-                                                            className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                                        >
-                                                            <span
-                                                                style={{ backgroundColor: ink.hex }}
-                                                                className={`w-5 h-5 rounded-full border-2 block ${padInkColor === ink.hex
-                                                                    ? 'border-indigo-500 scale-110'
-                                                                    : 'border-white dark:border-slate-700'
-                                                                    }`}
-                                                            />
-                                                        </button>
-                                                    ))}
-                                                </div>
+                    {activeDeepTab === 'signature_pad_seal' && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+                            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-slate-900 dark:text-white">
+                                        Draw Handwritten Signature (Touch / Mouse / Stylus Pad)
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <div className="inline-flex items-center gap-1" role="group" aria-label="Signature ink color">
+                                            {(
+                                                [
+                                                    { hex: '#1e3a8a', label: 'Navy', preset: 'NAVY_BLUE' as StampColorPreset },
+                                                    { hex: '#0f172a', label: 'Black', preset: 'JET_BLACK' as StampColorPreset },
+                                                    { hex: '#991b1b', label: 'Crimson', preset: 'CRIMSON_RED' as StampColorPreset },
+                                                ] as const
+                                            ).map((ink) => (
                                                 <button
+                                                    key={ink.hex}
                                                     type="button"
-                                                    onClick={handleUndoLastStroke}
-                                                    disabled={config.drawnSignaturePoints.length === 0}
-                                                    className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2 text-slate-600 dark:text-slate-300 hover:underline font-semibold disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                                                    aria-label={`${ink.label} ink`}
+                                                    aria-pressed={padInkColor === ink.hex}
+                                                    onClick={() => {
+                                                        setPadInkColor(ink.hex);
+                                                        redrawSignaturePad(config.drawnSignaturePoints, ink.hex);
+                                                        updateConfigWithHistory((prev) => ({ ...prev, signatureColor: ink.preset }));
+                                                    }}
+                                                    className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                 >
-                                                    <Undo2 className="w-3.5 h-3.5" />
-                                                    <span>Undo Stroke</span>
+                                                    <span
+                                                        style={{ backgroundColor: ink.hex }}
+                                                        className={`w-5 h-5 rounded-full border-2 block ${padInkColor === ink.hex
+                                                                ? 'border-indigo-500 scale-110'
+                                                                : 'border-white dark:border-slate-700'
+                                                            }`}
+                                                    />
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={handleClearSignaturePad}
-                                                    className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2 text-rose-600 hover:underline font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded"
-                                                >
-                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                    <span>Clear Pad</span>
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <canvas
-                                            ref={sigCanvasRef}
-                                            width={340}
-                                            height={110}
-                                            aria-label="Handwritten signature drawing pad"
-                                            onPointerDown={handlePadPointerDown}
-                                            onPointerMove={handlePadPointerMove}
-                                            onPointerUp={handlePadPointerUp}
-                                            onPointerCancel={handlePadPointerUp}
-                                            className="w-full h-28 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-800 bg-white cursor-crosshair touch-none"
-                                        />
-                                        <p className="text-[11px] text-slate-500">
-                                            Draw your signature above or choose a typographic executive script / corporate round seal style.
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                                        <div className="font-bold text-slate-900 dark:text-white">
-                                            Upload Wet-Ink Signature Photo (Auto-Removes White Paper Background!)
-                                        </div>
-                                        <p className="text-[11px] text-slate-500 leading-relaxed">
-                                            Upload a photo or scan of your handwritten signature on white paper. Our luminance-threshold alpha
-                                            filter automatically strips near-white paper pixels (<code>L &ge; 228</code>) so only transparent ink
-                                            strokes are stamped onto your PDF.
-                                        </p>
-
-                                        <button
-                                            type="button"
-                                            onClick={() => sigImgInputRef.current?.click()}
-                                            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                        >
-                                            <Upload className="w-3.5 h-3.5" />
-                                            <span>Upload Signature PNG / JPG (Auto-Transparent)</span>
-                                        </button>
-                                        {wetInkRemovedPixels > 0 && (
-                                            <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
-                                                ✓ Stripped {wetInkRemovedPixels.toLocaleString()} white background pixels into transparent alpha!
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* ====================================================================
-              TAB 2: MULTI-PDF BATCH BATES PRODUCTION INDEX TABLE
-              ==================================================================== */}
-                            {activeDeepTab === 'bates_batch_index' && (
-                                <div className="space-y-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div>
-                                            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                                                Page-by-Page Sequential Bates Production &amp; Forensic Watermark Index
-                                            </h3>
-                                            <p className="text-xs text-slate-500">
-                                                Tracks continuous Bates numbering across all uploaded PDFs without resetting between files.
-                                            </p>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleSelectPreset('multi_pdf_continuous_bates_batch')}
-                                            className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                        >
-                                            Load 3-PDF Batch Demo (000101–000109)
-                                        </button>
-                                    </div>
-
-                                    {report.pageBatesIndex.length === 0 ? (
-                                        <div className="p-6 text-center text-xs text-slate-500 border border-slate-200 dark:border-slate-800 rounded-xl">
-                                            0 Pages Indexed. Click <strong>Load 3-PDF Batch Demo</strong> above or upload PDFs to inspect
-                                            continuous cross-file Bates numbering.
-                                        </div>
-                                    ) : (
-                                        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                                            <table className="w-full text-left border-collapse text-xs">
-                                                <thead>
-                                                    <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase text-slate-500">
-                                                        <th className="py-2.5 px-3">Global Pg</th>
-                                                        <th className="py-2.5 px-3">Document File Name</th>
-                                                        <th className="py-2.5 px-3">Pg in File</th>
-                                                        <th className="py-2.5 px-3">Assigned Bates ID</th>
-                                                        <th className="py-2.5 px-3">Exhibit Sticker</th>
-                                                        <th className="py-2.5 px-3">Signature / Initials</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                                                    {report.pageBatesIndex.map((row) => (
-                                                        <tr key={row.globalPageNumber}>
-                                                            <td className="py-2 px-3 font-mono font-bold">{row.globalPageNumber}</td>
-                                                            <td className="py-2 px-3 font-medium text-slate-900 dark:text-white break-all">
-                                                                {row.fileName}
-                                                            </td>
-                                                            <td className="py-2 px-3 font-mono">{row.pageNumberInFile}</td>
-                                                            <td className="py-2 px-3 font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                                                                {row.assignedBatesId}
-                                                            </td>
-                                                            <td className="py-2 px-3 font-mono text-rose-600 dark:text-rose-400">
-                                                                {row.exhibitLabelApplied}
-                                                            </td>
-                                                            <td className="py-2 px-3">
-                                                                {row.hasFullSignatureBox ? (
-                                                                    <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-[10px]">
-                                                                        Signed + /ByteRange Seal
-                                                                    </span>
-                                                                ) : row.hasInitialsStamp ? (
-                                                                    <span className="px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 font-bold text-[10px]">
-                                                                        {config.signerInitials.trim() ? `Initialed (${config.signerInitials.trim()})` : 'Initialed'}
-                                                                    </span>
-                                                                ) : (
-                                                                    '—'
-                                                                )}
-                                                            </td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* ====================================================================
-              TAB 3: 12-RULE LEGAL, EDISCOVERY & CRYPTOGRAPHIC LINTER
-              ==================================================================== */}
-                            {activeDeepTab === 'compliance_linter_12' && (
-                                <div className="space-y-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-3">
-                                        <div>
-                                            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                                                12-Rule Legal Discovery, Watermark Legibility &amp; Cryptographic Signature Audit
-                                            </h3>
-                                            <p className="text-xs text-slate-500">
-                                                Audits Bates bottom-footnote collision risk, eDiscovery zero-padding, unflattened AcroForm fields,
-                                                watermark opacity, and ESIGN/eIDAS signer attribution.
-                                            </p>
-                                        </div>
-                                        {report.lintFindings.length > 0 && (
-                                            <button
-                                                type="button"
-                                                onClick={handleAutoFix}
-                                                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-4 py-2 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                                            >
-                                                <Wrench className="w-4 h-4" />
-                                                <span>1-Click Auto-Fix All ({report.lintFindings.length})</span>
-                                            </button>
-                                        )}
-                                    </div>
-
-                                    {report.lintFindings.length === 0 ? (
-                                        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 p-5 flex items-center gap-3 text-emerald-900 dark:text-emerald-200">
-                                            <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
-                                            <div className="text-xs sm:text-sm">
-                                                <div className="font-bold">
-                                                    {!isLoaded
-                                                        ? 'Ready to Audit — Click "2. Compliance & eDiscovery Defect Demo" Above to Test the 12-Rule Linter'
-                                                        : 'All 12 Legal, eDiscovery & Cryptographic Rules Passed (Score: 100/100 Grade A+)'}
-                                                </div>
-                                                <p className="text-xs opacity-85 mt-0.5">
-                                                    94% Shrink-to-Fit margin protection active, 6-digit sortable Bates padding verified, AcroForm
-                                                    fields flattened, and SHA-256 Audit Certificate attached.
-                                                </p>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-3">
-                                            {report.lintFindings.map((f) => (
-                                                <div
-                                                    key={f.ruleId}
-                                                    className={`rounded-xl border p-4 space-y-1.5 ${f.severity === 'CRITICAL'
-                                                        ? 'border-rose-300 dark:border-rose-900/80 bg-rose-50/60 dark:bg-rose-950/25'
-                                                        : f.severity === 'WARNING'
-                                                            ? 'border-amber-300 dark:border-amber-900/80 bg-amber-50/60 dark:bg-amber-950/25'
-                                                            : 'border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20'
-                                                        }`}
-                                                >
-                                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                                        <div className="flex flex-wrap items-center gap-2">
-                                                            <span
-                                                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${f.severity === 'CRITICAL'
-                                                                    ? 'bg-rose-600 text-white'
-                                                                    : f.severity === 'WARNING'
-                                                                        ? 'bg-amber-500 text-slate-950'
-                                                                        : 'bg-indigo-600 text-white'
-                                                                    }`}
-                                                            >
-                                                                {f.severity}
-                                                            </span>
-                                                            <span className="font-mono text-xs font-bold">{f.ruleId}</span>
-                                                            <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                                                                {f.title}
-                                                            </span>
-                                                        </div>
-                                                        <span className="text-[11px] font-mono text-slate-500">{f.category}</span>
-                                                    </div>
-                                                    <p className="text-xs text-slate-700 dark:text-slate-300 font-mono break-words">
-                                                        <strong>Evidence:</strong> {f.evidence}
-                                                    </p>
-                                                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                                                        <strong>Remediation:</strong> {f.remediation}
-                                                    </p>
-                                                </div>
                                             ))}
                                         </div>
-                                    )}
+                                        <button
+                                            type="button"
+                                            onClick={handleUndoLastStroke}
+                                            disabled={config.drawnSignaturePoints.length === 0}
+                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2 text-slate-600 dark:text-slate-300 hover:underline font-semibold disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                                        >
+                                            <Undo2 className="w-3.5 h-3.5" />
+                                            <span>Undo Stroke</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleClearSignaturePad}
+                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2 text-rose-600 hover:underline font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded"
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                            <span>Clear Pad</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <canvas
+                                    ref={sigCanvasRef}
+                                    width={340}
+                                    height={110}
+                                    aria-label="Handwritten signature drawing pad"
+                                    onPointerDown={handlePadPointerDown}
+                                    onPointerMove={handlePadPointerMove}
+                                    onPointerUp={handlePadPointerUp}
+                                    onPointerCancel={handlePadPointerUp}
+                                    className="w-full h-28 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-800 bg-white cursor-crosshair touch-none"
+                                />
+                                <p className="text-[11px] text-slate-500">
+                                    Draw your signature above or choose a typographic executive script / corporate round seal style.
+                                </p>
+                            </div>
+
+                            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                                <div className="font-bold text-slate-900 dark:text-white">
+                                    Upload Wet-Ink Signature Photo (Auto-Removes White Paper Background!)
+                                </div>
+                                <p className="text-[11px] text-slate-500 leading-relaxed">
+                                    Upload a photo or scan of your handwritten signature on white paper. Our luminance-threshold alpha
+                                    filter automatically strips near-white paper pixels (<code>L &ge; 228</code>) so only transparent ink
+                                    strokes are stamped onto your PDF.
+                                </p>
+
+                                <button
+                                    type="button"
+                                    onClick={() => sigImgInputRef.current?.click()}
+                                    className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                >
+                                    <Upload className="w-3.5 h-3.5" />
+                                    <span>Upload Signature PNG / JPG (Auto-Transparent)</span>
+                                </button>
+                                {wetInkRemovedPixels > 0 && (
+                                    <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                                        ✓ Stripped {wetInkRemovedPixels.toLocaleString()} white background pixels into transparent alpha!
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* ====================================================================
+              TAB 2: MULTI-PDF BATCH BATES PRODUCTION INDEX TABLE
+              ==================================================================== */}
+                    {activeDeepTab === 'bates_batch_index' && (
+                        <div className="space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                                        Page-by-Page Sequential Bates Production &amp; Forensic Watermark Index
+                                    </h3>
+                                    <p className="text-xs text-slate-500">
+                                        Tracks continuous Bates numbering across all uploaded PDFs without resetting between files.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => handleSelectPreset('multi_pdf_continuous_bates_batch')}
+                                    className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                >
+                                    Load 3-PDF Batch Demo (000101–000109)
+                                </button>
+                            </div>
+
+                            {report.pageBatesIndex.length === 0 ? (
+                                <div className="p-6 text-center text-xs text-slate-500 border border-slate-200 dark:border-slate-800 rounded-xl">
+                                    0 Pages Indexed. Click <strong>Load 3-PDF Batch Demo</strong> above or upload PDFs to inspect
+                                    continuous cross-file Bates numbering.
+                                </div>
+                            ) : (
+                                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                                    <table className="w-full text-left border-collapse text-xs">
+                                        <thead>
+                                            <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase text-slate-500">
+                                                <th className="py-2.5 px-3">Global Pg</th>
+                                                <th className="py-2.5 px-3">Document File Name</th>
+                                                <th className="py-2.5 px-3">Pg in File</th>
+                                                <th className="py-2.5 px-3">Assigned Bates ID</th>
+                                                <th className="py-2.5 px-3">Exhibit Sticker</th>
+                                                <th className="py-2.5 px-3">Signature / Initials</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                                            {report.pageBatesIndex.map((row) => (
+                                                <tr key={row.globalPageNumber}>
+                                                    <td className="py-2 px-3 font-mono font-bold">{row.globalPageNumber}</td>
+                                                    <td className="py-2 px-3 font-medium text-slate-900 dark:text-white break-all">
+                                                        {row.fileName}
+                                                    </td>
+                                                    <td className="py-2 px-3 font-mono">{row.pageNumberInFile}</td>
+                                                    <td className="py-2 px-3 font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                                                        {row.assignedBatesId}
+                                                    </td>
+                                                    <td className="py-2 px-3 font-mono text-rose-600 dark:text-rose-400">
+                                                        {row.exhibitLabelApplied}
+                                                    </td>
+                                                    <td className="py-2 px-3">
+                                                        {row.hasFullSignatureBox ? (
+                                                            <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-[10px]">
+                                                                Signed + /ByteRange Seal
+                                                            </span>
+                                                        ) : row.hasInitialsStamp ? (
+                                                            <span className="px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 font-bold text-[10px]">
+                                                                {config.signerInitials.trim() ? `Initialed (${config.signerInitials.trim()})` : 'Initialed'}
+                                                            </span>
+                                                        ) : (
+                                                            '—'
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
                                 </div>
                             )}
+                        </div>
+                    )}
 
-                            {/* ====================================================================
+                    {/* ====================================================================
+              TAB 3: 12-RULE LEGAL, EDISCOVERY & CRYPTOGRAPHIC LINTER
+              ==================================================================== */}
+                    {activeDeepTab === 'compliance_linter_12' && (
+                        <div className="space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                                        12-Rule Legal Discovery, Watermark Legibility &amp; Cryptographic Signature Audit
+                                    </h3>
+                                    <p className="text-xs text-slate-500">
+                                        Audits Bates bottom-footnote collision risk, eDiscovery zero-padding, unflattened AcroForm fields,
+                                        watermark opacity, and ESIGN/eIDAS signer attribution.
+                                    </p>
+                                </div>
+                                {report.lintFindings.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleAutoFix}
+                                        className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-4 py-2 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                                    >
+                                        <Wrench className="w-4 h-4" />
+                                        <span>1-Click Auto-Fix All ({report.lintFindings.length})</span>
+                                    </button>
+                                )}
+                            </div>
+
+                            {report.lintFindings.length === 0 ? (
+                                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 p-5 flex items-center gap-3 text-emerald-900 dark:text-emerald-200">
+                                    <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+                                    <div className="text-xs sm:text-sm">
+                                        <div className="font-bold">
+                                            {!isLoaded
+                                                ? 'Ready to Audit — Click "2. Compliance & eDiscovery Defect Demo" Above to Test the 12-Rule Linter'
+                                                : 'All 12 Legal, eDiscovery & Cryptographic Rules Passed (Score: 100/100 Grade A+)'}
+                                        </div>
+                                        <p className="text-xs opacity-85 mt-0.5">
+                                            94% Shrink-to-Fit margin protection active, 6-digit sortable Bates padding verified, AcroForm
+                                            fields flattened, and SHA-256 Audit Certificate attached.
+                                        </p>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="space-y-3">
+                                    {report.lintFindings.map((f) => (
+                                        <div
+                                            key={f.ruleId}
+                                            className={`rounded-xl border p-4 space-y-1.5 ${f.severity === 'CRITICAL'
+                                                ? 'border-rose-300 dark:border-rose-900/80 bg-rose-50/60 dark:bg-rose-950/25'
+                                                : f.severity === 'WARNING'
+                                                    ? 'border-amber-300 dark:border-amber-900/80 bg-amber-50/60 dark:bg-amber-950/25'
+                                                    : 'border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20'
+                                                }`}
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${f.severity === 'CRITICAL'
+                                                            ? 'bg-rose-600 text-white'
+                                                            : f.severity === 'WARNING'
+                                                                ? 'bg-amber-500 text-slate-950'
+                                                                : 'bg-indigo-600 text-white'
+                                                            }`}
+                                                    >
+                                                        {f.severity}
+                                                    </span>
+                                                    <span className="font-mono text-xs font-bold">{f.ruleId}</span>
+                                                    <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                                                        {f.title}
+                                                    </span>
+                                                </div>
+                                                <span className="text-[11px] font-mono text-slate-500">{f.category}</span>
+                                            </div>
+                                            <p className="text-xs text-slate-700 dark:text-slate-300 font-mono break-words">
+                                                <strong>Evidence:</strong> {f.evidence}
+                                            </p>
+                                            <p className="text-xs text-slate-600 dark:text-slate-400">
+                                                <strong>Remediation:</strong> {f.remediation}
+                                            </p>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* ====================================================================
               TAB 4: CRYPTOGRAPHIC /SIG & /BYTERANGE TAMPER-EVIDENT VERIFIER
               ==================================================================== */}
-                            {activeDeepTab === 'byterange_sha256_verifier' && (
-                                <div className="space-y-4 text-xs">
-                                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-4 space-y-3">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                                                ISO 32000-1 /Type /Sig Dictionary &amp; Exact /ByteRange Integrity Verification
-                                            </div>
-                                            {isLoaded && config.enableDigitalSignature && (
+                    {activeDeepTab === 'byterange_sha256_verifier' && (
+                        <div className="space-y-4 text-xs">
+                            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                                        ISO 32000-1 /Type /Sig Dictionary &amp; Exact /ByteRange Integrity Verification
+                                    </div>
+                                    {isLoaded && config.enableDigitalSignature && (
+                                        <button
+                                            type="button"
+                                            aria-pressed={simulateTamperTest}
+                                            onClick={() => setSimulateTamperTest((prev) => !prev)}
+                                            className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${simulateTamperTest
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-rose-600 hover:bg-rose-500 text-white'
+                                                }`}
+                                        >
+                                            {simulateTamperTest
+                                                ? '✓ Restore Intact Signed PDF'
+                                                : 'Simulate 1-Byte Post-Signing Tamper Test'}
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
+                                        <span className="text-slate-500 block">ByteRange Digest Verification Status</span>
+                                        <span
+                                            className={`font-mono font-bold break-words ${activeVerification.isByteRangeIntactAndTamperFree
+                                                ? 'text-emerald-600 dark:text-emerald-400'
+                                                : 'text-rose-600 dark:text-rose-400'
+                                                }`}
+                                        >
+                                            {activeVerification.verificationSummary}
+                                        </span>
+                                    </div>
+                                    <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
+                                        <span className="text-slate-500 block">SubFilter &amp; Exact ByteRange Array</span>
+                                        <span className="font-mono font-bold text-slate-900 dark:text-white break-all">
+                                            {activeVerification.subFilter} •{' '}
+                                            {activeVerification.byteRange
+                                                ? `[${activeVerification.byteRange.join(', ')}]`
+                                                : '—'}
+                                        </span>
+                                    </div>
+                                    <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
+                                        <span className="text-slate-500 block">Signer Identity &amp; Location</span>
+                                        <span className="font-mono font-bold text-slate-900 dark:text-white break-words">
+                                            {activeVerification.signerName}{activeVerification.signingLocation ? ` (${activeVerification.signingLocation.replace(/\)+$/, '')})` : ''}
+                                        </span>
+                                    </div>
+                                    <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800 space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-slate-500 block">Computed /ByteRange SHA-256 Digest</span>
+                                            {activeVerification.computedByteRangeSha256Hex && activeVerification.computedByteRangeSha256Hex !== '0' && (
                                                 <button
                                                     type="button"
-                                                    aria-pressed={simulateTamperTest}
-                                                    onClick={() => setSimulateTamperTest((prev) => !prev)}
-                                                    className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${simulateTamperTest
-                                                        ? 'bg-emerald-600 text-white'
-                                                        : 'bg-rose-600 hover:bg-rose-500 text-white'
-                                                        }`}
+                                                    onClick={() => copyText(activeVerification.computedByteRangeSha256Hex, 'verifier_sha256')}
+                                                    className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[26px] px-2.5 sm:px-2 py-1 sm:py-0.5 rounded border border-slate-200 dark:border-slate-700 text-xs sm:text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                 >
-                                                    {simulateTamperTest
-                                                        ? '✓ Restore Intact Signed PDF'
-                                                        : 'Simulate 1-Byte Post-Signing Tamper Test'}
+                                                    <Copy className="w-3 h-3" />
+                                                    <span>{copiedId === 'verifier_sha256' ? 'Copied!' : 'Copy'}</span>
                                                 </button>
                                             )}
                                         </div>
-
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                            <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
-                                                <span className="text-slate-500 block">ByteRange Digest Verification Status</span>
-                                                <span
-                                                    className={`font-mono font-bold break-words ${activeVerification.isByteRangeIntactAndTamperFree
-                                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                                        : 'text-rose-600 dark:text-rose-400'
-                                                        }`}
-                                                >
-                                                    {activeVerification.verificationSummary}
-                                                </span>
-                                            </div>
-                                            <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
-                                                <span className="text-slate-500 block">SubFilter &amp; Exact ByteRange Array</span>
-                                                <span className="font-mono font-bold text-slate-900 dark:text-white break-all">
-                                                    {activeVerification.subFilter} •{' '}
-                                                    {activeVerification.byteRange
-                                                        ? `[${activeVerification.byteRange.join(', ')}]`
-                                                        : '—'}
-                                                </span>
-                                            </div>
-                                            <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
-                                                <span className="text-slate-500 block">Signer Identity &amp; Location</span>
-                                                <span className="font-mono font-bold text-slate-900 dark:text-white break-words">
-                                                    {activeVerification.signerName}{activeVerification.signingLocation ? ` (${activeVerification.signingLocation.replace(/\)+$/, '')})` : ''}
-                                                </span>
-                                            </div>
-                                            <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800 space-y-1">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <span className="text-slate-500 block">Computed /ByteRange SHA-256 Digest</span>
-                                                    {activeVerification.computedByteRangeSha256Hex && activeVerification.computedByteRangeSha256Hex !== '0' && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => copyText(activeVerification.computedByteRangeSha256Hex, 'verifier_sha256')}
-                                                            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[26px] px-2.5 sm:px-2 py-1 sm:py-0.5 rounded border border-slate-200 dark:border-slate-700 text-xs sm:text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                                        >
-                                                            <Copy className="w-3 h-3" />
-                                                            <span>{copiedId === 'verifier_sha256' ? 'Copied!' : 'Copy'}</span>
-                                                        </button>
-                                                    )}
-                                                </div>
-                                                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 break-all block">
-                                                    {activeVerification.computedByteRangeSha256Hex}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Standalone External Signed PDF Verifier */}
-                                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-3">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                                                <FileSearch className="w-4 h-4 text-indigo-600 shrink-0" />
-                                                <span>Standalone External Signed PDF Integrity Verifier (100% Local)</span>
-                                            </div>
-                                            <input
-                                                ref={verifyPdfInputRef}
-                                                type="file"
-                                                accept=".pdf,application/pdf"
-                                                onChange={(e) => {
-                                                    void handleExternalPdfVerify(e.target.files);
-                                                    e.target.value = '';
-                                                }}
-                                                className="hidden"
-                                            />
-                                            <button
-                                                type="button"
-                                                onClick={() => verifyPdfInputRef.current?.click()}
-                                                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                            >
-                                                <Upload className="w-3.5 h-3.5" />
-                                                <span>Inspect Any Signed .PDF</span>
-                                            </button>
-                                        </div>
-                                        {externalVerifyResult ? (
-                                            <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800 space-y-1">
-                                                <div className="font-semibold text-slate-700 dark:text-slate-300">
-                                                    File: <span className="font-mono">{externalVerifyFileName}</span>
-                                                </div>
-                                                <div
-                                                    className={`font-mono font-bold ${externalVerifyResult.isByteRangeIntactAndTamperFree
-                                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                                        : 'text-rose-600 dark:text-rose-400'
-                                                        }`}
-                                                >
-                                                    {externalVerifyResult.verificationSummary}
-                                                </div>
-                                                <div className="font-mono text-[11px] text-slate-500 break-all">
-                                                    Signer: {externalVerifyResult.signerName} • SHA-256: {externalVerifyResult.computedByteRangeSha256Hex}
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <p className="text-[11px] text-slate-500">
-                                                Upload any previously sealed PDF to independently verify its ISO 32000-1 /Type /Sig dictionary and /ByteRange SHA-256 digest without uploading to any server.
-                                            </p>
-                                        )}
+                                        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 break-all block">
+                                            {activeVerification.computedByteRangeSha256Hex}
+                                        </span>
                                     </div>
                                 </div>
-                            )}
+                            </div>
 
-                            {/* ====================================================================
+                            {/* Standalone External Signed PDF Verifier */}
+                            <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                        <FileSearch className="w-4 h-4 text-indigo-600 shrink-0" />
+                                        <span>Standalone External Signed PDF Integrity Verifier (100% Local)</span>
+                                    </div>
+                                    <input
+                                        ref={verifyPdfInputRef}
+                                        type="file"
+                                        accept=".pdf,application/pdf"
+                                        onChange={(e) => {
+                                            void handleExternalPdfVerify(e.target.files);
+                                            e.target.value = '';
+                                        }}
+                                        className="hidden"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => verifyPdfInputRef.current?.click()}
+                                        className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                    >
+                                        <Upload className="w-3.5 h-3.5" />
+                                        <span>Inspect Any Signed .PDF</span>
+                                    </button>
+                                </div>
+                                {externalVerifyResult ? (
+                                    <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800 space-y-1">
+                                        <div className="font-semibold text-slate-700 dark:text-slate-300">
+                                            File: <span className="font-mono">{externalVerifyFileName}</span>
+                                        </div>
+                                        <div
+                                            className={`font-mono font-bold ${externalVerifyResult.isByteRangeIntactAndTamperFree
+                                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                                    : 'text-rose-600 dark:text-rose-400'
+                                                }`}
+                                        >
+                                            {externalVerifyResult.verificationSummary}
+                                        </div>
+                                        <div className="font-mono text-[11px] text-slate-500 break-all">
+                                            Signer: {externalVerifyResult.signerName} • SHA-256: {externalVerifyResult.computedByteRangeSha256Hex}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="text-[11px] text-slate-500">
+                                        Upload any previously sealed PDF to independently verify its ISO 32000-1 /Type /Sig dictionary and /ByteRange SHA-256 digest without uploading to any server.
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* ====================================================================
               TAB 5: EXPORT STAMPED .PDF, BATCH .ZIP, BATES .XLSX/.CSV & .JSON
               ==================================================================== */}
-                            {activeDeepTab === 'ediscovery_audit_exports' && (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                                    <button
-                                        type="button"
-                                        onClick={() => void handleDownloadPrimaryPdf()}
-                                        disabled={!isLoaded || isExporting}
-                                        className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 p-4 text-left hover:border-indigo-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                    >
-                                        <div className="flex items-center gap-2 font-bold text-indigo-900 dark:text-indigo-200">
-                                            <Download className="w-4 h-4 text-indigo-600 shrink-0" />
-                                            <span>Download Signed .PDF</span>
-                                        </div>
-                                        <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                                            Binary PDF 1.7 with Bates, Watermark, Signature &amp; Audit Page.
-                                        </p>
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => void handleDownloadBatchZip()}
-                                        disabled={!isLoaded || isExporting}
-                                        className="rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/70 dark:bg-purple-950/40 p-4 text-left hover:border-purple-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
-                                    >
-                                        <div className="flex items-center gap-2 font-bold text-purple-900 dark:text-purple-200">
-                                            <Archive className="w-4 h-4 text-purple-600 shrink-0" />
-                                            <span>Download Batch .ZIP</span>
-                                        </div>
-                                        <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                                            All stamped PDFs + CSV Bates index + JSON cryptographic certificate.
-                                        </p>
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => void handleDownloadXlsx()}
-                                        disabled={!isLoaded || isExporting}
-                                        className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 p-4 text-left hover:border-emerald-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                                    >
-                                        <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
-                                            <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
-                                            <span>Export Bates Log .XLSX</span>
-                                        </div>
-                                        <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                                            CWE-1236 safe Excel workbook for Relativity / eDiscovery production.
-                                        </p>
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => void handleDownloadCsv()}
-                                        disabled={!isLoaded || isExporting}
-                                        className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/40 p-4 text-left hover:border-sky-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-                                    >
-                                        <div className="flex items-center gap-2 font-bold text-sky-900 dark:text-sky-200">
-                                            <FileText className="w-4 h-4 text-sky-600 shrink-0" />
-                                            <span>Export Bates Log .CSV</span>
-                                        </div>
-                                        <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                                            UTF-8 BOM CSV with page-by-page Bates IDs and SHA-256 digests.
-                                        </p>
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => void handleDownloadConcordanceDat()}
-                                        disabled={!isLoaded || isExporting}
-                                        className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/40 p-4 text-left hover:border-amber-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                                    >
-                                        <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
-                                            <Database className="w-4 h-4 text-amber-600 shrink-0" />
-                                            <span>Export Relativity .DAT</span>
-                                        </div>
-                                        <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                                            Concordance thorn-delimited (.DAT) eDiscovery Bates production load file.
-                                        </p>
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => void handleDownloadAuditJson()}
-                                        disabled={!isLoaded || isExporting}
-                                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 text-left hover:border-slate-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
-                                    >
-                                        <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-slate-200">
-                                            <FileCode className="w-4 h-4 text-slate-600 shrink-0" />
-                                            <span>Export Audit .JSON</span>
-                                        </div>
-                                        <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                                            Synchronized /ByteRange verification &amp; exact output SHA-256 certificate.
-                                        </p>
-                                    </button>
+                    {activeDeepTab === 'ediscovery_audit_exports' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadPrimaryPdf()}
+                                disabled={!isLoaded || isExporting || Boolean(missingSignatureRequirement)}
+                                className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 p-4 text-left hover:border-indigo-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                            >
+                                <div className="flex items-center gap-2 font-bold text-indigo-900 dark:text-indigo-200">
+                                    <Download className="w-4 h-4 text-indigo-600 shrink-0" />
+                                    <span>Download Signed .PDF</span>
                                 </div>
-                            )}
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                    Binary PDF 1.7 with Bates, Watermark, Signature &amp; Audit Page.
+                                </p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadBatchZip()}
+                                disabled={!isLoaded || isExporting || Boolean(missingSignatureRequirement)}
+                                className="rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/70 dark:bg-purple-950/40 p-4 text-left hover:border-purple-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                            >
+                                <div className="flex items-center gap-2 font-bold text-purple-900 dark:text-purple-200">
+                                    <Archive className="w-4 h-4 text-purple-600 shrink-0" />
+                                    <span>Download Batch .ZIP</span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                    All stamped PDFs + CSV Bates index + JSON cryptographic certificate.
+                                </p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadXlsx()}
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 p-4 text-left hover:border-emerald-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                            >
+                                <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
+                                    <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                                    <span>Export Bates Log .XLSX</span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                    CWE-1236 safe Excel workbook for Relativity / eDiscovery production.
+                                </p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadCsv()}
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/40 p-4 text-left hover:border-sky-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                            >
+                                <div className="flex items-center gap-2 font-bold text-sky-900 dark:text-sky-200">
+                                    <FileText className="w-4 h-4 text-sky-600 shrink-0" />
+                                    <span>Export Bates Log .CSV</span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                    UTF-8 BOM CSV with page-by-page Bates IDs and SHA-256 digests.
+                                </p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadConcordanceDat()}
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/40 p-4 text-left hover:border-amber-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                            >
+                                <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
+                                    <Database className="w-4 h-4 text-amber-600 shrink-0" />
+                                    <span>Export Relativity .DAT</span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                    Concordance thorn-delimited (.DAT) eDiscovery Bates production load file.
+                                </p>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadAuditJson()}
+                                disabled={!isLoaded || isExporting}
+                                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 text-left hover:border-slate-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+                            >
+                                <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-slate-200">
+                                    <FileCode className="w-4 h-4 text-slate-600 shrink-0" />
+                                    <span>Export Audit .JSON</span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                    Synchronized /ByteRange verification &amp; exact output SHA-256 certificate.
+                                </p>
+                            </button>
                         </div>
-                    </div>
+                    )}
+                </div>
+            </div>
 
                 </>
             )}
@@ -4075,11 +4149,17 @@ export default function PdfSignerBatesStudio() {
                         {uiMode === 'pro' ? proDetailSummary : willAddSummary}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span>
-                            {!isLoaded
-                                ? 'Add a PDF above to enable download'
-                                : `${files.length} ${files.length === 1 ? 'file' : 'files'} • ${report.totalOutputPagesCount} output ${report.totalOutputPagesCount === 1 ? 'page' : 'pages'}`}
-                        </span>
+                        {isLoaded && missingSignatureRequirement ? (
+                            <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                {missingSignatureRequirement}
+                            </span>
+                        ) : (
+                            <span>
+                                {!isLoaded
+                                    ? 'Add a PDF above to enable download'
+                                    : `${files.length} ${files.length === 1 ? 'file' : 'files'} • ${report.totalOutputPagesCount} output ${report.totalOutputPagesCount === 1 ? 'page' : 'pages'}`}
+                            </span>
+                        )}
                         <span aria-hidden="true">•</span>
                         <span className="text-emerald-700 dark:text-emerald-400 font-semibold">100% local in browser</span>
                     </div>
@@ -4089,9 +4169,9 @@ export default function PdfSignerBatesStudio() {
                     {isLoaded && report.stampedFiles.length > 1 && (
                         <button
                             type="button"
-                            disabled={isExporting}
+                            disabled={isExporting || Boolean(missingSignatureRequirement)}
                             onClick={() => void handleDownloadBatchZip()}
-                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                         >
                             <Archive className="w-4 h-4 shrink-0" />
                             <span>Batch .ZIP ({report.stampedFiles.length})</span>
@@ -4099,7 +4179,7 @@ export default function PdfSignerBatesStudio() {
                     )}
                     <button
                         type="button"
-                        disabled={!isLoaded || isExporting || willAddItems.length === 0}
+                        disabled={!isLoaded || isExporting || willAddItems.length === 0 || Boolean(missingSignatureRequirement)}
                         onClick={() => void handleDownloadPrimaryPdf()}
                         className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[40px] px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white shadow-sm transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                     >
