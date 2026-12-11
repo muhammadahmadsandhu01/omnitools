@@ -150,14 +150,14 @@ function InfoTooltip({
                 onKeyDown={(e) => {
                     if (e.key === 'Escape') setOpen(false);
                 }}
-                className="inline-flex items-center justify-center min-h-[28px] min-w-[28px] sm:min-h-[20px] sm:min-w-[20px] ml-0.5 rounded-full text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[24px] sm:min-w-[24px] ml-0.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
                 <HelpCircle className="w-3.5 h-3.5 shrink-0" />
             </button>
             {open && (
                 <span
                     role="tooltip"
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 w-60 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 text-white p-2.5 text-[11px] font-normal leading-snug shadow-lg text-left pointer-events-none"
+                    className="fixed bottom-20 left-4 right-4 sm:absolute sm:bottom-full sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-60 sm:mb-1.5 z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 text-white p-2.5 text-[11px] font-normal leading-snug shadow-lg text-left pointer-events-none"
                 >
                     <span className="block font-bold text-indigo-300 mb-0.5">{term}</span>
                     <span>{description}</span>
@@ -169,58 +169,79 @@ function InfoTooltip({
 
 const QUICK_PDF_PRESETS: {
     id: PdfPresetScenarioId;
+    shortLabel: string;
     title: string;
     plainTitle: string;
     subtitle: string;
+    plainSubtitle: string;
     badge: string;
+    plainBadge: string;
     pipelineTag: string;
 }[] = [
         {
             id: 'all_in_one_board_resolution',
+            shortLabel: 'Board Resolution',
             title: '1. All-in-One Board Resolution (Sign + Watermark + Bates + Exhibit A)',
             plainTitle: '1. Board Resolution (Full Legal Package)',
             subtitle: 'Applies 6-digit Bates (94% Shrink-to-Fit), Page 1 EXHIBIT A sticker, Tiled Watermark, Initials & Signature.',
+            plainSubtitle: 'Adds sequential page numbers, a Page 1 Exhibit A sticker, a light background watermark, initials, and your signature.',
             badge: '100/100 Grade A+',
+            plainBadge: 'All-in-One',
             pipelineTag: '3-in-1 Full Pipeline',
         },
         {
             id: 'compliance_defect_linter_demo',
+            shortLabel: 'Auto-Fix Demo',
             title: '2. Compliance & eDiscovery Defect Demo (10 Alerts + 1-Click Auto-Fix)',
             plainTitle: '2. Auto-Fix Demo (Fix 10 Common PDF Mistakes)',
             subtitle: 'Triggers Bates footnote collision, 2-digit padding, 78% opaque overlay watermark, unflattened form & missing location.',
+            plainSubtitle: 'Loads a sample with common formatting issues so you can test 1-Click Auto-Fix.',
             badge: 'Test 1-Click Auto-Fix',
+            plainBadge: '1-Click Fix Demo',
             pipelineTag: '12-Rule Audit',
         },
         {
             id: 'executive_nda_signature_audit',
+            shortLabel: 'Signed NDA',
             title: '3. Executive Mutual NDA (Digital Signature + Page Initials + Audit Page)',
-            plainTitle: '3. Signed NDA with Page Initials & Audit Trail',
+            plainTitle: '3. Signed NDA with Page Initials & Verification Page',
             subtitle: 'Stamps initials ("EV") on pages 1–2, handwritten signature on page 3, /Sig /ByteRange & SHA-256 Certificate page.',
+            plainSubtitle: 'Adds initials on pages 1–2, a signature on page 3, a tamper-proof seal, and a verification summary page.',
             badge: '/ByteRange Sealed',
+            plainBadge: 'Tamper-Proof Seal',
             pipelineTag: 'Digital Signer',
         },
         {
             id: 'ediscovery_bates_shrink_exhibit',
+            shortLabel: 'Court Exhibit',
             title: '4. Litigation eDiscovery Bates Production (PLAINTIFF-2026-000001 + EXHIBIT A)',
             plainTitle: '4. Court Exhibit & Sequential Page Numbers',
             subtitle: 'Stamps 6-digit zero-padded Bates numbers with 94% Shrink-to-Fit margin protection & Page 1 Court Exhibit sticker.',
+            plainSubtitle: 'Adds sequential page numbers that stay clear of text, plus an EXHIBIT A sticker on Page 1.',
             badge: '94% Shrink-to-Fit',
+            plainBadge: 'Safe Margins',
             pipelineTag: 'Bates & Exhibit',
         },
         {
             id: 'dataroom_tiled_dynamic_watermark',
+            shortLabel: 'Data-Room Watermark',
             title: '5. M&A Data-Room Tiled Watermark ({{RECIPIENT}} • {{BATES}} • {{SHA256_8}})',
             plainTitle: '5. Confidential Data-Room Watermark',
             subtitle: 'Renders a 3x4 diagonal tiled watermark behind text (Underlay 22%) with dynamic recipient, Bates & SHA-256 macros.',
+            plainSubtitle: 'Repeats a light diagonal confidential watermark behind the text with the recipient name and date.',
             badge: 'Anti-Crop Underlay',
+            plainBadge: 'Behind Text',
             pipelineTag: 'Dynamic Watermark',
         },
         {
             id: 'multi_pdf_continuous_bates_batch',
+            shortLabel: '3-File Batch',
             title: '6. Multi-PDF Continuous Batch (3 Files • Bates 000101–000109)',
             plainTitle: '6. Multi-File Batch Numbering (3 PDFs)',
             subtitle: 'Numbers 3 separate discovery PDFs continuously (000101–000103 → 000104–000106 → 000107–000109) + .XLSX log.',
+            plainSubtitle: 'Numbers 3 PDFs continuously from 000101 to 000109 without resetting between files.',
             badge: 'Cross-File Batch',
+            plainBadge: '3-File Batch',
             pipelineTag: 'Batch Production',
         },
     ];
@@ -312,7 +333,7 @@ async function stampOriginalPdfPreservingLayout(
         for (let idx = 0; idx < pages.length; idx++) {
             const page = pages[idx];
             const { width, height } = page.getSize();
-            if (config.shrinkPageToFitSafeMargins) {
+            if (config.enableBatesStamping && config.shrinkPageToFitSafeMargins) {
                 try {
                     page.scaleContent(0.94, 0.94);
                     page.translateContent(width * 0.03, height * 0.03);
@@ -515,7 +536,7 @@ async function stampOriginalPdfPreservingLayout(
                     opacity: 0.95,
                 });
 
-                if (uploadedSigImg) {
+                if (config.signatureStyle === 'UPLOADED_WET_INK_PNG' && uploadedSigImg) {
                     const scaled = uploadedSigImg.scaleToFit(sigW - 20, 32);
                     page.drawImage(uploadedSigImg, {
                         x: sigX + 10,
@@ -523,7 +544,11 @@ async function stampOriginalPdfPreservingLayout(
                         width: scaled.width,
                         height: scaled.height,
                     });
-                } else if (config.drawnSignaturePoints && config.drawnSignaturePoints.length > 0) {
+                } else if (
+                    config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' &&
+                    config.drawnSignaturePoints &&
+                    config.drawnSignaturePoints.length > 0
+                ) {
                     for (const stroke of config.drawnSignaturePoints) {
                         for (let k = 1; k < stroke.length; k++) {
                             const p0 = stroke[k - 1];
@@ -601,8 +626,18 @@ async function stampOriginalPdfPreservingLayout(
                     font: fontReg,
                     color: rgb(0.35, 0.4, 0.48),
                 });
-            } else if (config.enableDigitalSignature && config.initialAllPages && config.signerInitials.trim()) {
-                page.drawText(`Initials: ${config.signerInitials.trim().slice(0, 6)}`, {
+            } else if (config.enableDigitalSignature && config.initialAllPages) {
+                const derivedInitials =
+                    config.signerInitials.trim() ||
+                    config.signerFullName
+                        .trim()
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() || '')
+                        .join('') ||
+                    'SIGN';
+                page.drawText(toWinAnsiSafe(`Initials: ${derivedInitials.slice(0, 6)}`), {
                     x: 24,
                     y: 28,
                     size: 8.5,
@@ -707,7 +742,6 @@ export default function PdfSignerBatesStudio() {
             const savedMode = window.localStorage.getItem(UI_MODE_STORAGE_KEY);
             if (savedMode === 'pro' || savedMode === 'simple') {
                 setUiMode(savedMode);
-                if (savedMode === 'pro') setTemplatesExpanded(true);
             }
             const dismissed = window.localStorage.getItem(FIRST_RUN_HINT_STORAGE_KEY);
             if (dismissed === '1') setFirstRunHintDismissed(true);
@@ -718,9 +752,6 @@ export default function PdfSignerBatesStudio() {
 
     const handleSetUiMode = (nextMode: PdfStudioUiMode) => {
         setUiMode(nextMode);
-        if (nextMode === 'pro') {
-            setTemplatesExpanded(true);
-        }
         try {
             window.localStorage.setItem(UI_MODE_STORAGE_KEY, nextMode);
         } catch {
@@ -1473,7 +1504,7 @@ export default function PdfSignerBatesStudio() {
     const showCardBates = uiMode === 'pro' || activeGoal === 'bates' || activeGoal === 'exhibit_package' || config.enableBatesStamping || config.enableExhibitStickerPage1;
 
     return (
-        <div className="space-y-5 pb-24 sm:pb-20 w-full min-w-0 max-w-full overflow-x-hidden text-slate-900 dark:text-slate-100">
+        <div className="space-y-5 pb-16 sm:pb-8 w-full min-w-0 max-w-full overflow-x-clip text-slate-900 dark:text-slate-100">
             {/* Hidden file inputs mounted once so Simple & Pro modes always share them */}
             <input
                 ref={pdfInputRef}
@@ -1544,7 +1575,7 @@ export default function PdfSignerBatesStudio() {
                                 type="button"
                                 aria-pressed={uiMode === 'simple'}
                                 onClick={() => handleSetUiMode('simple')}
-                                className={`min-h-[38px] sm:min-h-[30px] px-3 py-1 rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${uiMode === 'simple'
+                                className={`min-h-[44px] sm:min-h-[30px] px-3 py-1 rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${uiMode === 'simple'
                                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                                     }`}
@@ -1555,7 +1586,7 @@ export default function PdfSignerBatesStudio() {
                                 type="button"
                                 aria-pressed={uiMode === 'pro'}
                                 onClick={() => handleSetUiMode('pro')}
-                                className={`inline-flex items-center gap-1 min-h-[38px] sm:min-h-[30px] px-3 py-1 rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${uiMode === 'pro'
+                                className={`inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-3 py-1 rounded-lg text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${uiMode === 'pro'
                                     ? 'bg-indigo-600 text-white shadow-xs'
                                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                                     }`}
@@ -1568,25 +1599,13 @@ export default function PdfSignerBatesStudio() {
 
                     <div className="w-full min-w-0 space-y-1.5">
                         <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            {uiMode === 'simple' ? (
-                                'Sign, Watermark & Number PDFs'
-                            ) : (
-                                <>
-                                    PDF Digital Signer (<code>/ByteRange</code> &amp; SHA-256 Seal), Multi-Layer Watermark &amp; Legal Bates Stamper
-                                </>
-                            )}
+                            PDF Digital Signer (<code>/ByteRange</code> &amp; SHA-256 Seal), Multi-Layer Watermark &amp; Legal Bates Stamper
                         </h2>
                         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-4xl">
-                            {uiMode === 'simple' ? (
-                                'Add your handwritten signature, confidential watermark, or legal page numbers in seconds. Your files stay 100% on your device.'
-                            ) : (
-                                <>
-                                    Execute PDF agreements with handwritten signatures, page initials, corporate seals, and ISO 32000-1{' '}
-                                    <code>/Sig /ByteRange</code> dictionaries; apply diagonal tiled <code>Underlay</code> or{' '}
-                                    <code>Overlay</code> watermarks with dynamic macros; and stamp sequential multi-PDF legal Bates numbers
-                                    with <code>94% Shrink-to-Fit</code> margin protection and Page 1 <code>EXHIBIT A</code> court stickers.
-                                </>
-                            )}
+                            Execute PDF agreements with handwritten signatures, page initials, corporate seals, and ISO 32000-1{' '}
+                            <code>/Sig /ByteRange</code> dictionaries; apply diagonal tiled <code>Underlay</code> or{' '}
+                            <code>Overlay</code> watermarks with dynamic macros; and stamp sequential multi-PDF legal Bates numbers
+                            with <code>94% Shrink-to-Fit</code> margin protection and Page 1 <code>EXHIBIT A</code> court stickers.
                         </p>
                     </div>
 
@@ -1661,7 +1680,7 @@ export default function PdfSignerBatesStudio() {
                         <div className="flex items-start sm:items-center gap-2 min-w-0">
                             <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5 sm:mt-0" />
                             <span className="leading-snug">
-                                <strong>Quick start:</strong> 1) Add your PDF below &nbsp;2) Pick what to add &amp; sign &nbsp;3) Click Download. Need Bates linter or <code>.DAT</code> exports? Switch to <strong>Pro / Legal</strong> anytime.
+                                <strong>Quick start:</strong> 1) Add your PDF below &nbsp;2) Pick what to add &amp; sign &nbsp;3) Click Download. Need compliance audits or law-firm exports? Switch to <strong>Pro / Legal</strong> anytime.
                             </span>
                         </div>
                         <button
@@ -1840,35 +1859,45 @@ export default function PdfSignerBatesStudio() {
                     </div>
                 </div>
 
-                {/* COLLAPSIBLE TEMPLATES SECTION (Closed by default in Simple mode, Open in Pro mode) */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30">
-                    <button
-                        type="button"
-                        aria-expanded={templatesExpanded}
-                        onClick={() => setTemplatesExpanded((prev) => !prev)}
-                        className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                    >
-                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                            <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-                            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                                {uiMode === 'simple'
-                                    ? 'Templates & Sample PDFs (Try without uploading)'
-                                    : 'Instant 1-Click Legal & Enterprise PDF Scenarios (6 Sample PDFs)'}
-                            </span>
-                            {activePresetId && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-                                    Sample Active
-                                </span>
-                            )}
-                        </div>
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">
-                            <span>{templatesExpanded ? 'Hide' : 'Show 6 Templates'}</span>
-                            {templatesExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                {/* COMPACT SINGLE-ROW SAMPLE TEMPLATES BAR (Saves ~460px vertical space) */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 px-3 py-2 space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1 shrink-0">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <span>Try a sample:</span>
                         </span>
-                    </button>
+                        {QUICK_PDF_PRESETS.map((preset) => {
+                            const isSelected = activePresetId === preset.id;
+                            return (
+                                <button
+                                    key={preset.id}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    title={uiMode === 'simple' ? preset.plainSubtitle : preset.subtitle}
+                                    onClick={() => handleSelectPreset(preset.id)}
+                                    className={`inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-semibold border transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isSelected
+                                        ? 'border-indigo-600 dark:border-indigo-400 bg-indigo-600 text-white shadow-xs'
+                                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-400 dark:hover:border-indigo-500 hover:text-indigo-700 dark:hover:text-indigo-300'
+                                        }`}
+                                >
+                                    {isSelected && <Check className="w-3 h-3 shrink-0" />}
+                                    <span>{preset.shortLabel}</span>
+                                </button>
+                            );
+                        })}
+                        <button
+                            type="button"
+                            aria-expanded={templatesExpanded}
+                            onClick={() => setTemplatesExpanded((prev) => !prev)}
+                            className="ml-auto inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 shrink-0"
+                        >
+                            <span>{templatesExpanded ? 'Hide info' : 'Details'}</span>
+                            {templatesExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        </button>
+                    </div>
 
                     {templatesExpanded && (
-                        <div className="px-3.5 pb-3.5 pt-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-slate-200/70 dark:border-slate-800">
+                        <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                             {QUICK_PDF_PRESETS.map((preset) => {
                                 const isSelected = activePresetId === preset.id;
                                 return (
@@ -1876,34 +1905,21 @@ export default function PdfSignerBatesStudio() {
                                         key={preset.id}
                                         type="button"
                                         onClick={() => handleSelectPreset(preset.id)}
-                                        className={`min-w-0 text-left p-3.5 rounded-xl border transition motion-reduce:transition-none group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isSelected
-                                            ? 'border-indigo-600 dark:border-indigo-400 bg-indigo-50/90 dark:bg-indigo-950/60 ring-2 ring-indigo-500/25 shadow-xs'
-                                            : 'border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 bg-white dark:bg-slate-900'
+                                        className={`min-h-[44px] min-w-0 text-left p-2.5 rounded-lg border transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isSelected
+                                            ? 'border-indigo-600 dark:border-indigo-400 bg-indigo-50/90 dark:bg-indigo-950/60'
+                                            : 'border-slate-200 dark:border-slate-800 hover:border-indigo-400 bg-white dark:bg-slate-900'
                                             }`}
                                     >
-                                        <div className="flex items-start justify-between gap-2 mb-1">
-                                            <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 break-words">
+                                        <div className="flex items-center justify-between gap-1.5 mb-0.5">
+                                            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                                                 {uiMode === 'simple' ? preset.plainTitle : preset.title}
                                             </span>
-                                            <span
-                                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${isSelected
-                                                    ? 'bg-emerald-600 text-white'
-                                                    : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                                                    }`}
-                                            >
-                                                {isSelected ? '✓ Active' : 'Load'}
+                                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100/80 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 shrink-0">
+                                                {uiMode === 'simple' ? preset.plainBadge : preset.badge}
                                             </span>
                                         </div>
-                                        <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-                                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300">
-                                                {preset.pipelineTag}
-                                            </span>
-                                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100/80 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300">
-                                                {preset.badge}
-                                            </span>
-                                        </div>
-                                        <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-400 break-words">
-                                            {preset.subtitle}
+                                        <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                                            {uiMode === 'simple' ? preset.plainSubtitle : preset.subtitle}
                                         </p>
                                     </button>
                                 );
@@ -1922,20 +1938,7 @@ export default function PdfSignerBatesStudio() {
                         <div className="flex items-start gap-2 min-w-0">
                             <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                             <div className="min-w-0 space-y-1">
-                                <span className="font-semibold break-words block">
-                                    {uiMode === 'simple' && !showNoticeTechDetails
-                                        ? 'Could not process that file. Please check that it is a valid, unencrypted PDF under 50 MB.'
-                                        : errorNotice}
-                                </span>
-                                {uiMode === 'simple' && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowNoticeTechDetails((prev) => !prev)}
-                                        className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 underline cursor-pointer"
-                                    >
-                                        {showNoticeTechDetails ? 'Hide technical details' : 'Technical details'}
-                                    </button>
-                                )}
+                                <span className="font-semibold break-words block">{errorNotice}</span>
                             </div>
                         </div>
                         <button
@@ -1966,7 +1969,7 @@ export default function PdfSignerBatesStudio() {
                                     <button
                                         type="button"
                                         onClick={() => setShowNoticeTechDetails((prev) => !prev)}
-                                        className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 underline cursor-pointer"
+                                        className="min-h-[44px] sm:min-h-[28px] inline-flex items-center px-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     >
                                         {showNoticeTechDetails ? 'Hide technical details' : 'Technical details'}
                                     </button>
@@ -2022,7 +2025,7 @@ export default function PdfSignerBatesStudio() {
           ============================================================================ */}
             {uiMode === 'pro' && (
                 <div
-                    className={`rounded-2xl border p-4 sm:p-5 shadow-sm transition ${!isLoaded
+                    className={`rounded-2xl border p-4 sm:p-5 shadow-sm transition motion-reduce:transition-none ${!isLoaded
                         ? 'border-slate-200 dark:border-slate-800 bg-slate-900 text-white'
                         : report.criticalFindingsCount > 0
                             ? 'border-rose-500/40 bg-gradient-to-r from-rose-950 via-slate-900 to-rose-950 text-white'
@@ -2124,7 +2127,7 @@ export default function PdfSignerBatesStudio() {
                                 <button
                                     type="button"
                                     onClick={handleAutoFix}
-                                    className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                                    className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-sm transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                                 >
                                     <Wrench className="w-4 h-4 shrink-0" />
                                     <span>1-Click Auto-Fix ({report.lintFindings.length} Alerts)</span>
@@ -2229,14 +2232,16 @@ export default function PdfSignerBatesStudio() {
                                 <Eye className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                                 <span>{uiMode === 'simple' ? 'Live Page Preview' : 'Live Page Stream Preview'}</span>
                             </span>
-                            <span className="text-[11px] font-mono text-slate-500">
-                                {isLoaded
-                                    ? `${activePreviewPageRec?.fileName || files[0].fileName} (${Math.round(
-                                        activePreviewPageRec?.pageWidthPt || files[0].pageWidthPt || 612
-                                    )}×${Math.round(
-                                        activePreviewPageRec?.pageHeightPt || files[0].pageHeightPt || 792
-                                    )} pt)`
-                                    : 'No PDF yet'}
+                            <span className="text-[11px] font-mono text-slate-500 truncate max-w-[60%]">
+                                {!isLoaded
+                                    ? 'No PDF yet'
+                                    : uiMode === 'simple'
+                                        ? `${activePreviewPageRec?.fileName || files[0].fileName} (${report.totalInputPagesCount} ${report.totalInputPagesCount === 1 ? 'page' : 'pages'})`
+                                        : `${activePreviewPageRec?.fileName || files[0].fileName} (${Math.round(
+                                            activePreviewPageRec?.pageWidthPt || files[0].pageWidthPt || 612
+                                        )}×${Math.round(
+                                            activePreviewPageRec?.pageHeightPt || files[0].pageHeightPt || 792
+                                        )} pt)`}
                             </span>
                         </div>
 
@@ -2403,7 +2408,11 @@ export default function PdfSignerBatesStudio() {
                                             </span>
                                             <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 text-right break-words">
                                                 <span>{activePreviewPageRec?.assignedBatesId || '—'}</span>{' '}
-                                                <span className="whitespace-nowrap">({config.batesPosition})</span>
+                                                <span className="whitespace-nowrap">
+                                                    ({uiMode === 'simple'
+                                                        ? (BATES_POSITIONS.find((bp) => bp.id === config.batesPosition)?.label.replace(' (Standard)', '') || config.batesPosition)
+                                                        : config.batesPosition})
+                                                </span>
                                             </span>
                                         </div>
                                     )}
@@ -2591,7 +2600,7 @@ export default function PdfSignerBatesStudio() {
                                                                     updateConfigWithHistory((p) => ({ ...p, signatureStyle: 'UPLOADED_WET_INK_PNG' }));
                                                                 }
                                                             }}
-                                                            className={`min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded-md text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${sigInputMode === mode.id
+                                                            className={`min-h-[44px] sm:min-h-[28px] px-2.5 py-1 rounded-md text-xs font-bold transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${sigInputMode === mode.id
                                                                 ? 'bg-indigo-600 text-white'
                                                                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                                                                 }`}
@@ -2621,7 +2630,7 @@ export default function PdfSignerBatesStudio() {
                                                                         redrawSignaturePad(config.drawnSignaturePoints, ink.hex);
                                                                         updateConfigWithHistory((prev) => ({ ...prev, signatureColor: ink.preset }));
                                                                     }}
-                                                                    className="min-h-[40px] min-w-[40px] sm:min-h-[26px] sm:min-w-[26px] inline-flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                                    className="min-h-[44px] min-w-[44px] sm:min-h-[26px] sm:min-w-[26px] inline-flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                                 >
                                                                     <span
                                                                         style={{ backgroundColor: ink.hex }}
@@ -2637,14 +2646,14 @@ export default function PdfSignerBatesStudio() {
                                                             type="button"
                                                             onClick={handleUndoLastStroke}
                                                             disabled={config.drawnSignaturePoints.length === 0}
-                                                            className="min-h-[40px] sm:min-h-[26px] px-2 text-slate-600 dark:text-slate-300 hover:underline font-semibold disabled:opacity-40 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                            className="min-h-[44px] sm:min-h-[26px] px-2 text-slate-600 dark:text-slate-300 hover:underline font-semibold disabled:opacity-40 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                         >
                                                             Undo
                                                         </button>
                                                         <button
                                                             type="button"
                                                             onClick={handleClearSignaturePad}
-                                                            className="min-h-[40px] sm:min-h-[26px] px-2 text-rose-600 hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                                                            className="min-h-[44px] sm:min-h-[26px] px-2 text-rose-600 hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                                                         >
                                                             Clear
                                                         </button>
@@ -2686,7 +2695,7 @@ export default function PdfSignerBatesStudio() {
                                                             type="button"
                                                             aria-pressed={config.signatureStyle === 'TYPOGRAPHIC_EXECUTIVE'}
                                                             onClick={() => updateConfigWithHistory((p) => ({ ...p, signatureStyle: 'TYPOGRAPHIC_EXECUTIVE' }))}
-                                                            className={`min-h-[40px] sm:min-h-[30px] px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.signatureStyle === 'TYPOGRAPHIC_EXECUTIVE'
+                                                            className={`min-h-[44px] sm:min-h-[30px] px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.signatureStyle === 'TYPOGRAPHIC_EXECUTIVE'
                                                                 ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
                                                                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                                                                 }`}
@@ -2697,7 +2706,7 @@ export default function PdfSignerBatesStudio() {
                                                             type="button"
                                                             aria-pressed={config.signatureStyle === 'CORPORATE_ROUND_SEAL'}
                                                             onClick={() => updateConfigWithHistory((p) => ({ ...p, signatureStyle: 'CORPORATE_ROUND_SEAL' }))}
-                                                            className={`min-h-[40px] sm:min-h-[30px] px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.signatureStyle === 'CORPORATE_ROUND_SEAL'
+                                                            className={`min-h-[44px] sm:min-h-[30px] px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${config.signatureStyle === 'CORPORATE_ROUND_SEAL'
                                                                 ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
                                                                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                                                                 }`}
@@ -2737,7 +2746,7 @@ export default function PdfSignerBatesStudio() {
 
                                         {/* Signature Options Row (Plain English + Tooltips in Simple mode, Technical in Pro mode) */}
                                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                                            <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer min-h-[36px] sm:min-h-[24px]">
+                                            <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer min-h-[44px] sm:min-h-[28px]">
                                                 <input
                                                     type="checkbox"
                                                     checked={config.initialAllPages}
@@ -2746,7 +2755,7 @@ export default function PdfSignerBatesStudio() {
                                                 />
                                                 <span>{config.signerInitials.trim() ? `Initial Pages (${config.signerInitials.trim()})` : 'Initial Every Page'}</span>
                                             </label>
-                                            <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer min-h-[36px] sm:min-h-[24px]">
+                                            <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer min-h-[44px] sm:min-h-[28px]">
                                                 <input
                                                     type="checkbox"
                                                     checked={config.appendAuditCertificatePage}
@@ -2760,44 +2769,48 @@ export default function PdfSignerBatesStudio() {
                                                 />
                                                 <span>{uiMode === 'simple' ? 'Add Verification Page' : 'Audit Cert Page'}</span>
                                             </label>
-                                            <label className="inline-flex items-center gap-1 font-semibold cursor-pointer min-h-[36px] sm:min-h-[24px]">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={config.flattenFormFieldsAndAnnotations}
-                                                    onChange={(e) =>
-                                                        updateConfigWithHistory((p) => ({
-                                                            ...p,
-                                                            flattenFormFieldsAndAnnotations: e.target.checked,
-                                                        }))
-                                                    }
-                                                    className="rounded accent-emerald-600"
-                                                />
-                                                <span>{uiMode === 'simple' ? 'Lock form fields' : 'Flatten AcroForm'}</span>
+                                            <span className="inline-flex items-center gap-0.5">
+                                                <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer min-h-[44px] sm:min-h-[28px]">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={config.flattenFormFieldsAndAnnotations}
+                                                        onChange={(e) =>
+                                                            updateConfigWithHistory((p) => ({
+                                                                ...p,
+                                                                flattenFormFieldsAndAnnotations: e.target.checked,
+                                                            }))
+                                                        }
+                                                        className="rounded accent-emerald-600"
+                                                    />
+                                                    <span>{uiMode === 'simple' ? 'Lock form fields' : 'Flatten AcroForm'}</span>
+                                                </label>
                                                 <InfoTooltip
                                                     label="Lock form fields"
                                                     term="AcroForm flatten"
                                                     description="Locks interactive form inputs and annotations so values cannot be edited after you sign."
                                                 />
-                                            </label>
-                                            <label className="inline-flex items-center gap-1 font-semibold cursor-pointer min-h-[36px] sm:min-h-[24px]">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={config.scrubDocumentInfoMetadata}
-                                                    onChange={(e) =>
-                                                        updateConfigWithHistory((p) => ({
-                                                            ...p,
-                                                            scrubDocumentInfoMetadata: e.target.checked,
-                                                        }))
-                                                    }
-                                                    className="rounded accent-emerald-600"
-                                                />
-                                                <span>{uiMode === 'simple' ? 'Remove hidden document info' : 'Scrub /Info'}</span>
+                                            </span>
+                                            <span className="inline-flex items-center gap-0.5">
+                                                <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer min-h-[44px] sm:min-h-[28px]">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={config.scrubDocumentInfoMetadata}
+                                                        onChange={(e) =>
+                                                            updateConfigWithHistory((p) => ({
+                                                                ...p,
+                                                                scrubDocumentInfoMetadata: e.target.checked,
+                                                            }))
+                                                        }
+                                                        className="rounded accent-emerald-600"
+                                                    />
+                                                    <span>{uiMode === 'simple' ? 'Remove hidden document info' : 'Scrub /Info'}</span>
+                                                </label>
                                                 <InfoTooltip
                                                     label="Remove hidden document info"
                                                     term="Scrub /Info"
                                                     description="Strips hidden PDF author, software, and edit-history metadata before saving."
                                                 />
-                                            </label>
+                                            </span>
                                         </div>
 
                                         {/* Pro-only Signature Fine-Tuning Row */}
@@ -3009,14 +3022,16 @@ export default function PdfSignerBatesStudio() {
                                             </div>
 
                                             <div>
-                                                <label htmlFor="kivaro-pdf-field-6" className="inline-flex items-center font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                                                    <span>{uiMode === 'simple' ? 'Layer Position' : 'Z-Order Layer (PDF Stream)'}</span>
+                                                <div className="flex items-center gap-0.5 mb-1">
+                                                    <label htmlFor="kivaro-pdf-field-6" className="font-semibold text-slate-600 dark:text-slate-400">
+                                                        {uiMode === 'simple' ? 'Layer Position' : 'Z-Order Layer (PDF Stream)'}
+                                                    </label>
                                                     <InfoTooltip
                                                         label="Watermark layer"
                                                         term="Z-Order underlay/overlay"
                                                         description="Behind text (Underlay) keeps your document readable; On top of text (Overlay) places the stamp above page content."
                                                     />
-                                                </label>
+                                                </div>
                                                 <select
                                                     id="kivaro-pdf-field-6"
                                                     value={config.watermarkLayer}
@@ -3132,25 +3147,27 @@ export default function PdfSignerBatesStudio() {
                                 {(config.enableBatesStamping || config.enableExhibitStickerPage1) && (
                                     <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                                            <label className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer min-h-[36px] sm:min-h-[24px]">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={config.shrinkPageToFitSafeMargins}
-                                                    onChange={(e) => updateConfigWithHistory((p) => ({ ...p, shrinkPageToFitSafeMargins: e.target.checked }), 600)}
-                                                    className="rounded accent-emerald-600"
-                                                />
-                                                <span>
-                                                    {uiMode === 'simple'
-                                                        ? 'Keep stamps from covering text'
-                                                        : 'Shrink Page 94% (Margin Safe)'}
-                                                </span>
+                                            <span className="inline-flex items-center gap-0.5">
+                                                <label className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer min-h-[44px] sm:min-h-[28px]">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={config.shrinkPageToFitSafeMargins}
+                                                        onChange={(e) => updateConfigWithHistory((p) => ({ ...p, shrinkPageToFitSafeMargins: e.target.checked }), 600)}
+                                                        className="rounded accent-emerald-600"
+                                                    />
+                                                    <span>
+                                                        {uiMode === 'simple'
+                                                            ? 'Keep stamps from covering text'
+                                                            : 'Shrink Page 94% (Margin Safe)'}
+                                                    </span>
+                                                </label>
                                                 <InfoTooltip
                                                     label="Keep stamps from covering text"
                                                     term="Shrink-to-Fit MarginBox (94%)"
                                                     description="Scales page content slightly to 94% so Bates numbers and footers never overlap existing document text."
                                                 />
-                                            </label>
-                                            <label className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 cursor-pointer min-h-[36px] sm:min-h-[24px]">
+                                            </span>
+                                            <label className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 cursor-pointer min-h-[44px] sm:min-h-[28px]">
                                                 <input
                                                     type="checkbox"
                                                     checked={config.skipFirstCoverPageForBates}
@@ -3159,7 +3176,7 @@ export default function PdfSignerBatesStudio() {
                                                 />
                                                 <span>Skip Cover Page 1</span>
                                             </label>
-                                            <label className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 cursor-pointer min-h-[36px] sm:min-h-[24px]">
+                                            <label className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 cursor-pointer min-h-[44px] sm:min-h-[28px]">
                                                 <input
                                                     type="checkbox"
                                                     checked={config.enableExhibitStickerPage1}
@@ -3660,7 +3677,7 @@ export default function PdfSignerBatesStudio() {
                                         <button
                                             type="button"
                                             onClick={() => handleSelectPreset('multi_pdf_continuous_bates_batch')}
-                                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 transition cursor-pointer"
+                                            className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                         >
                                             Load 3-PDF Batch Demo (000101–000109)
                                         </button>
@@ -3739,7 +3756,7 @@ export default function PdfSignerBatesStudio() {
                                             <button
                                                 type="button"
                                                 onClick={handleAutoFix}
-                                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs transition cursor-pointer"
+                                                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-4 py-2 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                                             >
                                                 <Wrench className="w-4 h-4" />
                                                 <span>1-Click Auto-Fix All ({report.lintFindings.length})</span>
@@ -4041,7 +4058,7 @@ export default function PdfSignerBatesStudio() {
             <div
                 role="region"
                 aria-label="Download signed PDF"
-                className="sticky bottom-3 z-30 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 py-3 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+                className="sticky bottom-2 sm:bottom-3 z-10 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 py-3 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
             >
                 <div className="min-w-0 space-y-0.5">
                     <div className="text-xs font-bold text-slate-900 dark:text-white break-words">
@@ -4090,7 +4107,9 @@ export default function PdfSignerBatesStudio() {
                     <span className="inline-flex items-center gap-2">
                         <Info className="w-4 h-4 text-indigo-600 shrink-0" />
                         <span>
-                            ISO 32000-1 /ByteRange Digital Sealing, Shrink-to-Fit Bates MarginBox &amp; Zero-Upload Privacy Disclosure
+                            {uiMode === 'simple'
+                                ? 'Privacy & Technical Details (100% Local Processing)'
+                                : 'ISO 32000-1 /ByteRange Digital Sealing, Shrink-to-Fit Bates MarginBox & Zero-Upload Privacy Disclosure'}
                         </span>
                     </span>
                     <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold shrink-0">

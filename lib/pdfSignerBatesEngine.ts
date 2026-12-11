@@ -1139,7 +1139,7 @@ export function compileStampedPdfBatch(
             if (shouldApplyFullSig) {
                 const sigBoxX = Math.max(36, pageW - 272);
                 const strokeOps: string[] = [];
-                if (config.drawnSignaturePoints && config.drawnSignaturePoints.length > 0) {
+                if (config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' && config.drawnSignaturePoints && config.drawnSignaturePoints.length > 0) {
                     strokeOps.push('1.8 w');
                     for (const stroke of config.drawnSignaturePoints) {
                         if (stroke.length === 0) continue;
@@ -1996,7 +1996,7 @@ export function autoFixPdfSigningIssues(
 
     const nextConfig: PdfStudioConfig = {
         ...config,
-        shrinkPageToFitSafeMargins: true,
+        shrinkPageToFitSafeMargins: false,
         batesZeroPadDigits: Math.max(6, config.batesZeroPadDigits || 6),
         flattenFormFieldsAndAnnotations: true,
         scrubDocumentInfoMetadata: true,
@@ -2422,7 +2422,7 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         signatureStyle: 'DRAWN_CURSIVE_VECTOR',
         signatureColor: 'NAVY_BLUE',
         signaturePlacement: 'LAST_PAGE_ONLY',
-        initialAllPages: true,
+        initialAllPages: false,
         signerInitials: '',
         flattenFormFieldsAndAnnotations: true,
         scrubDocumentInfoMetadata: true,
@@ -2440,6 +2440,8 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
 } {
     const baseCfg: PdfStudioConfig = {
         ...getDefaultPdfStudioConfig(),
+        shrinkPageToFitSafeMargins: true,
+        initialAllPages: true,
         signerFullName: 'Elena Vance, Chief Legal Officer',
         signerTitleRole: 'Chief Legal Officer & General Counsel',
         signerEmail: 'elena.vance@kivarotools.com',
