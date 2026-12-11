@@ -423,7 +423,7 @@ function uint8ArrayToBase64(bytes: Uint8Array): string {
  */
 export function removeWhiteBackgroundFromRgba(
     rgbaBytes: Uint8Array,
-    luminanceThreshold = 232
+    luminanceThreshold = 228
 ): { cleanedRgba: Uint8Array; transparentPixelsCount: number } {
     const out = new Uint8Array(rgbaBytes.length);
     let transparentPixelsCount = 0;
@@ -2461,10 +2461,10 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
         watermarkRecipientName: 'Opposing Counsel / Data Room',
         shrinkPageToFitSafeMargins: true,
         initialAllPages: true,
-        signingSecretPassphrase: 'kivaro-2026-pades-seal-key',
+        signingSecretPassphrase: generateSessionSealPassphrase(),
         signerFullName: 'Elena Vance, Chief Legal Officer',
         signerTitleRole: 'Chief Legal Officer & General Counsel',
-        signerEmail: 'elena.vance@kivarotools.com',
+        signerEmail: 'elena.vance@example.com',
         signingReason: 'I approve and execute this binding agreement',
         signingLocation: 'New York, NY (Verified Client-Side Session)',
         signerInitials: 'EV',
@@ -2543,7 +2543,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
                 enableBatesStamping: true,
                 enableExhibitStickerPage1: false,
                 watermarkText: 'CONFIDENTIAL • {{RECIPIENT}} • {{BATES}} • {{DATE}} • {{SHA256_8}}',
-                watermarkRecipientName: 'Sequoia Due Diligence Team',
+                watermarkRecipientName: 'Example Review Team',
                 watermarkLayout: 'TILED_DIAGONAL_GRID',
                 watermarkLayer: 'UNDERLAY_BEHIND_TEXT',
                 watermarkOpacityPercent: 22,

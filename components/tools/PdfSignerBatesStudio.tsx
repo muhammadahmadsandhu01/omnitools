@@ -857,7 +857,7 @@ export default function PdfSignerBatesStudio() {
             (cfg.enableDigitalSignature ? 1 : 0) +
             (cfg.enableWatermark ? 1 : 0) +
             (cfg.enableBatesStamping || cfg.enableExhibitStickerPage1 ? 1 : 0);
-        if (enabledCount >= 2) return 'legal';
+        if (enabledCount >= 2) return 'exhibit_package';
         if (cfg.enableBatesStamping || cfg.enableExhibitStickerPage1) return 'bates';
         if (cfg.enableWatermark) return 'watermark';
         return 'sign';
@@ -1614,7 +1614,7 @@ export default function PdfSignerBatesStudio() {
                                     <InfoTooltip
                                         label="Edit-detection seal"
                                         term="Local /ByteRange SHA-256"
-                                        description="Embeds a local SHA-256 edit-detection digest so later byte changes can be detected. Not a CA/PKI certificate-based qualified legal e-signature."
+                                        description="Embeds a local SHA-256 edit-detection digest to catch accidental or unsealed edits. A deliberate editor can recompute it, and it is not a CA/PKI certificate-based legal e-signature."
                                     />
                                 )}
                             </span>
