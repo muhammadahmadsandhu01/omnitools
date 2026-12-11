@@ -2542,6 +2542,8 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
                 enableWatermark: true,
                 enableBatesStamping: true,
                 enableExhibitStickerPage1: true,
+                shrinkPageToFitSafeMargins: true,
+                initialAllPages: true,
                 appendAuditCertificatePage: true,
             },
             description:
@@ -2586,6 +2588,8 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
             enableDigitalSignature: true,
             enableWatermark: true,
             enableBatesStamping: true,
+            shrinkPageToFitSafeMargins: true,
+            initialAllPages: true,
             appendAuditCertificatePage: true,
             batesPrefix: 'DISCOVERY-BATCH-',
             batesStartNumber: 101,
