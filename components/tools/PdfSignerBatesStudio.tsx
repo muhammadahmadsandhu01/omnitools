@@ -129,12 +129,20 @@ function InfoTooltip({
     label,
     term,
     description,
+    align = 'center',
 }: {
     label: string;
     term: string;
     description: string;
+    align?: 'center' | 'right' | 'left';
 }) {
     const [open, setOpen] = useState(false);
+    const desktopPosClass =
+        align === 'right'
+            ? 'sm:right-0 sm:left-auto sm:translate-x-0'
+            : align === 'left'
+                ? 'sm:left-0 sm:right-auto sm:translate-x-0'
+                : 'sm:left-1/2 sm:right-auto sm:-translate-x-1/2';
     return (
         <span className="relative inline-flex items-center">
             <button
@@ -157,7 +165,7 @@ function InfoTooltip({
             {open && (
                 <span
                     role="tooltip"
-                    className="fixed bottom-20 left-4 right-4 sm:absolute sm:bottom-full sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-60 sm:mb-1.5 z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 text-white p-2.5 text-[11px] font-normal leading-snug shadow-lg text-left pointer-events-none"
+                    className={`fixed bottom-20 left-4 right-4 sm:absolute sm:bottom-full ${desktopPosClass} sm:w-60 sm:mb-1.5 z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-800 text-white p-2.5 text-[11px] font-normal leading-snug shadow-lg text-left pointer-events-none`}
                 >
                     <span className="block font-bold text-indigo-300 mb-0.5">{term}</span>
                     <span>{description}</span>
@@ -1875,7 +1883,7 @@ export default function PdfSignerBatesStudio() {
                                     aria-pressed={isSelected}
                                     title={uiMode === 'simple' ? preset.plainSubtitle : preset.subtitle}
                                     onClick={() => handleSelectPreset(preset.id)}
-                                    className={`inline-flex items-center gap-1 min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-semibold border transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isSelected
+                                    className={`inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2.5 sm:px-2 py-1 rounded-lg text-xs sm:text-[11px] font-semibold border transition motion-reduce:transition-none cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isSelected
                                         ? 'border-indigo-600 dark:border-indigo-400 bg-indigo-600 text-white shadow-xs'
                                         : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-400 dark:hover:border-indigo-500 hover:text-indigo-700 dark:hover:text-indigo-300'
                                         }`}
@@ -2787,6 +2795,7 @@ export default function PdfSignerBatesStudio() {
                                                 <InfoTooltip
                                                     label="Lock form fields"
                                                     term="AcroForm flatten"
+                                                    align="right"
                                                     description="Locks interactive form inputs and annotations so values cannot be edited after you sign."
                                                 />
                                             </span>
@@ -2808,6 +2817,7 @@ export default function PdfSignerBatesStudio() {
                                                 <InfoTooltip
                                                     label="Remove hidden document info"
                                                     term="Scrub /Info"
+                                                    align="right"
                                                     description="Strips hidden PDF author, software, and edit-history metadata before saving."
                                                 />
                                             </span>
@@ -3387,7 +3397,7 @@ export default function PdfSignerBatesStudio() {
                                         : '0 Bates numbers assigned'}
                                 </div>
                             </div>
-                            <div className="text-sm font-extrabold font-mono text-slate-900 dark:text-white break-all sm:text-right">
+                            <div className="text-sm font-extrabold font-mono text-slate-900 dark:text-white break-words sm:whitespace-nowrap sm:shrink-0 sm:text-right">
                                 {isLoaded && config.enableBatesStamping
                                     ? `${report.globalFirstBatesId} → ${report.globalLastBatesId}`
                                     : '0'}

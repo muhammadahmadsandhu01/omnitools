@@ -1996,7 +1996,7 @@ export function autoFixPdfSigningIssues(
 
     const nextConfig: PdfStudioConfig = {
         ...config,
-        shrinkPageToFitSafeMargins: false,
+        shrinkPageToFitSafeMargins: true,
         batesZeroPadDigits: Math.max(6, config.batesZeroPadDigits || 6),
         flattenFormFieldsAndAnnotations: true,
         scrubDocumentInfoMetadata: true,
@@ -2400,7 +2400,7 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         batesColor: 'NAVY_BLUE',
         batesFontSizePt: 10,
         skipFirstCoverPageForBates: false,
-        shrinkPageToFitSafeMargins: true,
+        shrinkPageToFitSafeMargins: false,
         confidentialityFooterText: 'CONFIDENTIAL — SUBJECT TO PROTECTIVE ORDER',
         exhibitStickerLabel: 'EXHIBIT A',
         exhibitCaseNumber: 'Case No. 2026-CV-04918',
