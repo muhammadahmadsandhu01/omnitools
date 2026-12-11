@@ -852,12 +852,25 @@ export default function PdfSignerBatesStudio() {
         []
     );
 
+    const deriveGoalFromConfig = (cfg: PdfStudioConfig): PdfQuickGoalId => {
+        const enabledCount =
+            (cfg.enableDigitalSignature ? 1 : 0) +
+            (cfg.enableWatermark ? 1 : 0) +
+            (cfg.enableBatesStamping || cfg.enableExhibitStickerPage1 ? 1 : 0);
+        if (enabledCount >= 2) return 'legal';
+        if (cfg.enableBatesStamping || cfg.enableExhibitStickerPage1) return 'bates';
+        if (cfg.enableWatermark) return 'watermark';
+        return 'sign';
+    };
+
     const handleUndoConfig = () => {
         if (undoStack.length === 0) return;
         const previous = undoStack[undoStack.length - 1];
         setUndoStack((hist) => hist.slice(0, -1));
         setRedoStack((hist) => [...hist.slice(-19), config]);
+        configRef.current = previous;
         setConfig(previous);
+        setActiveGoal(deriveGoalFromConfig(previous));
         setStatusNotice('Undid last configuration change.');
     };
 
@@ -866,7 +879,9 @@ export default function PdfSignerBatesStudio() {
         const next = redoStack[redoStack.length - 1];
         setRedoStack((hist) => hist.slice(0, -1));
         setUndoStack((hist) => [...hist.slice(-19), config]);
+        configRef.current = next;
         setConfig(next);
+        setActiveGoal(deriveGoalFromConfig(next));
         setStatusNotice('Redid configuration change.');
     };
 
@@ -2914,10 +2929,10 @@ export default function PdfSignerBatesStudio() {
                                                         }
                                                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                     >
-                                                        <option value="DRAWN_CURSIVE_VECTOR">Handwritten Cursive</option>
-                                                        <option value="CORPORATE_ROUND_SEAL">Corporate Round Seal</option>
+                                                        <option value="DRAWN_CURSIVE_VECTOR">Cursive (Drawn)</option>
+                                                        <option value="CORPORATE_ROUND_SEAL">Round Seal</option>
                                                         <option value="TYPOGRAPHIC_EXECUTIVE">Executive Script</option>
-                                                        <option value="UPLOADED_WET_INK_PNG">Uploaded Wet-Ink PNG</option>
+                                                        <option value="UPLOADED_WET_INK_PNG">Uploaded PNG</option>
                                                     </select>
                                                 </div>
 
@@ -2936,9 +2951,9 @@ export default function PdfSignerBatesStudio() {
                                                         }
                                                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                     >
-                                                        <option value="LAST_PAGE_ONLY">Final Execution Page Only (+ Initials)</option>
-                                                        <option value="FIRST_PAGE_ONLY">First Cover Page Only</option>
-                                                        <option value="ALL_PAGES">Full Signature Block on Every Page</option>
+                                                        <option value="LAST_PAGE_ONLY">Last Page Only</option>
+                                                        <option value="FIRST_PAGE_ONLY">First Page Only</option>
+                                                        <option value="ALL_PAGES">Every Page</option>
                                                     </select>
                                                 </div>
 
