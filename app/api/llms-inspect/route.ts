@@ -5,6 +5,7 @@
  * - SSRF guard (`validatePublicFetchUrl`) on the initial URL and on EVERY redirect hop (max 3 hops).
  * - Strict 8s per-fetch timeout, 1.5 MB response byte cap, content-type enforcement, per-IP rate limit,
  *   5-minute Cache-Control / edge cache, zero remote-content logging, and full URL/text sanitization.
+ * - Same-host self-fetch guard (prevents Cloudflare Workers same-zone HTTP 522 subrequest loops).
  * - DNS-rebinding / runtime limitation (documented): Cloudflare Workers / Web Fetch API does not expose
  *   low-level DNS resolution (`dns.lookup`) prior to `fetch()`, so hostnames that resolve dynamically to
  *   private IPs (such as `127.0.0.1.nip.io` or DNS-rebinding domains) cannot be resolved-then-checked inside
@@ -60,6 +61,14 @@ function checkIsolateRateLimit(ip: string): boolean {
   return true;
 }
 
+function normalizeHostForSelfCheck(host: string): string {
+  return host
+    .trim()
+    .toLowerCase()
+    .replace(/:\d+$/, '')
+    .replace(/^www\./, '');
+}
+
 function decodeHtmlEntities(str: string): string {
   return str
     .replace(/&amp;/g, '&')
@@ -70,6 +79,15 @@ function decodeHtmlEntities(str: string): string {
     .replace(/&nbsp;/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function extractMetaRefreshTarget(html: string): string | null {
+  const refreshMatch =
+    html.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*url=([^"'\s;>]+)[^"']*["']/i) ||
+    html.match(/<meta[^>]+content=["'][^"']*url=([^"'\s;>]+)[^"']*["'][^>]+http-equiv=["']?refresh["']?/i);
+  if (!refreshMatch) return null;
+  const raw = decodeHtmlEntities(refreshMatch[1]).replace(/^['"]|['"]$/g, '').trim();
+  return raw || null;
 }
 
 function extractPageMeta(html: string): { title: string; description: string; links: string[] } {
@@ -158,7 +176,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { url?: string; mode?: 'draft' | 'validate' };
+  let body: { url?: string; mode?: string };
   try {
     body = await request.json();
   } catch {
@@ -168,7 +186,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const mode = body.mode === 'validate' ? 'validate' : 'draft';
+  if (body.mode !== undefined && body.mode !== 'draft' && body.mode !== 'validate') {
+    return NextResponse.json(
+      { error: { code: 'invalid-mode', message: 'Invalid inspection mode. Expected "draft" or "validate".' } },
+      { status: 400 }
+    );
+  }
+
+  const mode: 'draft' | 'validate' = body.mode === 'validate' ? 'validate' : 'draft';
 
   let originUrl: URL;
   try {
@@ -178,6 +203,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.statusCode });
     }
     return NextResponse.json({ error: { code: 'invalid-url', message: 'Invalid URL.' } }, { status: 400 });
+  }
+
+  // Prevent Cloudflare Workers same-zone subrequest loop (HTTP 522) when inspecting the tool's own host
+  const rawRequestHost = request.headers.get('host') || request.nextUrl?.hostname || '';
+  const selfHost = normalizeHostForSelfCheck(rawRequestHost);
+  const targetHost = normalizeHostForSelfCheck(originUrl.hostname);
+  if (selfHost && targetHost && selfHost === targetHost) {
+    return NextResponse.json(
+      {
+        error: {
+          code: 'self-fetch-unsupported',
+          message:
+            'Live URL inspection cannot fetch the same host it runs on (Cloudflare Workers blocks same-zone subrequests). Paste your sitemap, HTML, or llms.txt directly in Paste/Upload mode instead.',
+        },
+      },
+      { status: 400 }
+    );
   }
 
   const baseOrigin = `${originUrl.protocol}//${originUrl.host}`;
@@ -234,13 +276,31 @@ export async function handleDraftMode(
   const warnings: string[] = [];
   const candidateMap = new Map<string, { url: string; priorityScore?: number; reason: string }>();
 
-  // 1. Fetch homepage
+  // 1. Fetch homepage (with 1-hop same-origin meta-refresh fallback for docs sites like Astro/Starlight)
   let siteTitle = sanitizeSingleLineText(hostname.replace(/^www\./i, ''), 120);
   let siteDescription = '';
   try {
-    const homeRes = await safeFetchPublicText(baseOrigin, fetchImpl);
+    let homeRes = await safeFetchPublicText(baseOrigin, fetchImpl);
     if (homeRes.status >= 200 && homeRes.status < 300) {
-      const meta = extractPageMeta(homeRes.body);
+      let meta = extractPageMeta(homeRes.body);
+      if (meta.links.length === 0) {
+        const refreshTarget = extractMetaRefreshTarget(homeRes.body);
+        if (refreshTarget) {
+          try {
+            const refreshUrl = new URL(refreshTarget, baseOrigin);
+            if (refreshUrl.origin === baseOrigin && refreshUrl.href !== `${baseOrigin}/`) {
+              const refreshedRes = await safeFetchPublicText(refreshUrl.toString(), fetchImpl, { timeoutMs: 5_000 });
+              if (refreshedRes.status >= 200 && refreshedRes.status < 300) {
+                homeRes = refreshedRes;
+                meta = extractPageMeta(homeRes.body);
+              }
+            }
+          } catch {
+            // Ignore invalid meta-refresh target
+          }
+        }
+      }
+
       if (meta.title) {
         siteTitle = sanitizeSingleLineText(meta.title.split(/[|\-–—]/)[0], 120) || siteTitle;
       }
@@ -269,8 +329,8 @@ export async function handleDraftMode(
     warnings.push(err instanceof LlmsInspectError ? err.message : 'Could not fetch homepage.');
   }
 
-  // 2. Discover sitemaps from robots.txt + /sitemap.xml
-  const sitemapQueue: string[] = [`${baseOrigin}/sitemap.xml`];
+  // 2. Discover sitemaps from robots.txt + /sitemap.xml + /sitemap-index.xml
+  const sitemapQueue: string[] = [`${baseOrigin}/sitemap.xml`, `${baseOrigin}/sitemap-index.xml`];
   try {
     const robotsRes = await safeFetchPublicText(`${baseOrigin}/robots.txt`, fetchImpl);
     if (robotsRes.status >= 200 && robotsRes.status < 300) {
@@ -292,11 +352,11 @@ export async function handleDraftMode(
     const smUrl = sitemapQueue.shift()!;
     if (visitedSitemaps.has(smUrl)) continue;
     visitedSitemaps.add(smUrl);
-    expandedCount += 1;
 
     try {
       const smRes = await safeFetchPublicText(smUrl, fetchImpl);
       if (smRes.status < 200 || smRes.status >= 300) continue;
+      expandedCount += 1;
       const parsed = parseSitemapXmlOrUrlListWithMeta(smRes.body, baseOrigin, siteTitle);
       if (parsed.isSitemapIndex && parsed.needsExpansion.length > 0) {
         for (const child of parsed.needsExpansion.slice(0, MAX_CHILD_SITEMAPS)) {
