@@ -850,18 +850,80 @@ export function sanitizeSummaryBlockquote(raw: string, maxLen = 360): string {
     return sanitizeSingleLineText(raw, maxLen);
 }
 
+const UNSAFE_URL_CONTROL_OR_WS_REGEX = /[\r\n\x00-\x1f\x7f\s\u2028\u2029]/;
+
+function percentEncodeMarkdownUrlChars(url: string): string {
+    return url
+        .replace(/\(/g, '%28')
+        .replace(/\)/g, '%29')
+        .replace(/\[/g, '%5B')
+        .replace(/\]/g, '%5D')
+        .replace(/</g, '%3C')
+        .replace(/>/g, '%3E')
+        .replace(/"/g, '%22')
+        .replace(/'/g, '%27')
+        .replace(/`/g, '%60');
+}
+
 export function sanitizeSafeHttpUrl(raw: string): string {
     const trimmed = (raw || '').trim();
-    if (!trimmed || /[\r\n\x00-\x1f\x7f\s]/.test(trimmed)) return '';
+    if (!trimmed || UNSAFE_URL_CONTROL_OR_WS_REGEX.test(trimmed)) return '';
     if (!/^https?:\/\//i.test(trimmed)) return '';
     try {
         const parsed = new URL(trimmed);
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
         if (!parsed.hostname || (!parsed.hostname.includes('.') && parsed.hostname !== 'localhost')) return '';
-        return parsed.toString();
+        return percentEncodeMarkdownUrlChars(parsed.toString());
     } catch {
         return '';
     }
+}
+
+export function sanitizeSafeRootRelativePath(raw: string): string {
+    const trimmed = (raw || '').trim();
+    if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) return '';
+    if (UNSAFE_URL_CONTROL_OR_WS_REGEX.test(trimmed)) return '';
+    return percentEncodeMarkdownUrlChars(trimmed);
+}
+
+/**
+ * Single-pass XML entity decoder for sitemap <loc>, <title>, and <description> tags.
+ * Supports &amp;, &lt;, &gt;, &quot;, &apos;, decimal (&#123;), and hex (&#x1F;) entities
+ * without double-decoding.
+ */
+export function decodeXmlEntities(raw: string): string {
+    if (!raw) return '';
+    return String(raw).replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/gi, (match, entity) => {
+        const lower = String(entity).toLowerCase();
+        if (lower === 'amp') return '&';
+        if (lower === 'lt') return '<';
+        if (lower === 'gt') return '>';
+        if (lower === 'quot') return '"';
+        if (lower === 'apos') return "'";
+        if (lower.startsWith('#x')) {
+            const cp = Number.parseInt(lower.slice(2), 16);
+            if (!Number.isNaN(cp) && cp >= 0x20 && cp <= 0x10ffff) {
+                try {
+                    return String.fromCodePoint(cp);
+                } catch {
+                    return match;
+                }
+            }
+            return '';
+        }
+        if (lower.startsWith('#')) {
+            const cp = Number.parseInt(lower.slice(1), 10);
+            if (!Number.isNaN(cp) && cp >= 0x20 && cp <= 0x10ffff) {
+                try {
+                    return String.fromCodePoint(cp);
+                } catch {
+                    return match;
+                }
+            }
+            return '';
+        }
+        return match;
+    });
 }
 
 export function sanitizeRobotsPath(raw: string): string {
@@ -951,14 +1013,14 @@ export function canDownloadDeliverables(
     if (!isValidHttpUrl(siteUrl)) {
         return {
             allowed: false,
-            reason: 'Enter a valid website URL (starting with https://) before downloading.',
+            reason: 'Enter your website address',
             targetField: 'siteUrl',
         };
     }
     if (isPlaceholderDomainUrl(siteUrl)) {
         return {
             allowed: false,
-            reason: 'Replace the placeholder/example website URL with your real domain before downloading.',
+            reason: 'Replace the example website address with your real site',
             targetField: 'siteUrl',
         };
     }
@@ -966,23 +1028,65 @@ export function canDownloadDeliverables(
     if (placeholderIssue) {
         return {
             allowed: false,
-            reason: 'Remove example or placeholder domains from your pages/settings before downloading.',
+            reason: 'Remove example pages before downloading',
+            targetField: 'links',
+        };
+    }
+    if (!workspace.projectName || !workspace.projectName.trim()) {
+        return {
+            allowed: false,
+            reason: 'Enter your site name',
+            targetField: 'projectName',
+        };
+    }
+    const activeLinks = workspace.links.filter((l) => l.includedInLlmsTxt);
+    if (activeLinks.length === 0) {
+        return {
+            allowed: false,
+            reason: 'Add at least one page',
             targetField: 'links',
         };
     }
     const criticalIssue = lintIssues.find((i) => i.severity === 'CRITICAL');
     if (criticalIssue) {
-        const targetField =
-            criticalIssue.ruleCode === 'MISSING_OR_MULTIPLE_H1'
-                ? 'projectName'
-                : criticalIssue.ruleCode === 'ROBOTS_BLOCKS_LLMS_TXT_PATH'
-                ? 'robots'
-                : 'links';
-        return {
-            allowed: false,
-            reason: criticalIssue.title,
-            targetField,
-        };
+        switch (criticalIssue.ruleCode) {
+            case 'MISSING_OR_MULTIPLE_H1':
+                return {
+                    allowed: false,
+                    reason: 'Enter your site name',
+                    targetField: 'projectName',
+                };
+            case 'EMPTY_SECTIONS_OR_LINKS':
+                return {
+                    allowed: false,
+                    reason: 'Add at least one page',
+                    targetField: 'links',
+                };
+            case 'ROBOTS_BLOCKS_LLMS_TXT_PATH':
+                return {
+                    allowed: false,
+                    reason: 'Allow /llms.txt in your robots.txt settings',
+                    targetField: 'robots',
+                };
+            case 'ROBOTS_BLOCKS_AI_SEARCH_CITATIONS':
+                return {
+                    allowed: false,
+                    reason: 'Allow AI search bots in your crawler settings (or choose Total AI Lockdown)',
+                    targetField: 'robots',
+                };
+            case 'RFC9309_SPECIFIC_GROUP_INHERITANCE_LEAK':
+                return {
+                    allowed: false,
+                    reason: 'Turn on the robots.txt private-path guard in crawler settings',
+                    targetField: 'robots',
+                };
+            default:
+                return {
+                    allowed: false,
+                    reason: 'Fix the highlighted issue before downloading',
+                    targetField: 'links',
+                };
+        }
     }
     return { allowed: true, reason: '' };
 }
@@ -1384,10 +1488,12 @@ export function parseSitemapXmlOrUrlListWithMeta(
         for (const block of sitemapBlocks) {
             const locMatch = block.match(/<loc>([\s\S]*?)<\/loc>/i);
             if (!locMatch) continue;
-            const loc = locMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
-            if (loc && !seenExpansion.has(loc)) {
-                seenExpansion.add(loc);
-                needsExpansion.push(loc);
+            const rawLoc = locMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
+            const decodedLoc = decodeXmlEntities(rawLoc);
+            const safeLoc = sanitizeSafeHttpUrl(decodedLoc);
+            if (safeLoc && !seenExpansion.has(safeLoc)) {
+                seenExpansion.add(safeLoc);
+                needsExpansion.push(safeLoc);
             }
         }
         return { links: [], needsExpansion, isSitemapIndex: true };
@@ -1398,14 +1504,15 @@ export function parseSitemapXmlOrUrlListWithMeta(
         for (const block of urlBlocks) {
             const locMatch = block.match(/<(?:loc|link)>([\s\S]*?)<\/(?:loc|link)>/i) || block.match(/<link\b[^>]*href=["']([^"']+)["']/i);
             if (!locMatch) continue;
-            const loc = locMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
+            const rawLoc = locMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
+            const loc = decodeXmlEntities(rawLoc);
             const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/i);
             const descMatch = block.match(/<(?:description|summary|content)\b[^>]*>([\s\S]*?)<\/(?:description|summary|content)>/i);
             const lastModMatch = block.match(/<(?:lastmod|updated|pubDate)>([\s\S]*?)<\/(?:lastmod|updated|pubDate)>/i);
             const prioMatch = block.match(/<priority>([\s\S]*?)<\/priority>/i);
 
-            const cleanTitle = titleMatch ? titleMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : undefined;
-            const cleanDesc = descMatch ? descMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').trim() : undefined;
+            const cleanTitle = titleMatch ? decodeXmlEntities(titleMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim()) : undefined;
+            const cleanDesc = descMatch ? decodeXmlEntities(descMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').trim()) : undefined;
             const lastMod = lastModMatch ? lastModMatch[1].trim() : undefined;
             const prio = prioMatch ? parseFloat(prioMatch[1].trim()) : undefined;
 
@@ -1426,6 +1533,11 @@ export function parseSitemapXmlOrUrlListWithMeta(
         }
 
         if (/^(?:\/\/|\/\*|\*|import\s+|export\s+|from\s+)/i.test(trimmed)) continue;
+
+        if (/^https?:\/\/[^\s\u2028\u2029]+$/i.test(trimmed)) {
+            registerUrl(trimmed);
+            continue;
+        }
 
         const urlMatch =
             trimmed.match(/(https?:\/\/[^\s,;"'<>\)\]]+|^\/[A-Za-z0-9_./-]+)$/i) ||
@@ -1617,7 +1729,8 @@ export function parseExistingLlmsTxt(rawMarkdown: string, fallbackSiteUrl = ''):
 
         const baseUrlMatch = line.match(/^Base\s+URL:\s*(https?:\/\/\S+)$/i);
         if (baseUrlMatch && !baseUrl) {
-            baseUrl = baseUrlMatch[1].trim().replace(/\/+$/, '');
+            const safeBase = sanitizeSafeHttpUrl(baseUrlMatch[1].trim());
+            if (safeBase) baseUrl = safeBase.replace(/\/+$/, '');
             continue;
         }
 
@@ -1632,14 +1745,14 @@ export function parseExistingLlmsTxt(rawMarkdown: string, fallbackSiteUrl = ''):
             continue;
         }
 
-        const linkMatch = line.match(/^(?:[-*+]|\d+\.)\s+\[([^\]]+)\]\(([^)]+)\)(?:\s*:\s*(.*))?$/);
+        const linkMatch = line.match(/^(?:[-*+]|\d+\.)\s+\[([^\]]+)\]\(([^\s]+)\)(?:\s*:\s*(.*))?$/);
         if (linkMatch) {
             const title = sanitizeSingleLineText(linkMatch[1], 120);
             const rawHref = linkMatch[2].trim();
             const desc = sanitizeSingleLineText(linkMatch[3] || '', 300);
             let cleanUrl = '';
-            if (rawHref.startsWith('/') && !rawHref.startsWith('//') && !/[\r\n\s]/.test(rawHref)) {
-                cleanUrl = rawHref;
+            if (rawHref.startsWith('/') && !rawHref.startsWith('//')) {
+                cleanUrl = sanitizeSafeRootRelativePath(rawHref);
             } else {
                 cleanUrl = sanitizeSafeHttpUrl(rawHref);
             }
@@ -1881,7 +1994,7 @@ export function calculateTokenBudget(
 // 6. 12-POINT LLMSTXT.ORG V2 & RFC 9309 CROSS-FILE LINTER + AUTO-FIXER
 // ============================================================================
 
-export const MARKETING_BUZZWORDS_LIST = [
+export const MARKETING_BUZZWORD_ADJECTIVES = [
     'revolutionary',
     'world-class',
     'synergistic',
@@ -1892,20 +2005,29 @@ export const MARKETING_BUZZWORDS_LIST = [
     'next-generation',
     'bleeding-edge',
     'magical',
-    'supercharge',
-    'skyrocket',
     'unrivaled',
     'seamless',
 ] as const;
 
+export const MARKETING_BUZZWORDS_LIST = [
+    ...MARKETING_BUZZWORD_ADJECTIVES,
+    'supercharge',
+    'skyrocket',
+] as const;
+
 const MARKETING_BUZZWORDS_PATTERN = `\\b(?:${MARKETING_BUZZWORDS_LIST.join('|')})\\b`;
 const MARKETING_BUZZWORDS_REGEX = new RegExp(MARKETING_BUZZWORDS_PATTERN, 'i');
-const MARKETING_BUZZWORDS_GLOBAL_REGEX = new RegExp(MARKETING_BUZZWORDS_PATTERN, 'gi');
+const MARKETING_ADJECTIVE_PATTERN = `(?:${MARKETING_BUZZWORD_ADJECTIVES.join('|')})`;
+// Match one or more buzzword adjectives joined by commas or coordinating conjunctions (e.g. "revolutionary, world-class and cutting-edge")
+const MARKETING_ADJECTIVE_RUN_REGEX = new RegExp(
+    `\\b${MARKETING_ADJECTIVE_PATTERN}(?:(?:\\s*,\\s*|\\s+(?:and|or)\\s+|\\s*,\\s*(?:and|or)\\s+)${MARKETING_ADJECTIVE_PATTERN})*\\b`,
+    'gi'
+);
 const VAGUE_TITLE_REGEX = /^(click here|read more|learn more|link|page|untitled|here|more info|website)$/i;
 
 export function isValidHttpUrl(raw: string): boolean {
     const trimmed = (raw || '').trim();
-    if (!trimmed || /\s/.test(trimmed)) return false;
+    if (!trimmed || UNSAFE_URL_CONTROL_OR_WS_REGEX.test(trimmed)) return false;
     if (!/^https?:\/\//i.test(trimmed)) return false;
     try {
         const parsed = new URL(trimmed);
@@ -1918,14 +2040,28 @@ export function isValidHttpUrl(raw: string): boolean {
     }
 }
 
+export function isSafeBuzzwordCleanup(cleaned: string): boolean {
+    const trimmed = (cleaned || '').trim();
+    if (!trimmed) return false;
+    if (/,\s*,/.test(trimmed)) return false;
+    if (/\bwith\s*,/i.test(trimmed)) return false;
+    if (/^[a-z]/.test(trimmed)) return false;
+    if (/\b(?:and|or|with)\s*(?:[,.;:!?]|$)/i.test(trimmed)) return false;
+    if (/\b(?:and|or)\s+(?:and|or)\b/i.test(trimmed)) return false;
+    return true;
+}
+
 export function removeMarketingBuzzwords(text: string): string {
-    let cleaned = String(text || '').replace(MARKETING_BUZZWORDS_GLOBAL_REGEX, '');
+    // Only strip buzzword adjectives (leaving action verbs like "Supercharge" intact so clauses stay grammatical)
+    let cleaned = String(text || '').replace(MARKETING_ADJECTIVE_RUN_REGEX, '');
     cleaned = cleaned
         .replace(/\s{2,}/g, ' ')
         .replace(/(\s*,\s*){2,}/g, ', ')
-        .replace(/\b(a|an|the|our|your|this|its|their)\s*,\s*/gi, '$1 ')
+        .replace(/\b(a|an|the|our|your|this|its|their|with|for|of|in|on|by)\s*,\s*/gi, '$1 ')
         .replace(/,\s*(and|or)\s*(?=[,.;:!?]|$)/gi, '')
-        .replace(/\b(and|or)\s*(?=[,.;:!?]|$)/gi, '')
+        .replace(/\b(and|or)\s*,\s*/gi, '$1 ')
+        .replace(/\b(and|or)\s+(and|or)\b/gi, '$1')
+        .replace(/\b(and|or|with)\s*(?=[,.;:!?]|$)/gi, '')
         .replace(/\s+([,.;:!?])/g, '$1')
         .replace(/^[,.;:\-\s]+/, '')
         .replace(/,\s*([.;:!?])/g, '$1')
@@ -2258,16 +2394,20 @@ export function proposeAutoFixGeoWorkspace(workspace: GeoWorkspaceState): GeoAut
     let nextSummary = (workspace.summaryBlockquote || '').trim();
     if (MARKETING_BUZZWORDS_REGEX.test(nextSummary)) {
         const cleaned = removeMarketingBuzzwords(nextSummary);
-        changes.push({
-            id: 'fix_summary_buzzwords',
-            category: 'buzzword',
-            title: 'Remove marketing buzzwords from summary',
-            reason: 'Factual descriptions improve AI parsing without promotional adjectives.',
-            before: nextSummary,
-            after: cleaned,
-            safeDefault: true,
-        });
-        nextSummary = cleaned;
+        if (cleaned !== nextSummary) {
+            const safeGrammar = isSafeBuzzwordCleanup(cleaned);
+            changes.push({
+                id: 'fix_summary_buzzwords',
+                category: 'buzzword',
+                title: 'Remove marketing buzzwords from summary',
+                reason: safeGrammar
+                    ? 'Optional copy edit: removes promotional adjectives (review before/after before applying).'
+                    : 'Flagged unsafe by grammar post-check — review and edit manually before applying.',
+                before: nextSummary,
+                after: cleaned,
+                safeDefault: false,
+            });
+        }
     }
     if (nextSummary.length > 340) {
         const trimmed = `${nextSummary.slice(0, 337).trim()}...`;
@@ -2335,16 +2475,20 @@ export function proposeAutoFixGeoWorkspace(workspace: GeoWorkspaceState): GeoAut
         let description = link.description.trim();
         if (MARKETING_BUZZWORDS_REGEX.test(description)) {
             const cleanedDesc = removeMarketingBuzzwords(description);
-            changes.push({
-                id: `fix_buzz_${link.id}`,
-                category: 'buzzword',
-                title: `Remove marketing buzzwords in "${title}"`,
-                reason: 'Strips promotional adjectives rather than substituting other marketing phrases.',
-                before: description,
-                after: cleanedDesc,
-                safeDefault: true,
-            });
-            description = cleanedDesc;
+            if (cleanedDesc !== description) {
+                const safeGrammar = isSafeBuzzwordCleanup(cleanedDesc);
+                changes.push({
+                    id: `fix_buzz_${link.id}`,
+                    category: 'buzzword',
+                    title: `Remove marketing buzzwords in "${title}"`,
+                    reason: safeGrammar
+                        ? 'Optional copy edit: strips promotional adjectives (review before/after before applying).'
+                        : 'Flagged unsafe by grammar post-check — review and edit manually before applying.',
+                    before: description,
+                    after: cleanedDesc,
+                    safeDefault: false,
+                });
+            }
         }
 
         fixedLinks.push({
@@ -2567,8 +2711,8 @@ export function compileLlmsTxt(workspace: GeoWorkspaceState): string {
     const activeLinks = workspace.links.filter((l) => {
         if (!l.includedInLlmsTxt) return false;
         const raw = (l.url || '').trim();
-        if (workspace.includeBaseUrlHeader && raw.startsWith('/') && !raw.startsWith('//') && !/[\r\n\s]/.test(raw)) {
-            return true;
+        if (workspace.includeBaseUrlHeader && raw.startsWith('/') && !raw.startsWith('//')) {
+            return Boolean(sanitizeSafeRootRelativePath(raw));
         }
         return Boolean(sanitizeSafeHttpUrl(raw));
     });
@@ -2640,7 +2784,7 @@ export function compileLlmsTxt(workspace: GeoWorkspaceState): string {
             const rawUrl = (item.url || '').trim();
             const safeUrl =
                 workspace.includeBaseUrlHeader && rawUrl.startsWith('/') && !rawUrl.startsWith('//')
-                    ? rawUrl
+                    ? sanitizeSafeRootRelativePath(rawUrl)
                     : sanitizeSafeHttpUrl(rawUrl);
             if (!safeUrl) continue;
             const safeDesc = sanitizeSingleLineText(item.description, 300);
@@ -2687,7 +2831,7 @@ export function compileLlmsFullTxt(workspace: GeoWorkspaceState): string {
 
     for (let i = 0; i < fullLinks.length; i++) {
         const item = fullLinks[i];
-        const safeTitle = sanitizeSingleLineText(item.title, 120) || 'Untitled';
+        const safeTitle = sanitizeMarkdownLinkTitle(item.title, 120) || 'Untitled';
         const safeUrl = sanitizeSafeHttpUrl(item.url);
         const safeSection = sanitizeSingleLineText(item.section, 80) || 'Core Documentation';
         const safeDesc = sanitizeSingleLineText(item.description, 300);
@@ -2724,7 +2868,7 @@ export function compileLlmsCtxTxt(workspace: GeoWorkspaceState): string {
             const safeUrl = sanitizeSafeHttpUrl(item.url);
             const safeSec = sanitizeSingleLineText(item.section, 80);
             const safeDesc = sanitizeSingleLineText(item.description, 300);
-            const safeBody = escapeXmlText(item.fullMarkdownContent.trim());
+            const safeBody = escapeXmlText(sanitizeMarkdownBodyForFullTxt(item.fullMarkdownContent));
             return (
                 `  <document index="${idx + 1}" title="${escapeXmlText(safeTitle)}" url="${escapeXmlText(safeUrl)}" section="${escapeXmlText(safeSec)}">\n` +
                 `    <summary>${escapeXmlText(safeDesc)}</summary>\n` +
@@ -2746,7 +2890,7 @@ export function compileLlmsCtxTxt(workspace: GeoWorkspaceState): string {
 }
 
 export function compileRobotsTxt(workspace: GeoWorkspaceState): string {
-    const cleanSiteUrl = workspace.siteUrl.replace(/\/+$/, '');
+    const cleanSiteUrl = sanitizeSafeHttpUrl(workspace.siteUrl).replace(/\/+$/, '');
     const lines: string[] = [
         `# ============================================================================`,
         `# robots.txt — RFC 9309 + IETF AIPREF AI Crawler Policy`,
@@ -2836,8 +2980,8 @@ export function compileRobotsTxt(workspace: GeoWorkspaceState): string {
     }
 
     // 5. Sitemap & LLM Index Pointers (never emit a relative Sitemap directive — Phase 1b)
-    const explicitSitemap = workspace.sitemapUrl.trim();
-    if (isValidHttpUrl(explicitSitemap)) {
+    const explicitSitemap = sanitizeSafeHttpUrl(workspace.sitemapUrl);
+    if (explicitSitemap) {
         lines.push(`Sitemap: ${explicitSitemap}`);
     } else if (isValidHttpUrl(cleanSiteUrl)) {
         lines.push(`Sitemap: ${cleanSiteUrl}/sitemap.xml`);
@@ -2881,20 +3025,20 @@ export function compileAiTxt(workspace: GeoWorkspaceState): string {
 }
 
 export function compileTdmRepJson(workspace: GeoWorkspaceState): string {
+    const safePolicyUrl = sanitizeSafeHttpUrl(workspace.w3cTdmRep.policyUrl);
+    const safeSiteBase = sanitizeSafeHttpUrl(workspace.siteUrl).replace(/\/+$/, '');
     const payload = [
         {
             location: '/*',
             'tdm-reservation': workspace.w3cTdmRep.reservation,
-            ...(workspace.w3cTdmRep.policyUrl.trim()
-                ? { 'tdm-policy': workspace.w3cTdmRep.policyUrl.trim() }
-                : {}),
+            ...(safePolicyUrl ? { 'tdm-policy': safePolicyUrl } : {}),
             'ai-usage-preferences': {
                 'ietf-content-usage': `search=${workspace.ietfContentUsage.allowSearchIndexing ? 'y' : 'n'}, ai=${workspace.ietfContentUsage.allowAiInference ? 'y' : 'n'
                     }, train-ai=${workspace.ietfContentUsage.allowAiTraining ? 'y' : 'n'}`,
-                ...(isValidHttpUrl(workspace.siteUrl)
+                ...(safeSiteBase
                     ? {
-                        'llms-txt': `${workspace.siteUrl.trim().replace(/\/+$/, '')}/llms.txt`,
-                        'llms-full-txt': `${workspace.siteUrl.trim().replace(/\/+$/, '')}/llms-full.txt`,
+                        'llms-txt': `${safeSiteBase}/llms.txt`,
+                        'llms-full-txt': `${safeSiteBase}/llms-full.txt`,
                     }
                     : {}),
                 contact: workspace.w3cTdmRep.contactEmail || undefined,
@@ -2958,7 +3102,7 @@ export function compileNextJsRoutesCode(workspace: GeoWorkspaceState): string {
         `        disallow: ['/'],`,
         `      },`,
         `    ],`,
-        `    sitemap: ${JSON.stringify(workspace.sitemapUrl || `${workspace.siteUrl.replace(/\/+$/, '')}/sitemap.xml`)},`,
+        `    sitemap: ${JSON.stringify(sanitizeSafeHttpUrl(workspace.sitemapUrl) || (sanitizeSafeHttpUrl(workspace.siteUrl) ? `${sanitizeSafeHttpUrl(workspace.siteUrl).replace(/\/+$/, '')}/sitemap.xml` : ''))},`,
         `  };`,
         `}`,
     ].join('\n');
@@ -3027,15 +3171,23 @@ export function exportGeoInventoryCsv(workspace: GeoWorkspaceState, includeUtf8B
         'Description',
     ];
 
-    const linkRows = workspace.links.map((l) => [
-        'LLMS_TXT_LINK',
-        l.title,
-        l.url,
-        l.section,
-        l.includedInFullTxt ? 'llms.txt + llms-full.txt' : 'llms.txt Only',
-        l.includedInLlmsTxt ? 'INCLUDED' : 'EXCLUDED',
-        l.description,
-    ]);
+    const linkRows = workspace.links
+        .map((l) => {
+            const safeUrl = l.url.trim().startsWith('/')
+                ? sanitizeSafeRootRelativePath(l.url)
+                : sanitizeSafeHttpUrl(l.url);
+            if (!safeUrl) return null;
+            return [
+                'LLMS_TXT_LINK',
+                sanitizeSingleLineText(l.title, 120),
+                safeUrl,
+                sanitizeSingleLineText(l.section, 80),
+                l.includedInFullTxt ? 'llms.txt + llms-full.txt' : 'llms.txt Only',
+                l.includedInLlmsTxt ? 'INCLUDED' : 'EXCLUDED',
+                sanitizeSingleLineText(l.description, 300),
+            ];
+        })
+        .filter((row): row is string[] => row !== null);
 
     const botRows = workspace.bots.map((b) => [
         'AI_CRAWLER_BOT',
@@ -3079,15 +3231,23 @@ export function exportGeoInventoryXlsx(workspace: GeoWorkspaceState): Uint8Array
         'Description',
     ];
 
-    const linkRows = workspace.links.map((l) => [
-        'LLMS_TXT_LINK',
-        l.title,
-        l.url,
-        l.section,
-        l.includedInFullTxt ? 'llms.txt + llms-full.txt' : 'llms.txt Only',
-        l.includedInLlmsTxt ? 'INCLUDED' : 'EXCLUDED',
-        l.description,
-    ]);
+    const linkRows = workspace.links
+        .map((l) => {
+            const safeUrl = l.url.trim().startsWith('/')
+                ? sanitizeSafeRootRelativePath(l.url)
+                : sanitizeSafeHttpUrl(l.url);
+            if (!safeUrl) return null;
+            return [
+                'LLMS_TXT_LINK',
+                sanitizeSingleLineText(l.title, 120),
+                safeUrl,
+                sanitizeSingleLineText(l.section, 80),
+                l.includedInFullTxt ? 'llms.txt + llms-full.txt' : 'llms.txt Only',
+                l.includedInLlmsTxt ? 'INCLUDED' : 'EXCLUDED',
+                sanitizeSingleLineText(l.description, 300),
+            ];
+        })
+        .filter((row): row is string[] => row !== null);
 
     const botRows = workspace.bots.map((b) => [
         'AI_CRAWLER_BOT',

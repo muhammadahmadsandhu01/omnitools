@@ -1,3 +1,17 @@
+/**
+ * /api/llms-inspect — Hardened Live Site Inspector & Auto-Fill Draft Endpoint
+ *
+ * Security controls:
+ * - SSRF guard (`validatePublicFetchUrl`) on the initial URL and on EVERY redirect hop (max 3 hops).
+ * - Strict 8s per-fetch timeout, 1.5 MB response byte cap, content-type enforcement, per-IP rate limit,
+ *   5-minute Cache-Control / edge cache, zero remote-content logging, and full URL/text sanitization.
+ * - DNS-rebinding / runtime limitation (documented): Cloudflare Workers / Web Fetch API does not expose
+ *   low-level DNS resolution (`dns.lookup`) prior to `fetch()`, so hostnames that resolve dynamically to
+ *   private IPs (such as `127.0.0.1.nip.io` or DNS-rebinding domains) cannot be resolved-then-checked inside
+ *   the Worker isolate itself. In production on Cloudflare Workers, Cloudflare's egress network layer blocks
+ *   requests to RFC 1918 / loopback / link-local / cloud metadata IPs at the network boundary, and literal
+ *   private IPv4/IPv6/decimal/hex/octal/localhost hostnames are rejected in `validatePublicFetchUrl`.
+ */
 import { NextRequest, NextResponse } from 'next/server';
 import {
   LlmsInspectError,
@@ -353,6 +367,9 @@ export async function handleDraftMode(
     return item;
   });
 
+  if (enriched.length === 0) {
+    warnings.push('No indexable pages were found on this site; add your key pages manually.');
+  }
   const missingDescCount = enriched.filter((l) => !l.description.trim()).length;
   if (missingDescCount > 0) {
     warnings.push(`${missingDescCount} suggested page(s) had no meta description; add a short note before downloading.`);

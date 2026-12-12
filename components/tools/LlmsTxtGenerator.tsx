@@ -2219,25 +2219,30 @@ function BuilderTab({
     } else if (!/^https?:\/\//i.test(raw)) {
       finalUrl = `https://${raw}`;
     }
-    if (!isValidHttpUrl(finalUrl)) {
+    const safeFinalUrl = sanitizeSafeHttpUrl(finalUrl);
+    if (!safeFinalUrl) {
       setLinkError('Invalid HTTP/HTTPS URL.');
       return;
     }
-    const inferred = humanizeUrlSlugToTitleAndDescription(finalUrl, workspace.projectName || 'Documentation');
+    const inferred = humanizeUrlSlugToTitleAndDescription(safeFinalUrl, workspace.projectName || 'Documentation');
     onUpdateWorkspace((prev) => ({
       ...prev,
       links: [
         ...prev.links,
         {
           id: generateLinkId(),
-          title: newTitle.trim() || inferred.title,
-          url: finalUrl,
-          description: newDesc.trim(),
-          section: newSection === 'CUSTOM' ? (customSectionName.trim() || 'Core Documentation') : newSection,
+          title: sanitizeSingleLineText(newTitle.trim() || inferred.title, 120),
+          url: safeFinalUrl,
+          description: sanitizeSingleLineText(newDesc.trim(), 300),
+          section: sanitizeSingleLineText(
+            newSection === 'CUSTOM' ? (customSectionName.trim() || 'Core Documentation') : newSection,
+            80
+          ),
           includedInLlmsTxt: true,
           includedInFullTxt: (newSection === 'CUSTOM' ? customSectionName.trim() : newSection) !== 'Optional',
           fullMarkdownContent: '',
           priorityScore: newSection === 'Optional' ? 0.35 : 0.85,
+          origin: 'user',
         },
       ],
     }));
