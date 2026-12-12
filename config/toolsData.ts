@@ -38,6 +38,8 @@ export interface Tool {
   featureList?: string[];
   relatedToolSlugs?: string[];
   applicationCategory?: string;
+  processingMode?: 'local' | 'hybrid';
+  processingNotice?: string;
 }
 
 export interface ToolCategory {
@@ -2942,6 +2944,9 @@ export const tools: Tool[] = [
     slug: 'llms-txt-generator',
     categoryId: 'seo',
     status: 'published',
+    processingMode: 'hybrid',
+    processingNotice:
+      'Paste/upload runs in your browser. Auto-fill and Check my site send only the URL you enter to our server.',
     description:
       'Build, validate, and auto-fix llms.txt (v2.1), free llms-full.txt, llms-ctx.txt, and RFC 9309 AI crawler robots.txt files for 45 AI & web search bots locally in your browser from pasted or uploaded sitemap.xml, RSS, HTML, or existing drafts.',
     seoTitle: 'llms.txt Generator, Validator & Checker', // 39 chars (53 chars with | KivaroTools) 
@@ -2981,7 +2986,7 @@ export const tools: Tool[] = [
       '6 1-Click Governance Presets (GEO Max Visibility, Open-Source Reach, Strict Copyright Shield, E-Commerce Funnel Guard, EU DSM & IETF AIPREF Signals, Total AI Lockdown)',
       'Local Sitemap XML / RSS Parser (Up to 5,000 URLs), Custom H2 Section Builder, HTML-to-Markdown llms-full.txt Compiler, and Existing llms.txt / robots.txt Importers',
       '12-Point llmstxt.org v2.1 (Base URL: Support) & RFC 9309 Cross-File Validator/Checker with 1-Click Deterministic Auto-Fix',
-      'Multi-Model BPE Token Budget Estimator (GPT-4o / o3-mini 128K, Claude 4 / 3.7 Sonnet 200K, Gemini 2.5 Pro 1M, DeepSeek R1 / V3 128K)',
+      'Multi-Model Approximate Token Budget Estimator (Compare llms.txt & llms-full.txt Against 128K, 200K & 1M+ LLM Context Windows)',
       'Synchronized IETF AIPREF Content-Usage Directives & W3C /.well-known/tdmrep.json Technical Signal Generator (Not Legal Advice)',
       '10-Format Export Studio: llms.txt, llms-full.txt, llms-ctx.txt, robots.txt, ai.txt, tdmrep.json, Next.js route.ts/robots.ts, Cloudflare/Nginx v2.1 Link Headers, CWE-1236 Guarded .xlsx/.csv & SHA-256 Certificate .json',
       '3 Instant 1-Click Sample Workspaces (AcmeCloud Developer Docs, LuxeCart E-Commerce Linter Demo, QuantumDigest Research Publisher)',

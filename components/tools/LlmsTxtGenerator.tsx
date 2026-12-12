@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import Link from 'next/link';
 import {
   AlertTriangle,
   Bot,
@@ -324,8 +323,15 @@ export function useLlmsWorkspace() {
     try {
       const params = new URLSearchParams(window.location.search);
       const paramView = params.get('view');
+      const paramGoal = params.get('goal');
+      const hasValidGoal = paramGoal === 'check' || paramGoal === 'bots' || paramGoal === 'create';
+      if (hasValidGoal) {
+        setSimpleGoal(paramGoal);
+      }
       if (paramView === 'advanced' || paramView === 'simple') {
         setViewModeState(paramView);
+      } else if (hasValidGoal) {
+        setViewModeState('simple');
       } else {
         const savedView = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
         if (savedView === 'advanced' || savedView === 'simple') {
@@ -4492,197 +4498,5 @@ export default function LlmsTxtGenerator() {
         </div>
       )}
     </div>
-  );
-}
-
-// ============================================================================
-// 6. SEO & COLLAPSIBLE FAQ SECTION (PHASE 6 — NAMED EXPORT)
-// ============================================================================
-
-const FAQ_ITEMS: Array<{ q: string; a: string }> = [
-  {
-    q: 'What is an llms.txt file and where do I put it?',
-    a: 'llms.txt is a plain Markdown file placed at the root of your website (for example, https://yourdomain.com/llms.txt). It starts with a single H1 title, a short blockquote summary, and grouped links to your clearest documentation, product, or policy pages so AI assistants and agents can find key pages without wading through navigation menus.',
-  },
-  {
-    q: 'Do ChatGPT, Claude, and Perplexity automatically read llms.txt?',
-    a: 'Adoption is still evolving. Many developer documentation sites, coding assistants, and agentic tools read llms.txt directly when asked to inspect a site, while major AI providers do not uniformly guarantee automated crawling of llms.txt. Treat llms.txt as a helpful companion to clean semantic HTML, XML sitemaps, and robots.txt—not a replacement.',
-  },
-  {
-    q: 'What is the difference between llms.txt, llms-full.txt, and llms-ctx.txt?',
-    a: 'llms.txt is a lightweight index of links with one-line descriptions. llms-full.txt bundles the full Markdown text of those pages into a single file for tools that prefer one-shot ingestion. llms-ctx.txt is a trimmed context variant that omits lower-priority pages placed under ## Optional.',
-  },
-  {
-    q: 'How is llms.txt different from robots.txt and sitemap.xml?',
-    a: 'robots.txt tells crawlers which paths they are allowed or disallowed to access. sitemap.xml lists every indexable URL for search engines. llms.txt curates a small, human-readable shortlist of your most informative pages with plain-language descriptions.',
-  },
-  {
-    q: 'Does this tool send my website data to a server?',
-    a: 'Manual editing, offline llms.txt validation, HTML-to-Markdown conversion, and all file downloads run 100% client-side in your browser. Only clicking "Auto-fill from site" or "Check live site" sends the public URL you entered to our server endpoint (/api/llms-inspect) so it can fetch your public homepage, sitemap, robots.txt, and llms.txt without browser CORS errors.',
-  },
-  {
-    q: 'Why is the Download button disabled when I first open the tool?',
-    a: 'The workspace starts completely empty so you never accidentally publish placeholder example.com URLs to your live site. Enter a valid http:// or https:// website address (or use Auto-fill from site) and the download buttons activate immediately.',
-  },
-  {
-    q: 'What is the RFC 9309 Disallow inheritance bug in robots.txt?',
-    a: 'Under RFC 9309 §2.2.1, when you add a specific User-agent block (such as OAI-SearchBot) to robots.txt, that crawler stops inheriting Disallow rules from the wildcard User-agent: * block. If you forget to repeat Disallow: /admin/ or /checkout/ inside each allowed AI bot block, those private paths become crawlable. Our Advanced Studio repeats global Disallows automatically and verifies the compiled robots.txt.',
-  },
-  {
-    q: 'Can I allow AI search citations while blocking AI model training?',
-    a: 'Yes. In Simple mode choose "Allow AI search, block AI training" (or "GEO Max Visibility" in Advanced Studio). That permits search/citation bots such as OAI-SearchBot, Claude-SearchBot, and PerplexityBot while disallowing training crawlers such as GPTBot, ClaudeBot, and CCBot. Note that robots.txt compliance is voluntary and depends on each crawler honoring the directive.',
-  },
-  {
-    q: 'Why does the validator show an "approximate token estimate" instead of an exact count?',
-    a: 'Every model family uses a different tokenizer, so exact token counts vary across OpenAI, Anthropic, and Google models. The tool computes a fast character-ratio heuristic directly in your browser to estimate context-window fit without loading multi-megabyte tokenizer vocabularies.',
-  },
-  {
-    q: 'How do I install llms.txt on WordPress, Next.js, or Shopify?',
-    a: 'On WordPress or cPanel, upload llms.txt into your site root folder (public_html/) beside robots.txt. On Next.js or static hosts, place it in public/llms.txt (or use our generated Next.js Route Handler). On Shopify, upload llms.txt under Content → Files and create a URL redirect from /llms.txt to that file URL, or serve it at the edge via Cloudflare Workers.',
-  },
-  {
-    q: 'What is IETF AIPREF Content-Usage in robots.txt?',
-    a: 'Content-Usage (from the IETF AI Preferences working group) is an experimental draft syntax for expressing granular AI training and inference preferences alongside standard robots.txt rules. Because it is still a draft specification, this tool clearly labels it as experimental and keeps standard Allow/Disallow directives intact.',
-  },
-  {
-    q: 'Will switching between Simple view and Advanced Studio lose my work?',
-    a: 'No. Both views read and write the exact same workspace state, which also saves automatically to your browser localStorage and supports 20-step Undo and Redo (including undoing a workspace Reset).',
-  },
-];
-
-export function LlmsTxtGeneratorSeo() {
-  return (
-    <section className="mt-10 max-w-4xl mx-auto bg-white dark:bg-[#111827] p-6 sm:p-10 rounded-3xl border border-gray-200 dark:border-slate-800 shadow-sm text-gray-700 dark:text-slate-300">
-      <div className="space-y-4">
-        <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
-          llms.txt Generator, Live Validator &amp; AI Crawler Policy Studio
-        </h2>
-        <p className="text-sm sm:text-base leading-relaxed">
-          Create a clean, spec-compliant <code className="font-mono text-xs bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">llms.txt</code>{' '}
-          file for your website in under a minute, check an existing live deployment for broken links or missing
-          sections, and generate an RFC 9309-verified <code className="font-mono text-xs bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">robots.txt</code>{' '}
-          for AI crawlers—all from one shared workspace.
-        </p>
-      </div>
-
-      {/* Simple vs Advanced */}
-      <div className="mt-8 pt-6 border-t border-gray-200 dark:border-slate-800 space-y-3">
-        <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-          Two Views Over One Shared Workspace
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-          <div className="rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60 p-4">
-            <h4 className="font-bold text-gray-900 dark:text-white">Simple View (Default)</h4>
-            <p className="mt-1.5 text-xs leading-relaxed text-gray-600 dark:text-slate-400">
-              Built for site owners and marketers who want a correct <code className="font-mono">llms.txt</code> or AI
-              bot policy without jargon. Paste your domain, review the auto-filled pages, copy or download, and follow
-              the platform upload guide for WordPress, Next.js, Shopify, or cPanel.
-            </p>
-          </div>
-          <div className="rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60 p-4">
-            <h4 className="font-bold text-gray-900 dark:text-white">Advanced Studio (5 Pro Tabs)</h4>
-            <p className="mt-1.5 text-xs leading-relaxed text-gray-600 dark:text-slate-400">
-              Built for technical SEOs and developers. Manage AI crawler policies (Bot list v{BOT_LIST_VERSION} —
-              verify against each vendor&apos;s docs), inspect before/after Auto-Fix diffs, estimate approximate token
-              budgets across generic context tiers, compile HTML into clean Markdown for{' '}
-              <code className="font-mono">llms-full.txt</code>, and export Next.js, Cloudflare, CSV, or XLSX deliverables.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Minimal Valid Format Example */}
-      <div className="mt-8 pt-6 border-t border-gray-200 dark:border-slate-800 space-y-3">
-        <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-          Anatomy of a Clean llms.txt File
-        </h3>
-        <p className="text-sm leading-relaxed">
-          Following the open <code className="font-mono text-xs">llmstxt.org</code> structure keeps your file easy for
-          both humans and parsers to read: one H1 title, a concise factual blockquote, and H2 sections grouping links
-          with brief descriptions. Put secondary or archival pages under <code className="font-mono text-xs">## Optional</code>{' '}
-          so space-constrained readers can skip them first.
-        </p>
-        <pre className="overflow-x-auto rounded-2xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
-{`# Acme Developer Docs
-
-> REST API reference, authentication guides, and webhook schemas for Acme.
-
-## Core Documentation
-- [Quickstart](https://acme.dev/docs/quickstart): Create an API key and send your first request.
-- [Authentication](https://acme.dev/docs/auth): Bearer token headers, scopes, and key rotation.
-
-## Optional
-- [Changelog](https://acme.dev/changelog): Monthly release notes and deprecated endpoints.`}
-        </pre>
-      </div>
-
-      {/* Honest Adoption & Privacy Callout */}
-      <div className="mt-8 pt-6 border-t border-gray-200 dark:border-slate-800">
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-xs leading-relaxed text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-          <strong className="block text-sm font-bold mb-1">Practical Note on Adoption &amp; Privacy</strong>
-          <p>
-            Publishing <code className="font-mono">/llms.txt</code> does not guarantee higher AI search traffic on its
-            own—some assistants and developer tools read it today while others rely primarily on standard HTML and
-            sitemaps. Keeping it concise, factual, and free of broken URLs ensures it helps tools that do look for it.
-            Manual editing and offline validation stay 100% in your browser; only Auto-fill and Check Live send your
-            entered public URL to <code className="font-mono">/api/llms-inspect</code>.
-          </p>
-        </div>
-      </div>
-
-      {/* 12 Collapsible FAQs */}
-      <div className="mt-8 pt-6 border-t border-gray-200 dark:border-slate-800 space-y-3">
-        <h3 className="text-xl font-bold text-gray-900 dark:text-white">
-          Frequently Asked Questions
-        </h3>
-        <div className="space-y-2.5">
-          {FAQ_ITEMS.map((item, idx) => (
-            <details
-              key={idx}
-              className="group rounded-2xl border border-gray-200 bg-gray-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/50"
-            >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-gray-900 dark:text-white">
-                <span>{item.q}</span>
-                <span
-                  aria-hidden="true"
-                  className="shrink-0 text-gray-400 transition-transform duration-200 group-open:rotate-180"
-                >
-                  &#9662;
-                </span>
-              </summary>
-              <p className="mt-2.5 text-xs sm:text-sm leading-relaxed text-gray-600 dark:text-slate-300">
-                {item.a}
-              </p>
-            </details>
-          ))}
-        </div>
-      </div>
-
-      {/* Bottom Related Tools Navigation */}
-      <nav
-        aria-label="Related SEO and developer tools"
-        className="mt-8 pt-6 border-t border-gray-200 dark:border-slate-800 flex flex-wrap items-center gap-3 text-xs font-semibold"
-      >
-        <span className="text-gray-500 dark:text-slate-400">Related Tools:</span>
-        <Link
-          href="/seo/meta-tag-generator"
-          className="rounded-lg bg-gray-100 px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          Meta Tag Generator
-        </Link>
-        <Link
-          href="/developer/json-formatter"
-          className="rounded-lg bg-gray-100 px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          JSON Formatter
-        </Link>
-        <Link
-          href="/document/pdf-signer-bates-stamper"
-          className="rounded-lg bg-gray-100 px-3 py-1.5 text-gray-700 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          PDF Signer &amp; Bates Stamper
-        </Link>
-      </nav>
-    </section>
   );
 }

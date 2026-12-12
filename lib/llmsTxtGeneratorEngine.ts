@@ -3466,11 +3466,14 @@ export function compileAllGeoDeliverables(workspace: GeoWorkspaceState): GeoComp
         ``,
     ].join('\n');
 
+    const usedLiveInspect = workspace.links.some((l) => l.origin === 'remote');
     const complianceCertificateJson = JSON.stringify(
         {
             certificateVersion: '2.1',
-            issuedBy: 'KivaroTools Client-Side llms.txt & AI Crawler (robots.txt) Studio',
-            processingMode: 'Local Browser Processing (No File Uploads)',
+            issuedBy: 'KivaroTools llms.txt & AI Crawler (robots.txt) Studio',
+            processingMode: usedLiveInspect
+                ? 'Hybrid (Browser-Local Editing + Public URL Inspection via /api/llms-inspect)'
+                : 'Browser-Local Editing (No Live URL Inspection Used)',
             verifiedAt: new Date().toISOString(),
             project: {
                 projectName: workspace.projectName,

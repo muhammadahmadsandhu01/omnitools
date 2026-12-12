@@ -415,15 +415,24 @@ export default async function ToolPage({ params }: PageProps) {
                 id="tool-capabilities-summary"
                 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white"
               >
-                {tool.seoTitle || tool.name} — Core Capabilities &amp; Client-Side Architecture
+                {tool.seoTitle || tool.name} — Core Capabilities &amp; {tool.processingMode === 'hybrid' ? 'Privacy Architecture' : 'Client-Side Architecture'}
               </h2>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                100% In-Browser • Zero Server Upload
-              </span>
+              {tool.processingMode === 'hybrid' ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  Browser-Local + Optional URL Fetch
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  100% In-Browser • Zero Server Upload
+                </span>
+              )}
             </div>
             <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
-              {tool.name} is an enterprise-grade {categoryData.name.toLowerCase()} utility on KivaroTools engineered for instant, privacy-first execution directly inside your web browser. Every calculation, file transformation, and diagnostic check runs locally in client memory without uploading sensitive payloads to external servers.
+              {tool.processingMode === 'hybrid'
+                ? (tool.processingNotice || 'Paste/upload runs in your browser. Auto-fill and Check my site send only the URL you enter to our server.')
+                : `${tool.name} is an enterprise-grade ${categoryData.name.toLowerCase()} utility on KivaroTools engineered for instant, privacy-first execution directly inside your web browser. Every calculation, file transformation, and diagnostic check runs locally in client memory without uploading sensitive payloads to external servers.`}
             </p>
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {tool.featureList.map((feature, index) => (
