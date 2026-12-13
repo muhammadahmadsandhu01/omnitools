@@ -51,7 +51,7 @@ export default function PrivacyPolicyPage() {
       'KivaroTools Privacy Policy covering 100% client-side file processing, zero server storage, Google AdSense cookies, web analytics, and global GDPR/CCPA user rights.',
     inLanguage: 'en',
     datePublished: '2026-01-15',
-    dateModified: '2026-11-25',
+    dateModified: '2026-12-13',
     publisher: {
       '@type': 'Organization',
       name: 'KivaroTools',
@@ -117,7 +117,7 @@ export default function PrivacyPolicyPage() {
           </h1>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
-            <span>Last Updated: November 2026</span>
+            <span>Last Updated: December 2026</span>
             <span>•</span>
             <span>Effective Date: November 2026</span>
           </div>
@@ -136,12 +136,12 @@ export default function PrivacyPolicyPage() {
           <section className="space-y-4">
             <h2 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               <Cpu className="h-6 w-6 text-blue-600" />
-              1. Core Architecture: 100% Client-Side Processing
+              1. Core Architecture: Browser-Local Processing &amp; Optional Live URL Fetches
             </h2>
             <p>
               KivaroTools is architected from the ground up to minimize data collection. Unlike traditional cloud services
               that require uploading your confidential documents, database files, tokens, or personal financial figures to remote
-              servers for processing, KivaroTools utilities execute <strong>100% locally within your web browser</strong>:
+              servers for processing, KivaroTools utilities execute <strong>locally within your web browser</strong> (with optional, clearly labeled server-side URL/rate fetches only on hybrid tools noted below):
             </p>
             <ul className="list-disc pl-6 space-y-2">
               <li>
@@ -164,10 +164,32 @@ export default function PrivacyPolicyPage() {
                 Avro &amp; Arrow Feather inspection, HAR file waterfall analysis &amp; secret sanitization, OpenAPI 3.1/Swagger to TypeScript,
                 Zod &amp; MSW code generation, JWT (JWS/JWE/SD-JWT), PASETO &amp; SAML 2.0 security debugging, 7-dialect Cron expression
                 simulation, 25MB JSON formatting, 19-dialect SQL beautification, Regex testing, SVG optimization, CSPRNG password/hash
-                generation, QR code creation, and <code>llms.txt</code> / AI crawler <code>robots.txt</code> generation run entirely in
-                client-side runtime memory.
+                generation, QR code creation, and pasted/uploaded <code>llms.txt</code> / AI crawler <code>robots.txt</code> generation run
+                in client-side runtime memory.
               </li>
             </ul>
+
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-5 dark:border-blue-900/50 dark:bg-blue-950/30">
+              <h3 className="text-base font-semibold text-blue-950 dark:text-blue-200 mb-2">
+                Optional Server-Side URL Inspection &amp; Live Lookups (Hybrid Tools)
+              </h3>
+              <p className="text-sm leading-6 text-slate-700 dark:text-slate-300">
+                Where a tool is marked with a <strong>Browser-Local + Optional URL Fetch</strong> badge—including{' '}
+                <em>Auto-fill from my website</em> and <em>Check my site</em> in the <code>llms.txt</code> tool (
+                <code>/api/llms-inspect</code>), live URL auditing in the Meta Tag Generator (<code>/api/inspect-meta</code>),
+                and live market rate lookups in our Precious Metals and Currency &amp; Crypto tools—the public URL or query you
+                enter is sent to our server so it can fetch the requested public resource. Fetched page contents are{' '}
+                <strong>not stored or logged</strong>, and all server-side inspection endpoints are{' '}
+                <strong>subject to rate limiting</strong>.
+              </p>
+              <p className="mt-2.5 text-sm leading-6 text-slate-700 dark:text-slate-300">
+                <strong>Network &amp; DNS Scope Note:</strong> Literal private, loopback, and link-local IP addresses as well as{' '}
+                <code>localhost</code> hostnames are blocked in application code before any outbound request. Because edge
+                runtimes using the Web Fetch API do not expose pre-connect DNS resolution, public hostnames that dynamically
+                resolve via DNS to private IP addresses (such as <code>127.0.0.1.nip.io</code>) cannot be pre-verified in
+                application code prior to fetching.
+              </p>
+            </div>
           </section>
 
           {/* Section 2 */}

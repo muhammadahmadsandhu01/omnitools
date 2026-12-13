@@ -25,67 +25,67 @@ export const LLMS_TXT_GENERATOR_FAQS: FaqItem[] = [
     {
         question: 'What is llms.txt, and is it an official W3C or IETF web standard?',
         answer:
-            'An llms.txt file is a proposed Markdown convention served at /llms.txt (following the llmstxt.org v2.1 format proposed by Jeremy Howard at Answer.AI). It uses a single # H1 title, a concise > blockquote summary, and ## H2 link sections so AI assistants and coding tools can read your key documentation. It is an emerging community convention—not a ratified W3C or IETF standard.',
+            'An llms.txt file is a proposed Markdown convention served at /llms.txt, put forward by Jeremy Howard of Answer.AI (see llmstxt.org). It uses a single # H1 title, a short > blockquote summary, and ## H2 sections of links, so AI assistants and coding tools can find your key documentation. You will see labels like “v2” or “v2.1” in some validators, but those describe community conventions. It is an emerging convention, not a ratified W3C or IETF standard.',
     },
     {
         question: 'How is llms.txt different from robots.txt and sitemap.xml?',
         answer:
-            'robots.txt (RFC 9309) sets crawler Allow/Disallow access rules, sitemap.xml lists every indexable URL for search engines, and llms.txt curates a lightweight Markdown table of contents of your highest-value docs and guides for LLMs. Use all three together: robots.txt manages crawler access, sitemap.xml supports search indexing, and llms.txt guides AI assistants to clean reference pages.',
+            'robots.txt (RFC 9309) sets crawler Allow/Disallow access rules, sitemap.xml lists every indexable URL for search engines, and llms.txt is a short, hand-curated Markdown table of contents of your most useful docs and guides for LLMs. Use all three together: robots.txt manages crawler access, sitemap.xml supports search indexing, and llms.txt points AI assistants to clean reference pages.',
     },
     {
         question: 'What is the difference between llms.txt, llms-full.txt, and llms-ctx.txt?',
         answer:
-            'llms.txt is a compact index of annotated Markdown links. llms-full.txt concatenates the complete cleaned Markdown text of your primary documentation pages into one file so an LLM can ingest your docs in a single request. llms-ctx.txt wraps those documents inside structured XML (<project><documents><document>) tags for direct prompt context. KivaroTools compiles all three files for free in Tabs 1, 4, and 5.',
+            'llms.txt is a compact index of annotated Markdown links. llms-full.txt joins the cleaned Markdown text of your main documentation pages into one file, so an LLM can read your docs in a single request. llms-ctx.txt wraps those documents in simple XML (<project><documents><document>) tags, which is handy when you want to paste context straight into a prompt. KivaroTools builds all three for free, in Tabs 1, 4, and 5.',
     },
     {
         question: 'Does Google use llms.txt, or does it guarantee ChatGPT and Perplexity citations?',
         answer:
-            'No. llms.txt is not a Google Search ranking factor and does not guarantee citations in ChatGPT, Claude, or Perplexity. Real-world adoption is currently strongest among developer documentation platforms and AI coding agents (such as Cursor and Windsurf). Likewise, robots.txt is a voluntary protocol—your server access logs remain the only reliable proof of crawler behavior.',
+            'No. llms.txt is not a Google Search ranking factor, and nothing guarantees that ChatGPT, Claude, or Perplexity will read it or cite you because of it. Adoption is still uneven and is easiest to justify for developer documentation. The same caution applies to robots.txt: it is a voluntary protocol, so your server access logs are the only reliable proof of what a crawler actually did.',
     },
     {
-        question: 'Why does KivaroTools ask me to paste or upload sitemap.xml instead of auto-crawling my live URL?',
+        question: 'Can KivaroTools fetch my live site, or do I have to paste a sitemap.xml?',
         answer:
-            'KivaroTools runs locally in your browser without a remote server-side web crawler. Pasting or uploading local sitemap.xml, RSS feeds, raw HTML, or existing llms.txt/robots.txt files lets you build and validate files for localhost, staging servers, and private documentation behind VPNs or logins without CORS proxy errors or exposing unpublished URLs to third-party crawlers. The local importer parses up to 5,000 URLs.',
+            'Both work. Type your domain and choose “Auto-fill from my website”: the URL you enter is sent to the KivaroTools server, which fetches that public site and suggests pages for you to review and edit. “Check my site” does the same for an existing /llms.txt. If your site is on localhost, behind a login or VPN, or still in staging, paste or upload sitemap.xml, RSS, HTML, or an existing llms.txt/robots.txt instead. That content is processed in your browser and is not sent to KivaroTools. The local importer reads up to 5,000 URLs. For live fetches, literal private/loopback IPs and localhost are blocked in application code, though edge runtimes cannot pre-resolve DNS before fetching (so DNS-based private hostnames such as 127.0.0.1.nip.io cannot be pre-verified in code).',
     },
     {
         question: 'How do I validate an existing llms.txt file, and what common errors break it?',
         answer:
-            'Open Tab 3 (12-Point Linter & Token Budget) and paste your existing draft into the llms.txt validator and checker. It evaluates 12 deterministic rules—catching missing H1 titles, blockquotes over 360 characters, relative or malformed URLs, duplicate links, promotional buzzwords, vague anchor text, and robots.txt conflicts—and repairs auto-fixable issues with 1-Click Auto-Fix.',
+            'Use “Check my site” to test the live file at your domain, or open Tab 3 (Validator & Tokens) and paste your draft into the llms.txt validator and checker. It runs 12 core checks: missing H1 titles, blockquotes over 360 characters, relative or malformed URLs, duplicate links, promotional buzzwords, vague anchor text, and robots.txt conflicts. Two extra safety checks flag example or placeholder domains and links to other domains. 1-Click Auto-Fix lists each change before applying anything, so you stay in control.',
     },
     {
         question: 'How do I block AI training bots (GPTBot, ClaudeBot) while allowing AI search citations (OAI-SearchBot, PerplexityBot)?',
         answer:
-            'Use separate User-agent blocks in robots.txt that disallow foundation model training crawlers (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, Meta-ExternalAgent, CCBot) while keeping AI search citation bots (OAI-SearchBot, Claude-SearchBot, PerplexityBot) and user-triggered live fetchers (ChatGPT-User, Claude-User, Perplexity-User) allowed. KivaroTools’ GEO Maximum Search Visibility preset configures all 45 user-agents in one click.',
+            'Use separate User-agent blocks in robots.txt that disallow foundation model training crawlers (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, Meta-ExternalAgent, CCBot) while keeping AI search citation bots (OAI-SearchBot, Claude-SearchBot, PerplexityBot) and user-triggered live fetchers (ChatGPT-User, Claude-User, Perplexity-User) allowed. In KivaroTools, pick “Allow AI search, block AI training” in the Simple view (or the GEO Max Visibility preset in the Advanced Studio) and it sets all 45 user-agents in one click. Remember that robots.txt is a request, not enforcement.',
     },
     {
         question: 'What is the RFC 9309 §2.2.1 Specific-Group Override Leak in robots.txt?',
         answer:
-            'Under RFC 9309, when a crawler matches its own dedicated User-agent block (for example, User-agent: OAI-SearchBot), it completely ignores your wildcard User-agent: * group. If User-agent: * disallows /admin/ and /checkout/ but your OAI-SearchBot block only says Allow: /, OAI-SearchBot is permitted to crawl /admin/ and /checkout/. Keeping the RFC 9309 Disallow Inheritance toggle enabled copies global Disallow paths into every allowed bot block.',
+            'Under RFC 9309, when a crawler matches its own dedicated User-agent block (for example, User-agent: OAI-SearchBot), it ignores your wildcard User-agent: * group. If User-agent: * disallows /admin/ and /checkout/ but your OAI-SearchBot block only says Allow: /, OAI-SearchBot is permitted to crawl /admin/ and /checkout/. Keeping the RFC 9309 Disallow Inheritance toggle on copies your global Disallow paths into every allowed bot block.',
     },
     {
         question: 'Will blocking Google-Extended or Applebot-Extended hurt my Google Search or Siri rankings?',
         answer:
-            'No. Google-Extended and Applebot-Extended are usage-control tokens rather than web search crawlers. Keeping Googlebot and Applebot allowed preserves standard Google Search and Apple Spotlight/Siri indexing while disallowing Google-Extended and Applebot-Extended signals an opt-out from Gemini and Apple Intelligence model training.',
+            'According to Google’s and Apple’s own documentation, no. Google-Extended and Applebot-Extended are usage-control tokens, not web search crawlers. Keeping Googlebot and Applebot allowed preserves normal Google Search and Apple Spotlight/Siri indexing, while disallowing Google-Extended and Applebot-Extended signals an opt-out from Gemini and Apple Intelligence model training.',
     },
     {
         question: 'Where do I upload and host llms.txt and robots.txt on Next.js, WordPress, or Cloudflare?',
         answer:
-            'Serve both files at your domain root (/llms.txt and /robots.txt) returning HTTP 200 OK with UTF-8 plain text (for example, /public/ on Next.js, Vercel, or Netlify, or /public_html/ on WordPress/cPanel; subfolder indexes such as /docs/llms.txt and HTTP Link: </llms.txt>; rel="describedby" discovery headers are supported in v2.1). Tab 5 exports ready-to-paste Next.js App Router handlers (app/llms.txt/route.ts and app/robots.ts) plus Cloudflare and Nginx header snippets.',
+            'Serve both files from your domain root (/llms.txt and /robots.txt) with HTTP 200 and UTF-8 plain text: /public/ on Next.js, Vercel, or Netlify, or /public_html/ on WordPress and cPanel. The Simple view has short upload guides for WordPress, Next.js / Vercel / Cloudflare, Shopify, and cPanel / static hosts. Tab 5 also exports Next.js App Router handlers (app/llms.txt/route.ts and app/robots.ts) plus Cloudflare and Nginx header snippets. Once the files are live, run “Check my site” to confirm they are reachable.',
     },
     {
         question: 'How many LLM tokens should llms.txt stay under, and how does the Multi-Model Token Budget work?',
         answer:
-            'Keep /llms.txt concise—typically your top 15–50 canonical docs with secondary pages moved under ## Optional so LLMs can skip them when context is tight. Tab 3 runs an in-browser BPE token heuristic estimating token counts and context-window usage across GPT-4o / o3-mini (128K), Claude 4 / 3.7 Sonnet (200K), Gemini 2.5 Pro (1M), and DeepSeek R1 / V3 (128K).',
+            'Keep /llms.txt concise, typically your top 15–50 canonical docs, with secondary pages moved under ## Optional so LLMs can skip them when context is tight. Tab 3 shows an approximate token count (a character-based estimate that runs in your browser, not an exact tokenizer) and compares it with 32K, 128K, 200K, and 1M context-window sizes. Use it as a rough guide for how heavy a file is.',
     },
     {
         question: 'What is /.well-known/tdmrep.json, and does it guarantee EU DSM Article 4 legal compliance?',
         answer:
-            '/.well-known/tdmrep.json is a machine-readable JSON file defined by the W3C Text and Data Mining Reservation Protocol (TDMRep) that publishes a tdm-reservation flag and optional tdm-policy URL at your origin. It provides a technical opt-out signal only—it does not constitute legal advice or guarantee legal compliance under EU Directive 2019/790 (DSM Article 4). Consult qualified legal counsel for copyright enforcement.',
+            '/.well-known/tdmrep.json is a machine-readable JSON file from the W3C Text and Data Mining Reservation Protocol (TDMRep) community work. It publishes a tdm-reservation flag and an optional tdm-policy URL for your origin. It is a technical opt-out signal only. It is not legal advice and does not guarantee compliance with EU Directive 2019/790 (DSM Article 4), so talk to qualified legal counsel about copyright enforcement.',
     },
     {
         question: 'What changed in llmstxt.org v2.1 (Base URL header, subfolder indexes, and HTTP Link headers)?',
         answer:
-            'The llmstxt.org v2.1 specification adds an optional "Base URL:" header so root-relative links (like /docs/quickstart) resolve cleanly, formalizes subfolder indexes (such as /docs/llms.txt), and recommends HTTP Link: </llms.txt>; rel="describedby" (and rel="alternate") discovery headers. KivaroTools supports the v2.1 Base URL: toggle in Tab 1, updates Validator Rule #4 to allow root-relative paths when Base URL: is set, and exports the Link: headers in Tab 5 Cloudflare and Nginx snippets.',
+            'As far as we know, the original llmstxt.org proposal does not define an official “v2.1” release. The label is used by some validators and tools for a few optional additions: a “Base URL:” line so root-relative links (like /docs/quickstart) resolve, indexes in subfolders such as /docs/llms.txt, and an HTTP Link: </llms.txt>; rel="describedby" header. KivaroTools supports these as options: the Base URL: toggle in Tab 1 (rule #4 then accepts root-relative paths) and the Link header in the Cloudflare and Nginx snippets in Tab 5. Because they are not part of an official standard, check that the tools you care about understand them before you rely on them.',
     },
 ];
 
@@ -108,31 +108,31 @@ export default function LlmsTxtGeneratorSeo() {
         '@type': 'HowTo',
         name: 'How to Generate, Validate, and Deploy llms.txt, llms-full.txt, and AI Crawler robots.txt Files',
         description:
-            'Step-by-step workflow to create spec-compliant llms.txt and free llms-full.txt files from local sitemap XML or HTML, run 12-point validation with 1-click auto-fix, configure 45 AI crawler rules in robots.txt, and export 10 deployment formats.',
+            'Step-by-step workflow to create an llms.txt and a free llms-full.txt from your site, a local sitemap XML, or HTML, check it with the 12-point validator and 1-click Auto-Fix, set rules for 45 AI crawlers in robots.txt, and export 10 deployment formats.',
         step: [
             {
                 '@type': 'HowToStep',
                 position: 1,
-                name: 'Load a Sample Project or Import Local Sitemap XML, RSS, or Existing Drafts',
-                text: 'Choose a built-in sample workspace or paste/upload your local sitemap.xml (up to 5,000 URLs), RSS feed, raw HTML, or existing llms.txt / robots.txt file directly in your browser.',
+                name: 'Auto-Fill from Your Site, Load a Sample, or Import a Local Sitemap XML or Existing Draft',
+                text: 'Type your domain and use Auto-fill from my website, or fill in your site name and summary by hand. You can also try a labelled example, or paste/upload a sitemap.xml (up to 5,000 URLs), RSS feed, raw HTML, or an existing llms.txt / robots.txt in your browser.',
             },
             {
                 '@type': 'HowToStep',
                 position: 2,
                 name: 'Curate H2 Sections in Tab 1 and Compile HTML to llms-full.txt in Tab 4',
-                text: 'Set your # H1 title, canonical Base Site URL, > blockquote abstract, and curated ## H2 link sections (placing secondary pages under ## Optional), then strip boilerplate HTML into clean Markdown for llms-full.txt.',
+                text: 'Set your # H1 title, canonical site URL, > blockquote summary, and ## H2 link sections (putting secondary pages under ## Optional), then turn raw HTML into clean Markdown for llms-full.txt.',
             },
             {
                 '@type': 'HowToStep',
                 position: 3,
                 name: 'Configure the 45-Bot AI Crawler Matrix and RFC 9309 Inheritance Guard in Tab 2',
-                text: 'Apply a governance preset such as GEO Maximum Search Visibility to allow 11 search citation bots and 6 live fetchers while blocking 28 training crawlers, opt-out tokens, and bulk scrapers with RFC 9309 Disallow inheritance active.',
+                text: 'Apply a preset such as GEO Max Visibility to allow 11 search citation bots and 6 live fetchers while blocking 28 training crawlers, opt-out tokens, and bulk scrapers, with RFC 9309 Disallow inheritance switched on.',
             },
             {
                 '@type': 'HowToStep',
                 position: 4,
-                name: 'Run the 12-Point Checker, 1-Click Auto-Fix, and 10-Format Export',
-                text: 'Check your 0–100 score and Multi-Model BPE Token Budget in Tab 3, click 1-Click Auto-Fix for flagged issues, and export llms.txt, llms-full.txt, llms-ctx.txt, robots.txt, tdmrep.json, Next.js route.ts, or .xlsx in Tab 5.',
+                name: 'Run the Checker, Review 1-Click Auto-Fix, and Export',
+                text: 'Check your 0–100 score and approximate token budget in Tab 3, review the Auto-Fix changes before applying them, then download llms.txt, llms-full.txt, llms-ctx.txt, robots.txt, tdmrep.json, Next.js route.ts, or .xlsx in Tab 5. After uploading, use Check my site to confirm the live files.',
             },
         ],
     };
@@ -161,49 +161,54 @@ export default function LlmsTxtGeneratorSeo() {
                         id="llms-txt-builder-overview"
                         className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white"
                     >
-                        Build <code>llms.txt</code> v2.1 from Sitemap XML, RSS, or Private Docs (No Remote Crawl Needed)
+                        Build <code>llms.txt</code> v2.1 from Sitemap XML, RSS, or Private Docs (Remote Crawl Optional)
                     </h2>
                     <span className="inline-flex items-center gap-1.5 self-start rounded-full bg-indigo-50 px-3.5 py-1.5 text-xs font-bold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 shrink-0">
                         <Sparkles className="h-3.5 w-3.5" />
-                        llmstxt.org v2.1 • RFC 9309 • IETF AIPREF
+                        llmstxt.org v2.1 • RFC 9309 • IETF AIPREF (draft)
                     </span>
                 </div>
 
                 <p className="mt-3 w-full text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Use this <strong><code>llms.txt</code> generator free</strong> in your browser as a unified{' '}
-                    <strong><code>llms.txt</code> validator</strong>, <strong><code>llms.txt</code> checker</strong>, and{' '}
-                    <strong>AI crawler <code>robots.txt</code> generator</strong>. Technical SEO teams and developers can{' '}
-                    <strong>create <code>llms.txt</code> file</strong> indexes, run the built-in{' '}
-                    <strong><code>llms-full.txt</code> generator</strong> and{' '}
-                    <strong><code>llms-ctx.txt</code> generator</strong>, audit existing drafts against 12 deterministic rules,
-                    and configure 45 AI bots—with zero signup, zero paywalls, and no watermarks.
+                    Need to <strong>create <code>llms.txt</code> file</strong> for your site? Type your domain and let the tool
+                    suggest pages, or paste a sitemap and pick them yourself. It is an{' '}
+                    <strong><code>llms.txt</code> generator free</strong> from signups, and the same page works as an{' '}
+                    <strong><code>llms.txt</code> validator</strong> and <strong><code>llms.txt</code> checker</strong> when you
+                    already have a file. You also get an <strong>AI crawler <code>robots.txt</code> generator</strong> for the
+                    bots that read your site, a built-in <strong><code>llms-full.txt</code> generator</strong> and{' '}
+                    <strong><code>llms-ctx.txt</code> generator</strong>, and 12 core checks on every draft.
                 </p>
 
                 <blockquote className="p-4 my-6 bg-indigo-50/80 border-l-4 border-indigo-600 rounded-r-xl dark:bg-slate-800/80 not-italic">
                     <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 m-0 leading-relaxed">
-                        <strong>Local Input Processing — No File Uploads (Privacy Disclosure):</strong> KivaroTools does not run a remote
-                        server-side web crawler. Instead, you paste or upload local <code>sitemap.xml</code>, RSS, HTML, or
-                        existing <code>llms.txt</code> / <code>robots.txt</code> files directly in your browser. Your pasted and
-                        uploaded contents are processed locally and are not sent to KivaroTools servers—ideal for{' '}
-                        <code>localhost</code>, private staging docs, and zero-CORS workflows. (The webpage itself may still
-                        load general site analytics or third-party website resources.)
+                        <strong>Local Input Processing — No File Uploads (Privacy Disclosure):</strong> anything you paste or
+                        upload here (<code>sitemap.xml</code>, RSS, HTML, or an existing <code>llms.txt</code> /{' '}
+                        <code>robots.txt</code>) is processed in your browser and is not sent to KivaroTools servers. That
+                        makes it a good fit for <code>localhost</code> and private staging docs.
+                    </p>
+                    <p className="mt-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300 m-0 leading-relaxed">
+                        <strong>Two features do use our server:</strong> <em>Auto-fill from my website</em> and{' '}
+                        <em>Check my site</em>. For those, the URL you type is sent to KivaroTools so our server can fetch your
+                        public pages. Fetched Auto-fill results are kept only in a short (about 2-minute) cache and then dropped
+                        (and <em>Check my site</em> is never cached); requests are rate limited. Your draft is saved in this
+                        browser’s local storage so you don’t lose it; open <em>Workspace menu → Clear saved data</em> to erase it.
+                        (The webpage itself may still load general site analytics or third-party resources.)
                     </p>
                 </blockquote>
 
                 <div className="space-y-4 text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-400">
                     <p>
-                        Most online utilities split AI indexing and crawler governance across separate pages. Standalone{' '}
-                        <code>llms txt generator</code> tools often charge for <code>llms-full.txt</code> compilation or skip
-                        pre-publish validation, while generic <code>robots.txt</code> generators lump{' '}
-                        <strong>AI search citation bots</strong> (<code>OAI-SearchBot</code>, <code>Claude-SearchBot</code>,{' '}
-                        <code>PerplexityBot</code>) together with <strong>foundation model training crawlers</strong> (
-                        <code>GPTBot</code>, <code>ClaudeBot</code>, <code>CCBot</code>).
+                        Most tools do one job. A generator writes <code>llms.txt</code>, a separate <code>robots.txt</code>{' '}
+                        generator lumps <strong>AI search citation bots</strong> (<code>OAI-SearchBot</code>,{' '}
+                        <code>Claude-SearchBot</code>, <code>PerplexityBot</code>) together with{' '}
+                        <strong>foundation model training crawlers</strong> (<code>GPTBot</code>, <code>ClaudeBot</code>,{' '}
+                        <code>CCBot</code>), and a validator only looks at one file.
                     </p>
                     <p>
-                        Keeping both files synchronized in one studio prevents cross-file conflicts—such as publishing{' '}
-                        <code>/llms.txt</code> while accidentally blocking <code>OAI-SearchBot</code> in <code>robots.txt</code>,
-                        or introducing an <strong>RFC 9309 §2.2.1 group-override leak</strong> that exposes <code>/admin/</code>{' '}
-                        and <code>/checkout/</code> when adding a dedicated bot block.
+                        Working on both files in one place avoids the classic conflicts: publishing <code>/llms.txt</code>{' '}
+                        while <code>robots.txt</code> quietly blocks <code>OAI-SearchBot</code>, or adding a dedicated bot
+                        block and creating an <strong>RFC 9309 §2.2.1 group-override leak</strong> that exposes{' '}
+                        <code>/admin/</code> and <code>/checkout/</code> to that bot.
                     </p>
                 </div>
 
@@ -216,9 +221,9 @@ export default function LlmsTxtGeneratorSeo() {
                             Sitemap to <code>llms.txt</code> Importer
                         </h3>
                         <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Paste or upload raw <code>sitemap.xml</code>, RSS feeds, or newline URLs (up to <code>5,000</code>{' '}
-                            URLs locally) to auto-classify links into <code>## H2</code> sections with <code>## Optional</code>{' '}
-                            sorted last per <code>llmstxt.org</code> v2.
+                            Paste or upload a <code>sitemap.xml</code>, an RSS feed, or a list of URLs (up to{' '}
+                            <code>5,000</code> locally). The importer sorts them into <code>## H2</code> sections and puts{' '}
+                            <code>## Optional</code> last, the way <code>llmstxt.org</code> suggests.
                         </p>
                     </div>
 
@@ -230,9 +235,9 @@ export default function LlmsTxtGeneratorSeo() {
                             45-Bot Matrix &amp; RFC 9309 Guard
                         </h3>
                         <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Allow 11 Search Citation bots and 6 Live Fetchers while blocking 28 Training, Opt-Out, and Bulk
-                            Scraper bots—with automatic RFC 9309 <code>Disallow</code> inheritance and an existing{' '}
-                            <code>robots.txt</code> auditor.
+                            11 search citation bots and 6 live fetchers on one side, 28 training, opt-out and bulk scraper
+                            entries on the other. With the guard on, your global <code>Disallow</code> paths are repeated
+                            inside every allowed bot’s group, and an existing <code>robots.txt</code> can be audited too.
                         </p>
                     </div>
 
@@ -244,9 +249,9 @@ export default function LlmsTxtGeneratorSeo() {
                             12-Point Checker &amp; 10 Dev Exports
                         </h3>
                         <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Validate pre-publish drafts on a 0–100 scale, run 1-Click Auto-Fix, check BPE token budgets across
-                            4 LLM families, and export Next.js <code>route.ts</code>/<code>robots.ts</code>,{' '}
-                            <code>tdmrep.json</code>, and <code>.xlsx</code>.
+                            Score a draft from 0 to 100, review Auto-Fix changes before they are applied, see an approximate
+                            token count against four context-window sizes, and export Next.js{' '}
+                            <code>route.ts</code>/<code>robots.ts</code>, <code>tdmrep.json</code>, and <code>.xlsx</code>.
                         </p>
                     </div>
                 </div>
@@ -270,21 +275,22 @@ export default function LlmsTxtGeneratorSeo() {
                         </h2>
                     </div>
                     <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        Follow this four-step workflow to build, audit, and export production-ready files for developer docs,
-                        SaaS applications, or publishing sites:
+                        The Simple view walks you through this in three screens. The four steps below also cover what the
+                        Advanced Studio adds on top, for developer docs, SaaS apps, and publishing sites:
                     </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
                         <h3 className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
-                            Step 1: Load a Sample or Import Local Sitemap XML / Existing Drafts
+                            Step 1: Auto-Fill, Load a Sample, or Import Local Sitemap XML / Existing Drafts
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Start with one of the three built-in sample workspaces (<strong>AcmeCloud Docs</strong>,{' '}
-                            <strong>LuxeCart Linter Demo</strong>, or <strong>QuantumDigest Publisher</strong>), or upload/paste
-                            your own <code>sitemap.xml</code>, RSS feed, raw HTML, or existing <code>llms.txt</code> /{' '}
-                            <code>robots.txt</code>.
+                            Type your domain and press <em>Auto-fill from my website</em>, or enter your site name and summary
+                            by hand. Want to look around first? Open one of the three labelled examples (<strong>AcmeCloud
+                            Docs</strong>, <strong>LuxeCart Linter Demo</strong>, or <strong>QuantumDigest Publisher</strong>).
+                            You can also upload or paste your own <code>sitemap.xml</code>, RSS feed, raw HTML, or existing{' '}
+                            <code>llms.txt</code> / <code>robots.txt</code>.
                         </p>
                     </div>
 
@@ -293,10 +299,10 @@ export default function LlmsTxtGeneratorSeo() {
                             Step 2: Curate H2 Sections &amp; Compile HTML to <code>llms-full.txt</code>
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            In Tab 1, set your <code># H1</code> title, canonical Base Site URL, <code>&gt; blockquote</code>{' '}
-                            summary, and curated <code>## H2</code> links (placing secondary pages under <code>## Optional</code>).
-                            In Tab 4, paste raw HTML to strip <code>&lt;nav&gt;</code>, <code>&lt;script&gt;</code>, and{' '}
-                            <code>&lt;footer&gt;</code> boilerplate into clean Markdown.
+                            In Tab 1, check your <code># H1</code> title, site URL, <code>&gt; blockquote</code> summary, and
+                            the <code>## H2</code> links, and move secondary pages under <code>## Optional</code>. If you want
+                            a full-text bundle, Tab 4 turns pasted HTML into clean Markdown by stripping{' '}
+                            <code>&lt;nav&gt;</code>, <code>&lt;script&gt;</code>, and <code>&lt;footer&gt;</code> boilerplate.
                         </p>
                     </div>
 
@@ -305,9 +311,10 @@ export default function LlmsTxtGeneratorSeo() {
                             Step 3: Configure the 45-Bot AI Crawler Matrix &amp; RFC 9309 Guard
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            In Tab 2, pick a preset (such as <code>GEO Maximum Search Visibility</code>) to allow AI search
-                            citation bots and live fetchers while blocking training crawlers and bulk scrapers. Keep{' '}
-                            <strong>Enforce RFC 9309 Disallow Inheritance</strong> enabled so private paths stay protected.
+                            In Tab 2, pick a preset such as <code>GEO Max Visibility</code> to allow AI search citation bots
+                            and live fetchers while blocking training crawlers and bulk scrapers. Leave{' '}
+                            <strong>Enforce RFC 9309 Disallow Inheritance</strong> on so your private paths stay protected
+                            in every bot’s group.
                         </p>
                     </div>
 
@@ -316,10 +323,12 @@ export default function LlmsTxtGeneratorSeo() {
                             Step 4: Run the 12-Point Checker, 1-Click Auto-Fix &amp; 10-Format Export
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            In Tab 3, check your 0–100 score and Multi-Model BPE Token Budget (clicking{' '}
-                            <strong>1-Click Auto-Fix</strong> to resolve relative URLs, duplicates, or fluff). In Tab 5, download{' '}
-                            <code>llms.txt</code>, <code>llms-full.txt</code>, <code>llms-ctx.txt</code>, <code>robots.txt</code>,{' '}
-                            <code>tdmrep.json</code>, Next.js <code>route.ts</code>/<code>robots.ts</code>, or <code>.xlsx</code>.
+                            In Tab 3, look at your 0–100 score and the approximate token budget.{' '}
+                            <strong>1-Click Auto-Fix</strong> shows every change first: relative URLs, duplicates, and vague
+                            titles are ticked by default, while rewording buzzwords or changing bot permissions is up to you.
+                            In Tab 5, download <code>llms.txt</code>, <code>llms-full.txt</code>, <code>llms-ctx.txt</code>,{' '}
+                            <code>robots.txt</code>, <code>tdmrep.json</code>, Next.js <code>route.ts</code>/
+                            <code>robots.ts</code>, or <code>.xlsx</code>. After you upload, run <em>Check my site</em>.
                         </p>
                     </div>
                 </div>
@@ -342,34 +351,34 @@ export default function LlmsTxtGeneratorSeo() {
                     </h2>
                 </div>
                 <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Several standalone generators charge a per-file fee (such as $2.99 / $1.49 promo) to unlock full-text bundles
-                    or omit them altogether. Tab 4 gives you a free browser-local HTML-to-Markdown compiler that strips{' '}
-                    <code>&lt;nav&gt;</code>, <code>&lt;script&gt;</code>, <code>&lt;style&gt;</code>, and{' '}
-                    <code>&lt;footer&gt;</code> noise while preserving headings, fenced code blocks, and lists—compiling both{' '}
-                    <code>llms-full.txt</code> (concatenated Markdown) and <code>llms-ctx.txt</code> (XML-wrapped{' '}
-                    <code>&lt;project&gt;&lt;documents&gt;&lt;document&gt;</code> context) simultaneously.
+                    Some hosted generators keep the full-text bundle behind a paid plan, or leave it out. Here, Tab 4 is a free
+                    HTML-to-Markdown compiler that runs in your browser. It strips <code>&lt;nav&gt;</code>,{' '}
+                    <code>&lt;script&gt;</code>, <code>&lt;style&gt;</code>, and <code>&lt;footer&gt;</code> markup, keeps
+                    headings, fenced code blocks, and lists, and feeds <code>llms-full.txt</code> (concatenated Markdown) and{' '}
+                    <code>llms-ctx.txt</code> (XML-wrapped <code>&lt;project&gt;&lt;documents&gt;&lt;document&gt;</code>{' '}
+                    context) at the same time.
                 </p>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                     <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 p-4 space-y-1.5">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white"><code>/llms.txt</code> (Index)</h3>
                         <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Lightweight Markdown table of contents with your <code># H1</code> title, <code>&gt; blockquote</code>{' '}
-                            abstract, and curated <code>## H2</code> links—ideal for fast agent navigation.
+                            A light Markdown table of contents: your <code># H1</code> title, a <code>&gt; blockquote</code>{' '}
+                            summary, and curated <code>## H2</code> links. Short enough for an agent to scan quickly.
                         </p>
                     </div>
                     <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 p-4 space-y-1.5">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white"><code>/llms-full.txt</code> (Full Bundle)</h3>
                         <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Concatenates cleaned Markdown bodies of your primary docs into one file so coding agents can read
-                            core references in a single HTTP request.
+                            The cleaned Markdown of your main docs joined into one file, so a coding agent can read the core
+                            references in a single request.
                         </p>
                     </div>
                     <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 p-4 space-y-1.5">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white"><code>/llms-ctx.txt</code> (XML Context)</h3>
                         <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Wraps each curated document in structured XML tags for direct paste-into-prompt workflows across
-                            Claude, ChatGPT, and Gemini.
+                            Each curated document wrapped in XML tags, ready to paste into a prompt in Claude, ChatGPT, or
+                            Gemini.
                         </p>
                     </div>
                 </div>
@@ -389,14 +398,16 @@ export default function LlmsTxtGeneratorSeo() {
                             id="llms-txt-validator-linter"
                             className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
                         >
-                            12-Point <code>llms.txt</code> Validator/Checker, 1-Click Auto-Fix &amp; BPE Token Budget
+                            12-Point <code>llms.txt</code> Validator/Checker, 1-Click Auto-Fix &amp; Token Budget
                         </h2>
                     </div>
                     <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        Paste any pre-publish draft into Tab 3 to <strong>validate <code>llms.txt</code></strong> files on a 0–100 scale, inspect the built-in <strong><code>llms.txt</code> token counter</strong> and context-window budgets
-                        across <strong>GPT-4o / o3-mini (128K)</strong>, <strong>Claude 4 / 3.7 Sonnet (200K)</strong>,{' '}
-                        <strong>Gemini 2.5 Pro (1M)</strong>, and <strong>DeepSeek R1 / V3 (128K)</strong>, and resolve
-                        auto-fixable errors in one click:
+                        Paste a draft into Tab 3 to <strong>validate <code>llms.txt</code></strong> on a 0–100 scale, or use{' '}
+                        <em>Check my site</em> to test the live file at your domain: status, redirects, content type, size,
+                        your <code>robots.txt</code>, whether AI search bots are blocked, and link checks. The built-in{' '}
+                        <strong><code>llms.txt</code> token counter</strong> gives an approximate count (a character-based
+                        estimate, not an exact tokenizer) and compares it with 32K, 128K, 200K, and 1M context-window sizes.
+                        Whatever can be fixed automatically is listed first, and you decide what to apply:
                     </p>
                 </div>
 
@@ -422,7 +433,7 @@ export default function LlmsTxtGeneratorSeo() {
 
                         <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto">
                             <div className="text-emerald-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
-                                AFTER: 100/100 Auto-Fixed llmstxt.org v2 Output
+                                AFTER: Cleaned-Up llmstxt.org-Style Output
                             </div>
                             <pre className="leading-relaxed overflow-x-auto max-w-full">{`# AcmeCloud Edge Runtime & SDK
 
@@ -437,6 +448,12 @@ export default function LlmsTxtGeneratorSeo() {
 - [REST API v2 Authentication](https://docs.example.com/api/authentication): Bearer RS256 JWT tokens and HMAC webhooks.`}</pre>
                         </div>
                     </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        How this plays out in the tool: with your real domain in place of <code>example.com</code> and the site
+                        URL set, the BEFORE draft scores 70. The default Auto-Fix changes (absolute URLs, clearer link titles)
+                        lift it to 90. The AFTER version also has a proper H1 and descriptions written by hand, and it scores
+                        100. While <code>example.com</code> is still in the file, downloads stay blocked on purpose.
+                    </p>
                 </div>
 
                 {/* 12-Point Linter Table */}
@@ -453,18 +470,20 @@ export default function LlmsTxtGeneratorSeo() {
                         </thead>
                         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                             {[
-                                ['1', 'MISSING_OR_MULTIPLE_H1', 'CRITICAL', 'llms.txt', 'Flags missing # H1 project title on Line 1; fills a clean default heading.'],
-                                ['2', 'MISSING_OR_LONG_BLOCKQUOTE', 'HIGH / MEDIUM', 'llms.txt', 'Flags missing or >360-character > blockquote summaries; trims to a concise abstract.'],
+                                ['1', 'MISSING_OR_MULTIPLE_H1', 'CRITICAL', 'llms.txt', 'Flags a missing or duplicate # H1 title. You type your site name; it is not filled in for you.'],
+                                ['2', 'MISSING_OR_LONG_BLOCKQUOTE', 'HIGH / MEDIUM', 'llms.txt', 'Flags a missing or over-360-character > blockquote summary; Auto-Fix trims it to 340 characters.'],
                                 ['3', 'EMPTY_SECTIONS_OR_LINKS', 'CRITICAL', 'llms.txt', 'Flags workspaces with zero active curated Markdown links.'],
                                 ['4', 'RELATIVE_URL_IN_LLMS_TXT', 'HIGH', 'llms.txt', 'Flags relative paths (/docs/api) when no llmstxt.org v2.1 Base URL: header is set, plus malformed URLs; Auto-Fix resolves relative links against your canonical Site URL.'],
                                 ['5', 'DUPLICATE_LINK_URL', 'MEDIUM', 'llms.txt', 'Detects repeated URLs wasting context tokens; deduplicates automatically.'],
-                                ['6', 'MARKETING_FLUFF_DESCRIPTION', 'MEDIUM', 'llms.txt', 'Detects promotional superlatives ("revolutionary", "world-class", "synergistic"); rewrites clean prose without duplicate words.'],
+                                ['6', 'MARKETING_FLUFF_DESCRIPTION', 'MEDIUM', 'llms.txt', 'Detects promotional wording ("revolutionary", "world-class", "synergistic"). The rewrite is optional and off by default, so you review the new wording.'],
                                 ['7', 'VAGUE_LINK_TITLE', 'MEDIUM', 'llms.txt', 'Flags generic anchors ("Click here", "Read more"); derives descriptive titles from URL slugs.'],
-                                ['8', 'MISSING_OPTIONAL_SECTION_FOR_LARGE_INDEX', 'MEDIUM', 'llms.txt', 'Flags indexes with >= 8 links lacking ## Optional; moves secondary links to ## Optional.'],
-                                ['9', 'ROBOTS_BLOCKS_AI_SEARCH_CITATIONS', 'CRITICAL', 'cross-file', 'Flags when OAI-SearchBot, Claude-SearchBot, or PerplexityBot are blocked while publishing llms.txt.'],
+                                ['8', 'MISSING_OPTIONAL_SECTION_FOR_LARGE_INDEX', 'MEDIUM', 'llms.txt', 'Flags indexes with 8 or more links and no ## Optional; Auto-Fix moves the lowest-priority link there.'],
+                                ['9', 'ROBOTS_BLOCKS_AI_SEARCH_CITATIONS', 'CRITICAL', 'cross-file', 'Flags when OAI-SearchBot, Claude-SearchBot, or PerplexityBot are blocked while publishing llms.txt. Allowing them is an opt-in Auto-Fix, never automatic.'],
                                 ['10', 'RFC9309_SPECIFIC_GROUP_INHERITANCE_LEAK', 'CRITICAL', 'robots.txt', 'Detects allowed AI bot groups omitting global Disallow paths; activates RFC 9309 Inheritance Guard.'],
                                 ['11', 'ROBOTS_BLOCKS_LLMS_TXT_PATH', 'CRITICAL', 'cross-file', 'Detects Disallow rules blocking /llms.txt; inserts explicit Allow directives.'],
                                 ['12', 'DEPRECATED_BOT_USER_AGENT', 'MEDIUM', 'robots.txt', 'Flags retired user-agent tokens (anthropic-ai, Claude-Web, FacebookBot) and purges them in 1 click.'],
+                                ['13', 'PLACEHOLDER_DOMAIN_IN_OUTPUT', 'CRITICAL', 'llms.txt', 'Extra safety check, outside the core 12: flags example.com, .test, localhost and similar placeholder domains, and blocks download until they are replaced.'],
+                                ['14', 'CROSS_DOMAIN_LINKS', 'HIGH', 'llms.txt', 'Extra safety check, outside the core 12: flags links that point to a different domain than your site URL (your own subdomains are fine).'],
                             ].map(([num, codeStr, sev, scope, desc]) => (
                                 <tr key={num}>
                                     <td className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">{num}</td>
@@ -497,12 +516,15 @@ export default function LlmsTxtGeneratorSeo() {
                         </h2>
                     </div>
                     <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        Tab 2 acts as both a <strong><code>robots.txt</code> AI bots generator</strong> (<strong>AI <code>robots.txt</code> generator</strong>) and an existing{' '}
-                        <strong><code>robots.txt</code> validator</strong> (auditing retired tokens and RFC 9309 inheritance
-                        leaks, though without a live URL-path match simulator). When writing{' '}
-                        <strong>block AI crawlers <code>robots.txt</code></strong> rules, separating search-citation bots and
-                        live fetchers (17 total) from model-training crawlers, opt-out tokens, and bulk scrapers (28 total)
-                        preserves AI search referrals while signaling training opt-outs across all 45 user-agents:
+                        Tab 2 works as a <strong><code>robots.txt</code> AI bots generator</strong> (an{' '}
+                        <strong>AI <code>robots.txt</code> generator</strong>) and as a{' '}
+                        <strong><code>robots.txt</code> validator</strong> for an existing file: it flags retired tokens and
+                        RFC 9309 inheritance leaks, but it can’t test whether one particular URL path would be allowed. When you{' '}
+                        <strong>block AI crawlers <code>robots.txt</code></strong>-style, the useful split is between bots that
+                        answer questions or send visitors (17 here: search citation bots plus live fetchers) and bots that
+                        collect training data (28: training crawlers, opt-out tokens, and bulk scrapers). Allowing the first
+                        group and blocking the second keeps AI search referrals while signalling a training opt-out, across
+                        all 45 user-agents. Keep in mind that <code>robots.txt</code> is a request, not enforcement:
                     </p>
                 </div>
 
@@ -556,7 +578,7 @@ export default function LlmsTxtGeneratorSeo() {
                                     Control whether pages crawled by Googlebot/Applebot may train Gemini or Apple Intelligence models.
                                 </td>
                                 <td className="p-3 border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 font-bold">
-                                    BLOCK to opt out of training (Zero search impact)
+                                    BLOCK to opt out of training (per Google and Apple docs, no effect on Search indexing)
                                 </td>
                             </tr>
                             <tr>
@@ -636,6 +658,10 @@ User-agent: Google-Extended
 Disallow: /`}</pre>
                         </div>
                     </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        <code>Content-Usage</code> comes from the IETF AIPREF work, which is still a draft. Treat it as a
+                        signal, not as a rule crawlers must follow.
+                    </p>
                 </div>
             </section>
 
@@ -657,9 +683,9 @@ Disallow: /`}</pre>
                         </h2>
                     </div>
                     <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        Tab 5 compiles your workspace into 10 ready-to-deploy developer and governance outputs—including a free{' '}
-                        <strong><code>tdmrep.json</code> generator</strong> for W3C TDMRep signals and CWE-1236 formula-safe
-                        spreadsheets:
+                        Tab 5 turns your workspace into 10 files you can deploy, including a free{' '}
+                        <strong><code>tdmrep.json</code> generator</strong> for W3C TDMRep signals and spreadsheets protected
+                        against CWE-1236 formula injection:
                     </p>
                 </div>
 
@@ -678,8 +704,8 @@ Disallow: /`}</pre>
                                 ['1', 'llms.txt', '/llms.txt', 'llmstxt.org v2.1 curated Markdown index (# H1, optional Base URL:, > blockquote, ## H2 lists, ## Optional)'],
                                 ['2', 'llms-full.txt', '/llms-full.txt', 'Full-text concatenated Markdown documentation bundle compiled from Tab 1 & Tab 4'],
                                 ['3', 'llms-ctx.txt', '/llms-ctx.txt', 'XML-tagged (<project><documents><document>) context file for direct LLM prompts'],
-                                ['4', 'robots.txt', '/robots.txt', 'RFC 9309 crawler rules across 45 AI & web search bots + IETF Content-Usage'],
-                                ['5', 'ai.txt', '/ai.txt', 'Per-extension AI training and inference policy declarations'],
+                                ['4', 'robots.txt', '/robots.txt', 'RFC 9309 crawler rules across 45 AI & web search bots + IETF Content-Usage (draft)'],
+                                ['5', 'ai.txt', '/ai.txt', 'Per-extension AI training and inference preferences. Experimental, informal format; not an adopted standard.'],
                                 ['6', 'tdmrep.json', '/.well-known/tdmrep.json', 'W3C TDM Reservation Protocol JSON (technical rights-reservation signal only; not legal advice)'],
                                 ['7', 'Next.js Handlers', 'app/llms.txt/route.ts & app/robots.ts', 'Next.js App Router TypeScript route handler & MetadataRoute.Robots config'],
                                 ['8', 'Edge & Server Config', 'Cloudflare WAF / _headers / nginx.conf', 'WAF user-agent match expression + v2.1 Link: </llms.txt>; rel="describedby", X-Robots-Tag & Content-Usage headers'],
@@ -700,7 +726,7 @@ Disallow: /`}</pre>
                 <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-xl px-4 py-2.5 leading-relaxed">
                     <strong>EU DSM Art. 4 / W3C TDMRep Disclaimer:</strong> The exported <code>/.well-known/tdmrep.json</code>{' '}
                     file and IETF <code>Content-Usage</code> headers emit technical machine-readable opt-out signals only. They
-                    do not constitute legal advice or guarantee legal compliance under EU Directive 2019/790.
+                    do not constitute legal advice or guarantee legal compliance under EU Directive 2019/790. The ai.txt file and Content-Usage lines are experimental, and no crawler is obliged to honor them.
                 </p>
             </section>
 
@@ -718,116 +744,47 @@ Disallow: /`}</pre>
                     How KivaroTools Compares to Top <code>llms.txt</code> Generators, Validators &amp; AI <code>robots.txt</code> Tools
                 </h2>
                 <p className="mt-2 w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Different workflows call for different tools. Cloud-crawling generators fetch public URLs automatically,
-                    while KivaroTools focuses on browser-local staging/private docs, free <code>llms-full.txt</code>{' '}
-                    compilation, pre-publish auto-fix linting, and unified 45-bot governance:
+                    We’d rather not publish a scorecard of named competitors that goes out of date the moment someone changes
+                    a price or a limit. So this is a comparison of approaches. The right choice depends on the job:
                 </p>
                 <div className="w-full mt-5 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
-                    <table className="min-w-[860px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
+                    <table className="min-w-[720px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
                         <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
                             <tr>
                                 <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Capability</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
+                                    Crawl-from-URL generators
+                                </th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
+                                    Validator-only checkers
+                                </th>
                                 <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold text-indigo-600 dark:text-indigo-400">
                                     KivaroTools Studio
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
-                                    llmstxtgenerate.com
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
-                                    Writesonic Generator
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
-                                    Hostinger Validator
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
-                                    SitemapToLLMs / LLMrefs
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
-                                    AgentReady.md / Nuxt SEO
                                 </th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Input Mode &amp; Remote Crawling
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Local paste/upload (up to 5,000 URLs; works on localhost &amp; private staging; no remote HTTP crawler)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400">
-                                    Auto-crawls public Website / Sitemap URL
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Auto-crawls nested sitemaps (capped at 3 files/day &amp; 150 pages free)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Live public URL check only (CORS proxy; no paste mode)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Auto-crawls remote sitemaps/domains (SitemapToLLMs expires in 24h free; LLMrefs is SaaS lead-gen)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">
-                                    Split across separate pages / Nuxt SEO focuses on robots.txt
-                                </td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Free <code>llms-full.txt</code> &amp; <code>llms-ctx.txt</code>
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    100% Free (HTML-to-Markdown compiler included)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-amber-600">
-                                    Paid ($2.99 / $1.49 promo for llms-full.txt)
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Not included</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Validator only</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Not included</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">Not included</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    <code>llms.txt</code> Validator &amp; 1-Click Auto-Fix
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    12-Point Linter (0–100) + 1-Click Auto-Fix
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">No auto-fix linter</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">0–100 validator (no 1-click auto-fix)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Basic pass/fail check only</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">No validator / auto-fix</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">No 1-click auto-fix</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    AI Crawler <code>robots.txt</code> &amp; RFC 9309 Guard
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    45 Bots (5 Roles) + RFC 9309 Inheritance Guard
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Split pages (separate Validator, V2 Checker &amp; Robots.txt pages)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">AgentReady: 21 bots; Nuxt SEO: robots.txt + URL rule tester</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    BPE Token Budget &amp; 10 Developer Exports
-                                </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    4 LLM Context Budgets + Next.js, Cloudflare, <code>tdmrep.json</code>, <code>.xlsx</code>
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Plain .txt + CMS guides</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Plain .txt only</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Plain .txt only (no token budget)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Content-Signal / robots.txt only</td>
-                            </tr>
+                            {[
+                                ['Where you start', 'A public domain or sitemap URL', 'A live /llms.txt URL or pasted text', 'Your domain (Auto-fill), or paste/upload a sitemap, HTML, or draft. Pasted content stays in your browser, so localhost and staging work.'],
+                                ['llms-full.txt & llms-ctx.txt', 'Varies. Some charge for the full bundle or skip it.', 'Not their job', 'Built in, with a free HTML-to-Markdown compiler that runs in your browser.'],
+                                ['Fixing problems', 'Often none', 'Usually a pass/fail report', '12 core checks plus 2 safety checks, and 1-Click Auto-Fix with a review step.'],
+                                ['robots.txt for AI bots', 'Often a separate page, if offered', 'Rarely covered', '45-bot matrix with an RFC 9309 inheritance guard, in the same workspace as your llms.txt.'],
+                                ['Output formats', 'Usually a plain .txt file', 'A report', '10 formats, including Next.js handlers, Cloudflare/Nginx headers, tdmrep.json, and .xlsx/.csv.'],
+                            ].map(([cap, crawl, validator, kivaro]) => (
+                                <tr key={cap}>
+                                    <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">{cap}</th>
+                                    <td className="p-3 border border-slate-200 dark:border-slate-700">{crawl}</td>
+                                    <td className="p-3 border border-slate-200 dark:border-slate-700">{validator}</td>
+                                    <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 font-semibold">{kivaro}</td>
+                                </tr>
+                            ))}
                         </tbody>
                     </table>
                 </div>
+                <p className="mt-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    These are broad generalizations, not a review of any one product. Features and limits change, so check
+                    the current terms of whichever tool you use.
+                </p>
             </section>
 
             {/* ============================================================================
@@ -845,11 +802,11 @@ Disallow: /`}</pre>
                         <code>llms.txt</code> vs. <code>robots.txt</code> vs. <code>sitemap.xml</code>: Honest Adoption Reality &amp; Common Mistakes
                     </h2>
                     <p className="mt-2 w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                        Keep expectations grounded: <code>llms.txt</code> is an emerging Markdown convention—not a Google ranking
-                        factor and not a guarantee of ChatGPT or Perplexity citations. Its clearest practical value today is
-                        giving AI coding assistants and documentation agents a clean, low-token index, while{' '}
-                        <code>robots.txt</code> and edge WAF rules manage crawler access (remember that <code>robots.txt</code>{' '}
-                        is voluntary; server logs are the only proof of enforcement). Avoid these six common mistakes:
+                        Keep expectations grounded: <code>llms.txt</code> is an emerging Markdown convention. It is not a
+                        Google ranking factor, and it does not guarantee citations in ChatGPT or Perplexity. Its clearest value
+                        today is giving AI coding assistants and documentation agents a clean, low-token index, while{' '}
+                        <code>robots.txt</code> and edge WAF rules manage crawler access (and <code>robots.txt</code> is
+                        voluntary, so server logs are the only proof of enforcement). Avoid these six common mistakes:
                     </p>
                 </div>
 
@@ -927,8 +884,9 @@ Disallow: /`}</pre>
                             <span>Missing UTF-8 Headers on /llms.txt</span>
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            <strong>Issue:</strong> Serving <code>/llms.txt</code> without UTF-8 headers or CORS can break
-                            browser-based AI tools and IDE extensions.
+                            <strong>Issue:</strong> If <code>/llms.txt</code> is sent without a UTF-8 charset, or comes back
+                            as a web page instead of text, some tools may misread it. <em>Check my site</em> reports the
+                            content type it finds.
                             <br />
                             <strong>Fix:</strong> Use Tab 5’s Next.js <code>route.ts</code> or Cloudflare/Nginx headers to serve{' '}
                             <code>text/plain; charset=utf-8</code>.

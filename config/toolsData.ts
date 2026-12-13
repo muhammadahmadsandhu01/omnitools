@@ -222,6 +222,9 @@ export const tools: Tool[] = [
     name: 'Precious Metals & Scrap Gold Melt Value Calculator',
     slug: 'precious-metals',
     categoryId: 'finance',
+    processingMode: 'hybrid',
+    processingNotice:
+      'All melt calculations run in your browser. Live spot prices and historical metal charts are fetched via our server API.',
     description:
       'Calculate Gold, Silver, Platinum & Palladium melt values across 32 currencies and 9 weight units, with multi-item scrap lots, custom spot overrides, and dealer or pawn payout tiers.',
     isPopular: true,
@@ -1015,6 +1018,9 @@ export const tools: Tool[] = [
     name: 'Currency & Crypto Converter with Bank Spread & Fee Simulator',
     slug: 'crypto-converter',
     categoryId: 'finance',
+    processingMode: 'hybrid',
+    processingNotice:
+      'Spread, fee, and conversion math run in your browser. Live exchange rates are fetched via our server API.',
     description:
       'Convert 160+ world fiat currencies and 8 major cryptocurrencies at ECB and CoinGecko mid-market exchange rates, with a bank spread and fixed wire fee simulator plus 30-day fiat FX charts.',
     isPopular: true,
@@ -3164,6 +3170,9 @@ export const tools: Tool[] = [
     name: 'Meta Tag, Open Graph & Next.js Metadata Generator + SEO Auditor',
     slug: 'meta-generator',
     categoryId: 'seo',
+    processingMode: 'hybrid',
+    processingNotice:
+      'Meta tag editing and HTML paste run in your browser. Live URL SEO auditing sends only the URL you enter to our server.',
     description:
       'Author HTML meta tags, Open Graph markup, Twitter/X Cards, and typed Next.js App Router Metadata objects with 6 live SERP/social previews and a built-in 0–100 URL & HTML SEO Auditor.',
     isPopular: true,

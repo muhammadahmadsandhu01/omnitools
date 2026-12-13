@@ -3,15 +3,19 @@
  *
  * Security controls:
  * - SSRF guard (`validatePublicFetchUrl`) on the initial URL and on EVERY redirect hop (max 3 hops).
- * - Strict 8s per-fetch timeout, 1.5 MB response byte cap, content-type enforcement, per-IP rate limit,
- *   5-minute Cache-Control / edge cache, zero remote-content logging, and full URL/text sanitization.
+ * - Strict 8s per-fetch timeout covering both headers AND body streaming, 1.5 MB response byte cap,
+ *   content-type enforcement, Cloudflare WAF Rate Limiting as primary production layer (rule expression:
+ *   `(http.request.uri.path eq "/api/llms-inspect" and http.request.method eq "POST")`, 20 requests / 60s
+ *   per IP, action: Block HTTP 429; bounded in-isolate Map kept strictly as fallback), zero remote-content
+ *   logging, and full URL/text sanitization.
  * - Same-host self-fetch guard (prevents Cloudflare Workers same-zone HTTP 522 subrequest loops).
- * - DNS-rebinding / runtime limitation (documented): Cloudflare Workers / Web Fetch API does not expose
- *   low-level DNS resolution (`dns.lookup`) prior to `fetch()`, so hostnames that resolve dynamically to
- *   private IPs (such as `127.0.0.1.nip.io` or DNS-rebinding domains) cannot be resolved-then-checked inside
- *   the Worker isolate itself. In production on Cloudflare Workers, Cloudflare's egress network layer blocks
- *   requests to RFC 1918 / loopback / link-local / cloud metadata IPs at the network boundary, and literal
- *   private IPv4/IPv6/decimal/hex/octal/localhost hostnames are rejected in `validatePublicFetchUrl`.
+ * - Validate mode is never cached (`Cache-Control: no-store, max-age=0`); POST responses never send
+ *   `Cache-Control: public`.
+ * - DNS-based hostname limitation (documented): Edge runtimes using the Web Fetch API do not expose
+ *   pre-connect DNS resolution (`dns.lookup`). Literal private/loopback/link-local/metadata IPv4/IPv6
+ *   addresses and `localhost` hostnames are rejected in `validatePublicFetchUrl`, but public hostnames
+ *   that dynamically resolve via DNS to private IPs (such as `127.0.0.1.nip.io` or DNS-rebinding domains)
+ *   cannot be pre-resolved or verified in application code before `fetch()`.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import {
@@ -37,20 +41,85 @@ import {
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
-const CACHE_TTL_SECONDS = 300; // ~5 minutes
+const MAX_RATE_LIMIT_ENTRIES = 1_000;
+const DRAFT_CACHE_TTL_SECONDS = 120; // Short internal edge cache for draft mode only
 const MAX_CHILD_SITEMAPS = 5;
 const MAX_SITEMAP_CANDIDATES = 500;
 const MAX_ENRICHED_PAGES = 20;
 const ENRICH_CONCURRENCY = 5;
 const MAX_LINK_REACHABILITY_CHECKS = 10;
 
-// In-isolate fallback rate limiter (paired with optional Cloudflare KV or WAF Rate Limiting in production)
+// Common multi-part public suffixes for registrable-domain comparison (same-site link probing)
+const MULTI_PART_PUBLIC_SUFFIXES = new Set([
+  'co.uk',
+  'org.uk',
+  'ac.uk',
+  'gov.uk',
+  'com.au',
+  'net.au',
+  'org.au',
+  'co.nz',
+  'co.jp',
+  'ne.jp',
+  'or.jp',
+  'com.br',
+  'com.mx',
+  'com.ar',
+  'co.za',
+  'com.pk',
+  'co.in',
+  'com.sg',
+  'com.hk',
+  'com.tw',
+  'co.kr',
+  'com.tr',
+  'com.cn',
+]);
+
+// Bounded in-isolate fallback rate limiter.
+// Primary production enforcement should be a Cloudflare WAF Rate Limiting rule (or KV/Durable Object binding).
 const isolateRateMap = new Map<string, { count: number; resetAt: number }>();
 
-function checkIsolateRateLimit(ip: string): boolean {
-  const now = Date.now();
+export function _resetIsolateRateLimitForTests(): void {
+  isolateRateMap.clear();
+}
+
+export function _getIsolateRateLimitSizeForTests(): number {
+  return isolateRateMap.size;
+}
+
+export function resolveClientIp(request: NextRequest): string {
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+
+  // Never trust x-forwarded-for in production when cf-connecting-ip is absent
+  if (process.env.NODE_ENV !== 'production') {
+    const xff = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+    if (xff) return xff;
+  }
+
+  return 'unknown-edge-client';
+}
+
+export function checkIsolateRateLimit(ip: string, now: number = Date.now()): boolean {
+  // Prune expired entries whenever map grows
+  if (isolateRateMap.size >= Math.floor(MAX_RATE_LIMIT_ENTRIES / 2)) {
+    for (const [key, entry] of isolateRateMap.entries()) {
+      if (entry.resetAt <= now) {
+        isolateRateMap.delete(key);
+      }
+    }
+  }
+
   const entry = isolateRateMap.get(ip);
   if (!entry || entry.resetAt <= now) {
+    // Enforce hard upper bound to prevent unbounded memory growth
+    if (isolateRateMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+      const oldestKey = isolateRateMap.keys().next().value;
+      if (oldestKey !== undefined) {
+        isolateRateMap.delete(oldestKey);
+      }
+    }
     isolateRateMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
     return true;
   }
@@ -69,44 +138,294 @@ function normalizeHostForSelfCheck(host: string): string {
     .replace(/^www\./, '');
 }
 
-function decodeHtmlEntities(str: string): string {
-  return str
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
+export function getRegistrableDomain(hostname: string): string {
+  const clean = hostname.trim().toLowerCase().replace(/\.$/, '');
+  const parts = clean.split('.').filter(Boolean);
+  if (parts.length <= 2) return clean;
+  const lastTwo = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;
+  if (MULTI_PART_PUBLIC_SUFFIXES.has(lastTwo) && parts.length >= 3) {
+    return `${parts[parts.length - 3]}.${lastTwo}`;
+  }
+  return lastTwo;
+}
+
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: '\u2019',
+  lsquo: '\u2018',
+  rdquo: '\u201D',
+  ldquo: '\u201C',
+  ndash: '\u2013',
+  mdash: '\u2014',
+  hellip: '\u2026',
+  copy: '\u00A9',
+  reg: '\u00AE',
+  trade: '\u2122',
+};
+
+/**
+ * Single-pass HTML entity decoder (never double-decodes).
+ * Supports numeric decimal (&#8211; &#10;), hex (&#x27;), and common named entities.
+ * Control characters (e.g. &#10;, &#13;, &#9;) are normalized to spaces and whitespace is collapsed.
+ */
+export function decodeHtmlEntities(str: string): string {
+  const decoded = str.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|([a-zA-Z]+));/g, (match, hex, dec, named) => {
+    if (hex || dec) {
+      const cp = hex ? Number.parseInt(hex, 16) : Number.parseInt(dec, 10);
+      if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff) return match;
+      // Surrogate range is invalid in UTF-16 code points
+      if (cp >= 0xd800 && cp <= 0xdfff) return ' ';
+      // Normalize ASCII/C1 control characters (including &#10;, &#13;, &#9;) to a space
+      if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f)) return ' ';
+      try {
+        return String.fromCodePoint(cp);
+      } catch {
+        return ' ';
+      }
+    }
+    if (named) {
+      const key = named.toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, key)) {
+        return NAMED_HTML_ENTITIES[key];
+      }
+    }
+    return match;
+  });
+
+  return decoded
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function extractMetaRefreshTarget(html: string): string | null {
-  const refreshMatch =
-    html.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*url=([^"'\s;>]+)[^"']*["']/i) ||
-    html.match(/<meta[^>]+content=["'][^"']*url=([^"'\s;>]+)[^"']*["'][^>]+http-equiv=["']?refresh["']?/i);
-  if (!refreshMatch) return null;
-  const raw = decodeHtmlEntities(refreshMatch[1]).replace(/^['"]|['"]$/g, '').trim();
-  return raw || null;
+/**
+ * Strips markdown link/image syntax (`[label](url)` -> `label`) from untrusted remote descriptions/summaries.
+ */
+export function stripMarkdownLinks(str: string): string {
+  return str
+    .replace(/!?\[([^\]]*)\]\((?:[^()\\]|\\.)*\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-function extractPageMeta(html: string): { title: string; description: string; links: string[] } {
-  const titleMatch =
-    html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) ||
-    html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  const title = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, '')) : '';
+const GENERIC_TITLE_SEGMENTS = new Set([
+  'home',
+  'homepage',
+  'welcome',
+  'official site',
+  'official website',
+  'docs',
+  'documentation',
+  'pricing',
+  'getting started',
+  'blog',
+  'about',
+  'about us',
+  'overview',
+  'index',
+  'start',
+  'introduction',
+  'help',
+  'support',
+]);
 
-  const descMatch =
-    html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i) ||
-    html.match(/<meta[^>]+content=["']([\s\S]*?)["'][^>]+name=["']description["']/i) ||
-    html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([\s\S]*?)["']/i);
-  const description = descMatch ? decodeHtmlEntities(descMatch[1]) : '';
+function capitalizeHostnameLabel(hostname?: string): string {
+  if (!hostname) return '';
+  const base = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./, '')
+    .split('.')[0];
+  if (!base) return '';
+  return base
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('-');
+}
+
+/**
+ * Extracts the brand/site name from a page `<title>` by splitting on `" | "`, `" - "`, `" – "`, `" — "`
+ * (or `|`), scoring each segment against the site's hostname label and penalizing generic page titles
+ * (`Home`, `Pricing`, `Docs`, `Getting Started`, etc.). Picks the best non-generic segment, or falls back
+ * to the capitalised hostname label. Never splits on bare hyphens inside hyphenated brand names.
+ */
+export function extractBrandSiteTitle(rawTitle: string, hostname?: string): string {
+  const cleaned = decodeHtmlEntities(rawTitle);
+  const hostFallback = capitalizeHostnameLabel(hostname);
+  if (!cleaned) return hostFallback;
+
+  const segments = cleaned
+    .split(/(?:\s*\|\s*|\s+[-–—]\s+)/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (segments.length === 0) return hostFallback;
+
+  const hostLabel = (hostname || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./, '')
+    .split('.')[0]
+    .replace(/[^a-z0-9]/g, '');
+
+  let bestSegment = '';
+  let bestScore = -Infinity;
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const segLower = seg.toLowerCase();
+    const isGeneric = GENERIC_TITLE_SEGMENTS.has(segLower);
+    if (isGeneric) continue;
+
+    let score = 10;
+    const segAlnum = segLower.replace(/[^a-z0-9]/g, '');
+
+    if (hostLabel.length >= 2 && segAlnum.length >= 2) {
+      if (segAlnum === hostLabel) {
+        score += 20;
+      } else if (segAlnum.includes(hostLabel) || hostLabel.includes(segAlnum)) {
+        score += 14;
+      } else {
+        // Shared letter overlap with hostname label
+        const hostChars = new Set(hostLabel.split(''));
+        let shared = 0;
+        for (const ch of new Set(segAlnum.split(''))) {
+          if (hostChars.has(ch)) shared += 1;
+        }
+        const ratio = shared / Math.max(1, hostChars.size);
+        if (ratio >= 0.6) score += 5;
+      }
+    }
+
+    // Prefer concise brand names and preserve slight preference for earlier segments on exact tie
+    if (seg.length >= 2 && seg.length <= 40) score += 2;
+    score -= i * 0.1;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestSegment = seg;
+    }
+  }
+
+  return bestSegment || hostFallback || segments[0];
+}
+
+/**
+ * Quote-aware HTML tag tokenizer: scans for `<tagName ...>` while respecting single- and double-quoted
+ * attribute values so a literal `>` inside `content="..."` or `content='...'` does not prematurely end the tag.
+ */
+export function extractHtmlTags(html: string, tagName: string, limit = 200): string[] {
+  const tags: string[] = [];
+  const lower = html.toLowerCase();
+  const needle = `<${tagName.toLowerCase()}`;
+  let pos = 0;
+
+  while (pos < html.length && tags.length < limit) {
+    const start = lower.indexOf(needle, pos);
+    if (start === -1) break;
+    const afterName = html[start + needle.length];
+    if (afterName && !/[\s/>]/.test(afterName)) {
+      pos = start + needle.length;
+      continue;
+    }
+
+    let i = start + needle.length;
+    let quote: '"' | "'" | null = null;
+    while (i < html.length) {
+      const ch = html[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        tags.push(html.slice(start, i + 1));
+        i += 1;
+        break;
+      }
+      i += 1;
+    }
+    pos = i;
+  }
+
+  return tags;
+}
+
+function parseTagAttributes(tagText: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  // Separate patterns for double-quoted, single-quoted, and unquoted attribute values
+  // so apostrophes inside "...", double quotes inside '...', and literal `>` inside quotes are preserved intact.
+  const attrRegex = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+  let m: RegExpExecArray | null;
+  while ((m = attrRegex.exec(tagText)) !== null) {
+    const name = m[1].toLowerCase();
+    const val = m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : (m[4] ?? '');
+    attrs[name] = val;
+  }
+  return attrs;
+}
+
+function extractMetaRefreshTarget(html: string): string | null {
+  for (const tag of extractHtmlTags(html, 'meta', 100)) {
+    const attrs = parseTagAttributes(tag);
+    if (attrs['http-equiv']?.toLowerCase() === 'refresh' && attrs.content) {
+      const urlMatch = attrs.content.match(/url\s*=\s*['"]?([^'"\s;]+)['"]?/i);
+      if (urlMatch && urlMatch[1]) {
+        const raw = decodeHtmlEntities(urlMatch[1]).trim();
+        if (raw) return raw;
+      }
+    }
+  }
+  return null;
+}
+
+export function extractPageMeta(html: string): { title: string; description: string; links: string[] } {
+  let metaDescription = '';
+  let ogDescription = '';
+  let twitterDescription = '';
+  let ogTitle = '';
+
+  for (const tag of extractHtmlTags(html, 'meta', 200)) {
+    const attrs = parseTagAttributes(tag);
+    const content = attrs.content;
+    if (content === undefined) continue;
+    const name = attrs.name?.toLowerCase();
+    const prop = attrs.property?.toLowerCase();
+
+    if (name === 'description' && !metaDescription) {
+      metaDescription = content;
+    } else if ((prop === 'og:description' || name === 'og:description') && !ogDescription) {
+      ogDescription = content;
+    } else if (name === 'twitter:description' && !twitterDescription) {
+      twitterDescription = content;
+    } else if ((prop === 'og:title' || name === 'og:title') && !ogTitle) {
+      ogTitle = content;
+    }
+  }
+
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const rawTitle = titleMatch
+    ? titleMatch[1].replace(/<[^>]+>/g, '')
+    : ogTitle || (h1Match ? h1Match[1].replace(/<[^>]+>/g, '') : '');
+  const title = stripMarkdownLinks(decodeHtmlEntities(rawTitle));
+
+  const rawDescription = metaDescription || ogDescription || twitterDescription;
+  const description = stripMarkdownLinks(decodeHtmlEntities(rawDescription));
 
   const links: string[] = [];
-  const hrefRegex = /<a\b[^>]*href=["']([^"'#]+)["']/gi;
-  let m: RegExpExecArray | null;
-  while ((m = hrefRegex.exec(html)) !== null && links.length < 100) {
-    links.push(m[1].trim());
+  for (const tag of extractHtmlTags(html, 'a', 150)) {
+    if (links.length >= 100) break;
+    const attrs = parseTagAttributes(tag);
+    const href = attrs.href?.trim();
+    if (href && !href.startsWith('#')) {
+      links.push(href);
+    }
   }
 
   return { title, description, links };
@@ -163,33 +482,30 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-export async function POST(request: NextRequest) {
-  const clientIp =
-    request.headers.get('cf-connecting-ip') ||
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    'unknown';
+export async function POST(request: NextRequest, fetchImpl: typeof fetch = fetch) {
+  const clientIp = resolveClientIp(request);
 
   if (!checkIsolateRateLimit(clientIp)) {
     return NextResponse.json(
       { error: { code: 'rate-limited', message: 'Too many requests. Please wait a minute and try again.' } },
-      { status: 429 }
+      { status: 429, headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   }
 
-  let body: { url?: string; mode?: string };
+  let body: { url?: string; mode?: string; bypassCache?: boolean };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json(
       { error: { code: 'invalid-url', message: 'Invalid JSON request body.' } },
-      { status: 400 }
+      { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   }
 
   if (body.mode !== undefined && body.mode !== 'draft' && body.mode !== 'validate') {
     return NextResponse.json(
       { error: { code: 'invalid-mode', message: 'Invalid inspection mode. Expected "draft" or "validate".' } },
-      { status: 400 }
+      { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   }
 
@@ -200,9 +516,15 @@ export async function POST(request: NextRequest) {
     originUrl = validatePublicFetchUrl(body.url || '');
   } catch (err) {
     if (err instanceof LlmsInspectError) {
-      return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.statusCode });
+      return NextResponse.json(
+        { error: { code: err.code, message: err.message } },
+        { status: err.statusCode, headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
     }
-    return NextResponse.json({ error: { code: 'invalid-url', message: 'Invalid URL.' } }, { status: 400 });
+    return NextResponse.json(
+      { error: { code: 'invalid-url', message: 'Invalid URL.' } },
+      { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    );
   }
 
   // Prevent Cloudflare Workers same-zone subrequest loop (HTTP 522) when inspecting the tool's own host
@@ -218,16 +540,20 @@ export async function POST(request: NextRequest) {
             'Live URL inspection cannot fetch the same host it runs on (Cloudflare Workers blocks same-zone subrequests). Paste your sitemap, HTML, or llms.txt directly in Paste/Upload mode instead.',
         },
       },
-      { status: 400 }
+      { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   }
 
   const baseOrigin = `${originUrl.protocol}//${originUrl.host}`;
   // Log hostname only for metrics — never log or store fetched content
-  const cacheKeyUrl = `https://cache.kivarotools.internal/api/llms-inspect?mode=${mode}&host=${encodeURIComponent(baseOrigin)}`;
+  const cacheKeyUrl = `https://cache.kivarotools.internal/api/llms-inspect?mode=draft&host=${encodeURIComponent(baseOrigin)}`;
 
-  // Check Cloudflare Edge Cache (~5 min TTL) when available
-  const edgeCache = typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
+  // Only draft mode may use short internal edge caching; validate mode is NEVER cached.
+  const edgeCache =
+    mode === 'draft' && !body.bypassCache && typeof caches !== 'undefined'
+      ? (caches as unknown as { default?: Cache }).default
+      : undefined;
+
   if (edgeCache) {
     const cached = await edgeCache.match(cacheKeyUrl);
     if (cached) {
@@ -239,31 +565,45 @@ export async function POST(request: NextRequest) {
     let payload: unknown;
 
     if (mode === 'draft') {
-      payload = await handleDraftMode(baseOrigin, originUrl.hostname);
+      payload = await handleDraftMode(baseOrigin, originUrl.hostname, fetchImpl);
     } else {
-      payload = await handleValidateMode(baseOrigin);
+      payload = await handleValidateMode(baseOrigin, fetchImpl);
     }
+
+    // Never send `Cache-Control: public` on a POST response.
+    // Validate mode strictly uses `no-store, max-age=0`; draft mode uses `private, no-store` on HTTP response.
+    const responseHeaders: Record<string, string> = {
+      'Cache-Control': mode === 'validate' ? 'no-store, max-age=0' : 'private, no-store',
+      'X-Kivaro-Inspect-Host': originUrl.hostname,
+    };
 
     const response = NextResponse.json(payload, {
       status: 200,
-      headers: {
-        'Cache-Control': `public, max-age=${CACHE_TTL_SECONDS}`,
-        'X-Kivaro-Inspect-Host': originUrl.hostname,
-      },
+      headers: responseHeaders,
     });
 
-    if (edgeCache) {
-      await edgeCache.put(cacheKeyUrl, response.clone()).catch(() => {});
+    if (edgeCache && mode === 'draft') {
+      const cacheableCopy = NextResponse.json(payload, {
+        status: 200,
+        headers: {
+          'Cache-Control': `private, max-age=${DRAFT_CACHE_TTL_SECONDS}`,
+          'X-Kivaro-Inspect-Host': originUrl.hostname,
+        },
+      });
+      await edgeCache.put(cacheKeyUrl, cacheableCopy).catch(() => {});
     }
 
     return response;
   } catch (err) {
     if (err instanceof LlmsInspectError) {
-      return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.statusCode });
+      return NextResponse.json(
+        { error: { code: err.code, message: err.message } },
+        { status: err.statusCode, headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
     }
     return NextResponse.json(
       { error: { code: 'network-error', message: 'Failed to inspect the target website.' } },
-      { status: 502 }
+      { status: 502, headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   }
 }
@@ -302,9 +642,9 @@ export async function handleDraftMode(
       }
 
       if (meta.title) {
-        siteTitle = sanitizeSingleLineText(meta.title.split(/[|\-–—]/)[0], 120) || siteTitle;
+        siteTitle = sanitizeSingleLineText(extractBrandSiteTitle(meta.title, hostname), 120) || siteTitle;
       }
-      siteDescription = sanitizeSummaryBlockquote(meta.description, 360);
+      siteDescription = sanitizeSummaryBlockquote(stripMarkdownLinks(meta.description), 360);
 
       for (const href of meta.links) {
         try {
@@ -408,7 +748,7 @@ export async function handleDraftMode(
     const section = sanitizeSingleLineText(classifyUrlIntoLlmsSection(cand.url), 80) || 'Core Documentation';
     const fallbackTitle = new URL(cand.url).pathname.split('/').filter(Boolean).pop() || siteTitle;
     const finalTitle = sanitizeSingleLineText(title || fallbackTitle.replace(/[-_]+/g, ' '), 120) || 'Page';
-    const safeDesc = sanitizeSingleLineText(description, 300);
+    const safeDesc = sanitizeSingleLineText(stripMarkdownLinks(description), 300);
     const safeUrl = sanitizeSafeHttpUrl(cand.url);
 
     const item: LlmsLinkItem & { suggestionReason: string } = {
@@ -468,7 +808,14 @@ export async function handleValidateMode(baseOrigin: string, fetchImpl: typeof f
 
   let parsed = null;
   let validation = null;
-  let linkChecks: { url: string; status: number | null; ok: boolean; error?: string }[] = [];
+  let linkChecks: {
+    url: string;
+    status: number | null;
+    ok: boolean;
+    skipped?: boolean;
+    reason?: string;
+    error?: string;
+  }[] = [];
   let rfc9309 = null;
   let blockedAiSearchBots: string[] = [];
 
@@ -502,20 +849,43 @@ export async function handleValidateMode(baseOrigin: string, fetchImpl: typeof f
 
     validation = validateGeoWorkspace(ws);
 
-    // Check reachability for up to 10 links (labeled clearly in UI)
+    // Check reachability for up to 10 links — probe ONLY links on the same registrable domain
+    const baseRegistrableDomain = getRegistrableDomain(new URL(baseOrigin).hostname);
     const linksToCheck = parsed.links.slice(0, MAX_LINK_REACHABILITY_CHECKS);
     linkChecks = await runWithConcurrency(linksToCheck, ENRICH_CONCURRENCY, async (item) => {
+      let targetUrl: URL;
       try {
-        const target = /^https?:\/\//i.test(item.url) ? item.url : new URL(item.url, baseOrigin).toString();
-        const r = await safeFetchPublicText(target, fetchImpl, {
+        const targetStr = /^https?:\/\//i.test(item.url) ? item.url : new URL(item.url, baseOrigin).toString();
+        targetUrl = new URL(targetStr);
+      } catch {
+        return {
+          url: item.url,
+          status: null,
+          ok: false,
+          error: 'invalid-url',
+        };
+      }
+
+      if (getRegistrableDomain(targetUrl.hostname) !== baseRegistrableDomain) {
+        return {
+          url: targetUrl.toString(),
+          status: null,
+          ok: false,
+          skipped: true,
+          reason: 'not checked (other domain)',
+        };
+      }
+
+      try {
+        const r = await safeFetchPublicText(targetUrl.toString(), fetchImpl, {
           timeoutMs: 5_000,
           maxBytes: 65_536,
           requireAllowedContentType: false,
         });
-        return { url: target, status: r.status, ok: r.status >= 200 && r.status < 400 };
+        return { url: targetUrl.toString(), status: r.status, ok: r.status >= 200 && r.status < 400 };
       } catch (err) {
         return {
-          url: item.url,
+          url: targetUrl.toString(),
           status: null,
           ok: false,
           error: err instanceof LlmsInspectError ? err.code : 'network-error',

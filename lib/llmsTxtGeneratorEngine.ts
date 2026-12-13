@@ -4269,117 +4269,173 @@ export async function safeFetchPublicText(
 
   while (true) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+    let rejectOnTimeout: ((err: Error) => void) | null = null;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      rejectOnTimeout = reject;
+    });
+    // Prevent unhandled rejection if timeout fires while nothing is awaiting timeoutPromise
+    timeoutPromise.catch(() => {});
 
-    let res: Response;
+    const timeoutError = () =>
+      new LlmsInspectError('timeout', `Request timed out after ${Math.max(1, Math.round(timeoutMs / 1000))}s.`, 504);
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (rejectOnTimeout) {
+        rejectOnTimeout(timeoutError());
+      }
+      controller.abort();
+      if (activeReader) {
+        activeReader.cancel().catch(() => {});
+      }
+    }, timeoutMs);
+
     try {
-      res = await fetchImpl(currentUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: {
-          'User-Agent': KIVARO_BOT_USER_AGENT,
-          Accept: 'text/markdown, text/plain, text/html, application/xml, text/xml;q=0.9, */*;q=0.1',
-        },
-      });
-    } catch (err) {
-      clearTimeout(timer);
-      if (err instanceof Error && err.name === 'AbortError') {
-        throw new LlmsInspectError('timeout', `Request timed out after ${Math.round(timeoutMs / 1000)}s.`, 504);
+      let res: Response;
+      try {
+        res = await Promise.race([
+          fetchImpl(currentUrl, {
+            method: 'GET',
+            redirect: 'manual',
+            signal: controller.signal,
+            headers: {
+              'User-Agent': KIVARO_BOT_USER_AGENT,
+              Accept: 'text/markdown, text/plain, text/html, application/xml, text/xml;q=0.9, */*;q=0.1',
+            },
+          }),
+          timeoutPromise,
+        ]);
+      } catch (err) {
+        if (err instanceof LlmsInspectError) throw err;
+        if (timedOut || (err instanceof Error && err.name === 'AbortError')) {
+          throw timeoutError();
+        }
+        throw new LlmsInspectError('network-error', 'Could not reach the remote host.', 502);
       }
-      throw new LlmsInspectError('network-error', 'Could not reach the remote host.', 502);
-    } finally {
-      clearTimeout(timer);
-    }
 
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location');
-      if (!location) {
-        throw new LlmsInspectError('network-error', 'Redirect response missing Location header.', 502);
-      }
-      redirects += 1;
-      if (redirects > maxRedirects) {
-        throw new LlmsInspectError(
-          'too-many-redirects',
-          `Exceeded maximum of ${maxRedirects} redirects.`,
-          400
-        );
-      }
-      const nextUrl = new URL(location, currentUrl).toString();
-      currentUrl = validatePublicFetchUrl(nextUrl).toString();
-      continue;
-    }
-
-    const contentType = res.headers.get('content-type') || '';
-    if (res.status >= 200 && res.status < 300 && requireAllowedContentType && !isAllowedContentType(contentType)) {
-      throw new LlmsInspectError(
-        'unsupported-content-type',
-        `Unsupported content type "${contentType.split(';')[0] || 'unknown'}".`,
-        415
-      );
-    }
-
-    const contentLengthHeader = res.headers.get('content-length');
-    if (contentLengthHeader && Number.parseInt(contentLengthHeader, 10) > maxBytes) {
-      throw new LlmsInspectError(
-        'too-large',
-        `Response exceeds maximum allowed size (${(maxBytes / 1024 / 1024).toFixed(1)} MB).`,
-        413
-      );
-    }
-
-    // Stream-read with strict byte cap
-    const reader = res.body?.getReader();
-    let bytes: Uint8Array;
-    if (reader) {
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        total += value.byteLength;
-        if (total > maxBytes) {
-          await reader.cancel().catch(() => {});
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location) {
+          throw new LlmsInspectError('network-error', 'Redirect response missing Location header.', 502);
+        }
+        redirects += 1;
+        if (redirects > maxRedirects) {
           throw new LlmsInspectError(
-            'too-large',
-            `Response exceeds maximum allowed size (${(maxBytes / 1024 / 1024).toFixed(1)} MB).`,
-            413
+            'too-many-redirects',
+            `Exceeded maximum of ${maxRedirects} redirects.`,
+            400
           );
         }
-        chunks.push(value);
+        const nextUrl = new URL(location, currentUrl).toString();
+        currentUrl = validatePublicFetchUrl(nextUrl).toString();
+        continue;
       }
-      bytes = new Uint8Array(total);
-      let offset = 0;
-      for (const c of chunks) {
-        bytes.set(c, offset);
-        offset += c.byteLength;
+
+      const contentType = res.headers.get('content-type') || '';
+      if (res.status >= 200 && res.status < 300 && requireAllowedContentType && !isAllowedContentType(contentType)) {
+        throw new LlmsInspectError(
+          'unsupported-content-type',
+          `Unsupported content type "${contentType.split(';')[0] || 'unknown'}".`,
+          415
+        );
       }
-    } else {
-      const text = await res.text();
-      bytes = new TextEncoder().encode(text);
-      if (bytes.byteLength > maxBytes) {
+
+      const contentLengthHeader = res.headers.get('content-length');
+      if (contentLengthHeader && Number.parseInt(contentLengthHeader, 10) > maxBytes) {
         throw new LlmsInspectError(
           'too-large',
           `Response exceeds maximum allowed size (${(maxBytes / 1024 / 1024).toFixed(1)} MB).`,
           413
         );
       }
+
+      // Stream-read with strict byte cap AND active timeout coverage across the full body read
+      const reader = res.body?.getReader();
+      let bytes: Uint8Array;
+      if (reader) {
+        activeReader = reader;
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        while (true) {
+          if (timedOut) {
+            await reader.cancel().catch(() => {});
+            throw timeoutError();
+          }
+          let readResult: ReadableStreamReadResult<Uint8Array>;
+          try {
+            readResult = await Promise.race([reader.read(), timeoutPromise]);
+          } catch (err) {
+            await reader.cancel().catch(() => {});
+            if (err instanceof LlmsInspectError) throw err;
+            if (timedOut || (err instanceof Error && err.name === 'AbortError')) {
+              throw timeoutError();
+            }
+            throw new LlmsInspectError('network-error', 'Failed while reading remote response body.', 502);
+          }
+          if (timedOut) {
+            await reader.cancel().catch(() => {});
+            throw timeoutError();
+          }
+          const { done, value } = readResult;
+          if (done) break;
+          if (!value) continue;
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => {});
+            throw new LlmsInspectError(
+              'too-large',
+              `Response exceeds maximum allowed size (${(maxBytes / 1024 / 1024).toFixed(1)} MB).`,
+              413
+            );
+          }
+          chunks.push(value);
+        }
+        bytes = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+          bytes.set(c, offset);
+          offset += c.byteLength;
+        }
+      } else {
+        let text: string;
+        try {
+          text = await Promise.race([res.text(), timeoutPromise]);
+        } catch (err) {
+          if (err instanceof LlmsInspectError) throw err;
+          if (timedOut || (err instanceof Error && err.name === 'AbortError')) {
+            throw timeoutError();
+          }
+          throw new LlmsInspectError('network-error', 'Failed while reading remote response body.', 502);
+        }
+        bytes = new TextEncoder().encode(text);
+        if (bytes.byteLength > maxBytes) {
+          throw new LlmsInspectError(
+            'too-large',
+            `Response exceeds maximum allowed size (${(maxBytes / 1024 / 1024).toFixed(1)} MB).`,
+            413
+          );
+        }
+      }
+
+      const hasUtf8Bom =
+        bytes.byteLength >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+      const body = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+
+      return {
+        finalUrl: currentUrl,
+        status: res.status,
+        redirects,
+        contentType,
+        byteLength: bytes.byteLength,
+        hasUtf8Bom,
+        body,
+      };
+    } finally {
+      clearTimeout(timer);
+      activeReader = null;
     }
-
-    const hasUtf8Bom =
-      bytes.byteLength >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-    const body = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-
-    return {
-      finalUrl: currentUrl,
-      status: res.status,
-      redirects,
-      contentType,
-      byteLength: bytes.byteLength,
-      hasUtf8Bom,
-      body,
-    };
   }
 }
 // END OF FILE: lib/llmsInspectGuard.ts

@@ -138,8 +138,11 @@ export interface LiveValidateResponse {
     title?: string;
     status: number | null;
     ok: boolean;
+    skipped?: boolean;
+    reason?: string;
     error?: string;
   }>;
+  linkCheckLimit?: number;
   totalLinksFound?: number;
   parsedWorkspace?: Partial<GeoWorkspaceState>;
   cached?: boolean;
@@ -541,6 +544,9 @@ export function useLlmsWorkspace() {
     [workspace, isSampleData, activeSampleId],
   );
 
+  // Track last Auto-fill host so re-running Auto-fill on the same host sends bypassCache: true
+  const lastAutoFillHostRef = useRef<string | null>(null);
+
   // Phase 5 live inspect endpoint call
   const runLiveInspect = useCallback(
     async (rawUrl: string, mode: 'draft' | 'validate'): Promise<LiveDraftResponse | LiveValidateResponse | null> => {
@@ -551,6 +557,19 @@ export function useLlmsWorkspace() {
         return null;
       }
 
+      let bypassCache = false;
+      if (mode === 'draft') {
+        try {
+          const targetHost = new URL(normalized).host.toLowerCase();
+          if (lastAutoFillHostRef.current === targetHost) {
+            bypassCache = true;
+          }
+          lastAutoFillHostRef.current = targetHost;
+        } catch {
+          // Ignore host parse error
+        }
+      }
+
       setErrorMessage(null);
       setLiveLoading(mode);
       trackLlmsEvent(mode === 'draft' ? 'auto_fill_requested' : 'live_check_requested');
@@ -559,7 +578,7 @@ export function useLlmsWorkspace() {
         const res = await fetch('/api/llms-inspect', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: normalized, mode }),
+          body: JSON.stringify(bypassCache ? { url: normalized, mode, bypassCache: true } : { url: normalized, mode }),
         });
         const data = (await res.json()) as {
           error?: string | { code?: string; message?: string };
@@ -1930,10 +1949,32 @@ function SimpleFlow({
                   <p>Content-Type: {liveValidateResult.llmsTxt.contentType || '(none)'}</p>
                   <p>Total links parsed: {liveValidateResult.totalLinksFound ?? 0}</p>
                   <p>
-                    Sampled link reachability:{' '}
+                    Sampled link reachability (up to {liveValidateResult.linkCheckLimit ?? 10} links, same domain only):{' '}
                     {liveValidateResult.linkChecks?.filter((c) => c.ok).length ?? 0} /{' '}
-                    {liveValidateResult.linkChecks?.length ?? 0} OK
+                    {liveValidateResult.linkChecks?.filter((c) => !c.skipped).length ?? 0} OK
+                    {(liveValidateResult.linkChecks?.filter((c) => c.skipped).length ?? 0) > 0 && (
+                      <>
+                        {' '}
+                        ({liveValidateResult.linkChecks?.filter((c) => c.skipped).length} not checked — other domain)
+                      </>
+                    )}
                   </p>
+                  {liveValidateResult.linkChecks && liveValidateResult.linkChecks.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 pl-4 list-disc">
+                      {liveValidateResult.linkChecks.map((chk) => (
+                        <li key={chk.url} className="truncate">
+                          {chk.url} —{' '}
+                          {chk.skipped
+                            ? chk.reason || 'not checked (other domain)'
+                            : chk.ok
+                            ? `HTTP ${chk.status}`
+                            : chk.status
+                            ? `HTTP ${chk.status}`
+                            : chk.error || 'unreachable'}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </details>
             </div>
