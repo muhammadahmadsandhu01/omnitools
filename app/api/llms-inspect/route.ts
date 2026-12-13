@@ -492,7 +492,8 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-export async function POST(request: NextRequest, fetchImpl: typeof fetch = fetch) {
+export async function POST(request: NextRequest, contextOrFetch?: unknown) {
+  const fetchImpl: typeof fetch = typeof contextOrFetch === 'function' ? (contextOrFetch as typeof fetch) : fetch;
   const clientIp = resolveClientIp(request);
 
   if (!checkIsolateRateLimit(clientIp)) {

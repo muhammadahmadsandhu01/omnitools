@@ -341,7 +341,7 @@ function SiteFooter() {
 
             <div className="mt-4 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
               <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-500" />
-              100% Client-side processing • Zero server uploads
+              Browser-local processing • Optional live URL fetches where noted
             </div>
 
             {/* Official Company Social Profiles */}
