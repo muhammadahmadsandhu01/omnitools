@@ -232,7 +232,12 @@ export async function generateMetadata({
       description: metaDescription,
       url: canonicalUrl,
       type: 'website',
-      images: [DEFAULT_OG_IMAGE],
+      images: [
+        {
+          ...DEFAULT_OG_IMAGE,
+          alt: `${tool.name} | KivaroTools`,
+        },
+      ],
     },
     twitter: {
       card: 'summary_large_image',
@@ -240,7 +245,14 @@ export async function generateMetadata({
       creator: '@kivarotools',
       title: `${metaTitle} — KivaroTools`,
       description: metaDescription,
-      images: [`${SITE_URL}/og-image.png`],
+      images: [
+        {
+          url: `${SITE_URL}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: `${tool.name} | KivaroTools`,
+        },
+      ],
     },
   };
 }
@@ -432,7 +444,7 @@ export default async function ToolPage({ params }: PageProps) {
             <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
               {tool.processingMode === 'hybrid'
                 ? (tool.processingNotice || 'Paste/upload runs in your browser. Auto-fill and Check my site send only the URL you enter to our server.')
-                : `${tool.name} is an enterprise-grade ${categoryData.name.toLowerCase()} utility on KivaroTools engineered for instant, privacy-first execution directly inside your web browser. Every calculation, file transformation, and diagnostic check runs locally in client memory without uploading sensitive payloads to external servers.`}
+                : `${tool.name} is a browser-local ${categoryData.name.toLowerCase()} utility on KivaroTools engineered for instant, privacy-first execution directly inside your web browser. Every calculation, file transformation, and diagnostic check runs locally in client memory without uploading sensitive payloads to external servers.`}
             </p>
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {tool.featureList.map((feature, index) => (

@@ -19,6 +19,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  LLMS_INSPECT_SCHEMA_VERSION,
   LlmsInspectError,
   safeFetchPublicText,
   validatePublicFetchUrl,
@@ -113,11 +114,16 @@ export function checkIsolateRateLimit(ip: string, now: number = Date.now()): boo
 
   const entry = isolateRateMap.get(ip);
   if (!entry || entry.resetAt <= now) {
-    // Enforce hard upper bound to prevent unbounded memory growth
+    // D2: Prune all expired entries first; if the map is STILL at capacity, FAIL CLOSED (429)
+    // rather than evicting active entries and allowing unbounded abuse.
     if (isolateRateMap.size >= MAX_RATE_LIMIT_ENTRIES) {
-      const oldestKey = isolateRateMap.keys().next().value;
-      if (oldestKey !== undefined) {
-        isolateRateMap.delete(oldestKey);
+      for (const [key, val] of isolateRateMap.entries()) {
+        if (val.resetAt <= now) {
+          isolateRateMap.delete(key);
+        }
+      }
+      if (isolateRateMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+        return false;
       }
     }
     isolateRateMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
@@ -492,32 +498,73 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
+
+export interface InspectTelemetryRecord {
+  event: 'llms_inspect';
+  schemaVersion: string;
+  mode: 'draft' | 'validate' | 'unknown';
+  hostname: string;
+  status: number;
+  latencyMs: number;
+  cacheHit: boolean;
+  errorCode?: string;
+}
+
+function emitStructuredInspectLog(record: Omit<InspectTelemetryRecord, 'event' | 'schemaVersion'>): void {
+  // Strictly content-free telemetry: logs only hostname, status, latency, cacheHit, and errorCode.
+  // Never logs fetched bodies, titles, descriptions, or query strings.
+  if (process.env.NODE_ENV === 'test') return;
+  try {
+    const entry: InspectTelemetryRecord = {
+      event: 'llms_inspect',
+      schemaVersion: LLMS_INSPECT_SCHEMA_VERSION,
+      ...record,
+    };
+    console.info(JSON.stringify(entry));
+  } catch {
+    // Telemetry must never break request handling
+  }
+}
+
 export async function POST(request: NextRequest, contextOrFetch?: unknown) {
+  const startedAt = Date.now();
   const fetchImpl: typeof fetch = typeof contextOrFetch === 'function' ? (contextOrFetch as typeof fetch) : fetch;
   const clientIp = resolveClientIp(request);
 
-  if (!checkIsolateRateLimit(clientIp)) {
+  const errorResponse = (
+    code: string,
+    message: string,
+    status: number,
+    mode: 'draft' | 'validate' | 'unknown' = 'unknown',
+    hostname = ''
+  ) => {
+    emitStructuredInspectLog({
+      mode,
+      hostname,
+      status,
+      latencyMs: Date.now() - startedAt,
+      cacheHit: false,
+      errorCode: code,
+    });
     return NextResponse.json(
-      { error: { code: 'rate-limited', message: 'Too many requests. Please wait a minute and try again.' } },
-      { status: 429, headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      { schemaVersion: LLMS_INSPECT_SCHEMA_VERSION, error: { code, message } },
+      { status, headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
+  };
+
+  if (!checkIsolateRateLimit(clientIp)) {
+    return errorResponse('rate-limited', 'Too many requests. Please wait a minute and try again.', 429);
   }
 
   let body: { url?: string; mode?: string; bypassCache?: boolean };
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json(
-      { error: { code: 'invalid-url', message: 'Invalid JSON request body.' } },
-      { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } }
-    );
+    return errorResponse('invalid-url', 'Invalid JSON request body.', 400);
   }
 
   if (body.mode !== undefined && body.mode !== 'draft' && body.mode !== 'validate') {
-    return NextResponse.json(
-      { error: { code: 'invalid-mode', message: 'Invalid inspection mode. Expected "draft" or "validate".' } },
-      { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } }
-    );
+    return errorResponse('invalid-mode', 'Invalid inspection mode. Expected "draft" or "validate".', 400);
   }
 
   const mode: 'draft' | 'validate' = body.mode === 'validate' ? 'validate' : 'draft';
@@ -527,15 +574,9 @@ export async function POST(request: NextRequest, contextOrFetch?: unknown) {
     originUrl = validatePublicFetchUrl(body.url || '');
   } catch (err) {
     if (err instanceof LlmsInspectError) {
-      return NextResponse.json(
-        { error: { code: err.code, message: err.message } },
-        { status: err.statusCode, headers: { 'Cache-Control': 'no-store, max-age=0' } }
-      );
+      return errorResponse(err.code, err.message, err.statusCode, mode);
     }
-    return NextResponse.json(
-      { error: { code: 'invalid-url', message: 'Invalid URL.' } },
-      { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } }
-    );
+    return errorResponse('invalid-url', 'Invalid URL.', 400, mode);
   }
 
   // Prevent Cloudflare Workers same-zone subrequest loop (HTTP 522) when inspecting the tool's own host
@@ -543,15 +584,12 @@ export async function POST(request: NextRequest, contextOrFetch?: unknown) {
   const selfHost = normalizeHostForSelfCheck(rawRequestHost);
   const targetHost = normalizeHostForSelfCheck(originUrl.hostname);
   if (selfHost && targetHost && selfHost === targetHost) {
-    return NextResponse.json(
-      {
-        error: {
-          code: 'self-fetch-unsupported',
-          message:
-            'Live URL inspection cannot fetch the same host it runs on (Cloudflare Workers blocks same-zone subrequests). Paste your sitemap, HTML, or llms.txt directly in Paste/Upload mode instead.',
-        },
-      },
-      { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    return errorResponse(
+      'self-fetch-unsupported',
+      'Live URL inspection cannot fetch the same host it runs on (Cloudflare Workers blocks same-zone subrequests). Paste your sitemap, HTML, or llms.txt directly in Paste/Upload mode instead.',
+      400,
+      mode,
+      originUrl.hostname
     );
   }
 
@@ -568,25 +606,46 @@ export async function POST(request: NextRequest, contextOrFetch?: unknown) {
   if (edgeCache) {
     const cached = await edgeCache.match(cacheKeyUrl);
     if (cached) {
+      emitStructuredInspectLog({
+        mode,
+        hostname: originUrl.hostname,
+        status: 200,
+        latencyMs: Date.now() - startedAt,
+        cacheHit: true,
+      });
       return cached;
     }
   }
 
   try {
-    let payload: unknown;
+    let rawPayload: Record<string, unknown>;
 
     if (mode === 'draft') {
-      payload = await handleDraftMode(baseOrigin, originUrl.hostname, fetchImpl);
+      rawPayload = (await handleDraftMode(baseOrigin, originUrl.hostname, fetchImpl)) as unknown as Record<string, unknown>;
     } else {
-      payload = await handleValidateMode(baseOrigin, fetchImpl);
+      rawPayload = (await handleValidateMode(baseOrigin, fetchImpl)) as unknown as Record<string, unknown>;
     }
+
+    const payload = {
+      schemaVersion: LLMS_INSPECT_SCHEMA_VERSION,
+      ...rawPayload,
+    };
 
     // Never send `Cache-Control: public` on a POST response.
     // Validate mode strictly uses `no-store, max-age=0`; draft mode uses `private, no-store` on HTTP response.
     const responseHeaders: Record<string, string> = {
       'Cache-Control': mode === 'validate' ? 'no-store, max-age=0' : 'private, no-store',
       'X-Kivaro-Inspect-Host': originUrl.hostname,
+      'X-Kivaro-Schema-Version': LLMS_INSPECT_SCHEMA_VERSION,
     };
+
+    emitStructuredInspectLog({
+      mode,
+      hostname: originUrl.hostname,
+      status: 200,
+      latencyMs: Date.now() - startedAt,
+      cacheHit: false,
+    });
 
     const response = NextResponse.json(payload, {
       status: 200,
@@ -607,15 +666,9 @@ export async function POST(request: NextRequest, contextOrFetch?: unknown) {
     return response;
   } catch (err) {
     if (err instanceof LlmsInspectError) {
-      return NextResponse.json(
-        { error: { code: err.code, message: err.message } },
-        { status: err.statusCode, headers: { 'Cache-Control': 'no-store, max-age=0' } }
-      );
+      return errorResponse(err.code, err.message, err.statusCode, mode, originUrl.hostname);
     }
-    return NextResponse.json(
-      { error: { code: 'network-error', message: 'Failed to inspect the target website.' } },
-      { status: 502, headers: { 'Cache-Control': 'no-store, max-age=0' } }
-    );
+    return errorResponse('network-error', 'Failed to inspect the target website.', 502, mode, originUrl.hostname);
   }
 }
 

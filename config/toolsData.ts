@@ -2954,17 +2954,19 @@ export const tools: Tool[] = [
     processingNotice:
       'Paste/upload runs in your browser. Auto-fill and Check my site send only the URL you enter to our server.',
     description:
-      'Build, validate, and auto-fix llms.txt (v2.1), free llms-full.txt, llms-ctx.txt, and RFC 9309 AI crawler robots.txt files for 45 AI & web search bots locally in your browser from pasted or uploaded sitemap.xml, RSS, HTML, or existing drafts.',
-    seoTitle: 'llms.txt Generator, Validator & Checker', // 39 chars (53 chars with | KivaroTools) 
+      'Build, validate, and auto-fix llms.txt (v2.1), free llms-full.txt, llms-ctx.txt, and RFC 9309 AI crawler robots.txt files for 45 AI & web search bots. Auto-fill from your site URL, or paste or upload sitemap.xml, RSS, HTML, or existing drafts; pasted content stays in your browser.',
+    seoTitle: 'llms.txt Validator, Checker & Generator', // 39 chars (53 with | KivaroTools)
     seoDescription:
-      'Build, validate, and auto-fix llms.txt, free llms-full.txt, llms-ctx.txt, and 45-bot AI robots.txt from pasted sitemaps or HTML. Free, no signup.', // 145 chars
+      'Check your live llms.txt or paste a draft, fix errors in one click, and build llms.txt, llms-full.txt and a 45-bot AI robots.txt. Free, no signup.', // 146 chars
     isPopular: true,
     keywords: [
+      'llms txt validator',
+      'llms.txt validator',
+      'llms txt checker',
+      'llms.txt checker',
+      'validate llms.txt',
       'llms.txt generator',
       'llms txt generator',
-      'llms.txt validator',
-      'validate llms.txt',
-      'llms.txt checker',
       'llms-full.txt generator',
       'llms-ctx.txt generator',
       'ai crawler robots.txt generator',
@@ -2987,14 +2989,16 @@ export const tools: Tool[] = [
       'nextjs robots.ts',
     ],
     featureList: [
-      'Local Input Processing — No File Uploads (Paste or Upload sitemap.xml, RSS, HTML, or Existing Drafts — Ideal for Localhost & Private Staging Docs)',
+      'Auto-Fill from Your Website URL, or Paste/Upload sitemap.xml, RSS, HTML, or Existing Drafts (Pasted Content Stays in Your Browser — Works for Localhost & Private Staging Docs)',
+      'Live Site Check: Test Your Published /llms.txt and robots.txt (Status, Content-Type, Redirects, AI Search Bot Access)',
+      'Simple View for Beginners and an Advanced 5-Tab Studio Over One Shared Workspace (Draft Saved in Your Browser)',
       '45-Bot AI & Web Search Crawler Matrix Across 5 Taxonomic Roles (11 Search Citation + 6 Live Fetchers vs. 2 Opt-Out Tokens + 12 Model Training + 14 Bulk Scrapers)',
       '6 1-Click Governance Presets (GEO Max Visibility, Open-Source Reach, Strict Copyright Shield, E-Commerce Funnel Guard, EU DSM & IETF AIPREF Signals, Total AI Lockdown)',
-      'Local Sitemap XML / RSS Parser (Up to 5,000 URLs), Custom H2 Section Builder, HTML-to-Markdown llms-full.txt Compiler, and Existing llms.txt / robots.txt Importers',
-      '12-Point llmstxt.org v2.1 (Base URL: Support) & RFC 9309 Cross-File Validator/Checker with 1-Click Deterministic Auto-Fix',
-      'Multi-Model Approximate Token Budget Estimator (Compare llms.txt & llms-full.txt Against 128K, 200K & 1M+ LLM Context Windows)',
-      'Synchronized IETF AIPREF Content-Usage Directives & W3C /.well-known/tdmrep.json Technical Signal Generator (Not Legal Advice)',
-      '10-Format Export Studio: llms.txt, llms-full.txt, llms-ctx.txt, robots.txt, ai.txt, tdmrep.json, Next.js route.ts/robots.ts, Cloudflare/Nginx v2.1 Link Headers, CWE-1236 Guarded .xlsx/.csv & SHA-256 Certificate .json',
+      'Local Sitemap XML / RSS Parser (Up to 5,000 URLs, With a Notice When Anything Is Left Out), Custom H2 Section Builder, HTML-to-Markdown llms-full.txt Compiler, and Existing llms.txt / robots.txt Importers',
+      '12-Point llms.txt & RFC 9309 Cross-File Validator/Checker with Line & Column Diagnostics, 1-Click Auto-Fix (Review Before Applying) and 2 Extra Safety Checks',
+      'Approximate Token Budget Estimator (32K / 128K / 200K / 1M Context-Window Tiers)',
+      'IETF AIPREF (Draft) Content-Usage & W3C /.well-known/tdmrep.json Technical Signals (Opt-In, Off by Default, Not Legal Advice)',
+      '10-Format Export Studio: llms.txt, llms-full.txt, llms-ctx.txt, robots.txt, ai.txt, tdmrep.json, Next.js route.ts/robots.ts, Cloudflare/Nginx Link Headers, CWE-1236 Guarded .xlsx/.csv & SHA-256 Certificate .json',
       '3 Instant 1-Click Sample Workspaces (AcmeCloud Developer Docs, LuxeCart E-Commerce Linter Demo, QuantumDigest Research Publisher)',
     ],
     relatedToolSlugs: [
@@ -3006,7 +3010,7 @@ export const tools: Tool[] = [
       'qr-generator',
     ],
   },
-
+  
   {
     id: 'business-contact-finder',
     name: 'Local Business, Profession & Contact Finder',

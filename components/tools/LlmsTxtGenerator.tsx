@@ -54,7 +54,10 @@ import {
   parseExistingRobotsTxt,
   parseSitemapXmlOrUrlListWithMeta,
   proposeAutoFixGeoWorkspace,
+  compileShareableAuditReport,
+  migrateGeoWorkspaceState,
   validateGeoWorkspace,
+  validateLlmsInspectResponse,
   verifyRobotsTxtRfc9309Safety,
   type AiBotPermission,
   type AiCrawlerRole,
@@ -350,10 +353,10 @@ export function useLlmsWorkspace() {
           isSampleData?: boolean;
           activeSampleId?: string | null;
         };
-        if (parsed?.version === 2 && parsed.workspace && Array.isArray(parsed.workspace.bots)) {
+        if (parsed?.workspace && typeof parsed.workspace === 'object') {
           dispatch({
             type: 'HYDRATE',
-            workspace: parsed.workspace,
+            workspace: migrateGeoWorkspaceState(parsed.workspace),
             isSampleData: Boolean(parsed.isSampleData),
             activeSampleId: parsed.activeSampleId ?? null,
           });
@@ -580,20 +583,19 @@ export function useLlmsWorkspace() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(bypassCache ? { url: normalized, mode, bypassCache: true } : { url: normalized, mode }),
         });
-        const data = (await res.json()) as {
-          error?: string | { code?: string; message?: string };
-          code?: string;
-        } & (LiveDraftResponse | LiveValidateResponse);
+        const rawData: unknown = await res.json().catch(() => null);
+        const validatedRes = validateLlmsInspectResponse(rawData);
 
-        if (!res.ok) {
+        if (!res.ok || !validatedRes.ok) {
           if (mode === 'draft') trackLlmsEvent('auto_fill_failed', { status: res.status });
-          const errMsg =
-            typeof data.error === 'string'
-              ? data.error
-              : data.error?.message || `Live inspection failed (HTTP ${res.status}).`;
+          const errMsg = !validatedRes.ok
+            ? `${validatedRes.message} Next step: ${validatedRes.nextStep}`
+            : `Live inspection failed (HTTP ${res.status}).`;
           setErrorMessage(errMsg);
           return null;
         }
+
+        const data = validatedRes.data as unknown as LiveDraftResponse & LiveValidateResponse;
 
         if (mode === 'draft') {
           const rawDraft = data as LiveDraftResponse;
@@ -1744,7 +1746,7 @@ function SimpleFlow({
               </div>
 
               {llmsTxt ? (
-                <pre className="max-h-72 overflow-auto rounded-xl border border-gray-200 bg-gray-50 p-3.5 font-mono text-xs text-gray-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200">
+                <pre tabIndex={0} className="max-h-72 overflow-auto rounded-xl border border-gray-200 bg-gray-50 p-3.5 font-mono text-xs text-gray-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200">
                   {llmsTxt}
                 </pre>
               ) : (
@@ -2031,7 +2033,7 @@ function SimpleFlow({
             not technical enforcement. For strict blocking, use server or WAF rules in Advanced Studio.
           </p>
 
-          <pre className="max-h-60 overflow-auto rounded-xl border border-gray-200 bg-gray-50 p-3.5 font-mono text-xs text-gray-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200">
+          <pre tabIndex={0} className="max-h-60 overflow-auto rounded-xl border border-gray-200 bg-gray-50 p-3.5 font-mono text-xs text-gray-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200">
             {robotsTxt}
           </pre>
 
@@ -2398,7 +2400,7 @@ function BuilderTab({
                 }
                 className="h-4 w-4 rounded border-gray-300 text-blue-600"
               />
-              Include <code>Base URL:</code> header (llmstxt.org v2.1)
+              Include <code>Base URL:</code> header (optional convention used by some tools)
             </label>
             <label className="mt-2 flex items-center gap-2 text-xs text-gray-700 dark:text-slate-300">
               <input
@@ -2641,7 +2643,7 @@ function BuilderTab({
             <FileText className="h-4 w-4 text-gray-400" />
           </div>
 
-          <pre className="max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
+          <pre tabIndex={0} className="max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
             {previewContent}
           </pre>
 
@@ -3201,7 +3203,7 @@ function BotsTab({
               )}
             </div>
 
-            <pre className="max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
+            <pre tabIndex={0} className="max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
               {robotsTxt}
             </pre>
 
@@ -3399,8 +3401,26 @@ function ValidatorTab({
                     <span className="rounded bg-gray-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-gray-700 dark:bg-slate-800 dark:text-slate-300">
                       {issue.severity}
                     </span>
+                    {issue.line && (
+                      <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        Line {issue.line}{issue.column ? `:${issue.column}` : ''}
+                      </span>
+                    )}
+                    {issue.sourceRef && (
+                      <span className="text-[10px] text-gray-500 dark:text-slate-400">{issue.sourceRef}</span>
+                    )}
                   </div>
                   <p className="mt-0.5 text-gray-600 dark:text-slate-400">{issue.explanation}</p>
+                  {issue.lineExcerpt && (
+                    <code className="mt-1 block truncate rounded bg-amber-50 px-2 py-1 font-mono text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                      L{issue.line ?? 1}: {issue.lineExcerpt}
+                    </code>
+                  )}
+                  {issue.whyItMatters && (
+                    <p className="mt-1 text-[11px] text-gray-500 dark:text-slate-400">
+                      <strong className="text-gray-700 dark:text-slate-300">Why it matters:</strong> {issue.whyItMatters}
+                    </p>
+                  )}
                 </div>
               </div>
             ))}
@@ -3674,7 +3694,7 @@ function HtmlToMarkdownTab({
 
       <div className="rounded-2xl border border-gray-200 bg-white p-5 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
         <h3 className="text-sm font-bold text-gray-900 dark:text-white">Converted Markdown Preview</h3>
-        <pre className="mt-3 max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
+        <pre tabIndex={0} className="mt-3 max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
           {previewMd || 'Converted Markdown will appear here after you paste HTML and click Convert.'}
         </pre>
       </div>
@@ -3803,7 +3823,7 @@ function ExportsTab({
           ))}
         </div>
 
-        <pre className="max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
+        <pre tabIndex={0} className="max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
           {activeContent}
         </pre>
 
@@ -4310,8 +4330,37 @@ export default function LlmsTxtGenerator() {
       </div>
       )}
 
+      {/* Round 10: Shareable Report Action Bar & Accessible Live Status Region */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/70">
+        <span role="status" aria-live="polite" className="text-slate-700 dark:text-slate-300">
+          {studio.statusBanner?.message || `Workspace ready: ${studio.workspace.links.filter((l) => l.includedInLlmsTxt).length} curated links · Health ${studio.validation.healthScore}/100`}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            const reportText = compileShareableAuditReport(studio.workspace);
+            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+              void navigator.clipboard
+                .writeText(reportText)
+                .then(() => {
+                  studio.setStatusBanner({
+                    message: 'Copied shareable audit report to clipboard.',
+                    tone: 'success',
+                  });
+                })
+                .catch(() => {
+                  studio.setErrorMessage('Could not copy report to clipboard. Check browser clipboard permissions.');
+                });
+            }
+          }}
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 motion-reduce:transition-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+        >
+          Copy shareable report
+        </button>
+      </div>
+
       {/* Accessible Live Status & Error Region */}
-      <div aria-live="polite" aria-atomic="true" className="space-y-2">
+      <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2">
         {studio.errorMessage && (
           <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
             <div className="flex items-start gap-2">

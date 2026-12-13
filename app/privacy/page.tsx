@@ -27,7 +27,12 @@ export const metadata: Metadata = {
       'Read the KivaroTools Privacy Policy covering 100% client-side file processing, zero server storage, cookies, analytics, and global GDPR/CCPA user rights.',
     url: `${SITE_URL}/privacy`,
     type: 'website',
-    images: [DEFAULT_OG_IMAGE],
+    images: [
+      {
+        ...DEFAULT_OG_IMAGE,
+        alt: 'KivaroTools Privacy Policy — Browser-Local Online Tools',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
@@ -36,7 +41,14 @@ export const metadata: Metadata = {
     title: 'Privacy Policy — Zero Upload Browser Tools | KivaroTools',
     description:
       'Read the KivaroTools Privacy Policy covering 100% client-side file processing, zero server storage, cookies, analytics, and global GDPR/CCPA user rights.',
-    images: [`${SITE_URL}/og-image.png`],
+    images: [
+      {
+        url: `${SITE_URL}/og-image.png`,
+        width: 1200,
+        height: 630,
+        alt: 'KivaroTools Privacy Policy — Browser-Local Online Tools',
+      },
+    ],
   },
 };
 
@@ -178,8 +190,8 @@ export default function PrivacyPolicyPage() {
                 <em>Auto-fill from my website</em> and <em>Check my site</em> in the <code>llms.txt</code> tool (
                 <code>/api/llms-inspect</code>), live URL auditing in the Meta Tag Generator (<code>/api/inspect-meta</code>),
                 and live market rate lookups in our Precious Metals and Currency &amp; Crypto tools—the public URL or query you
-                enter is sent to our server so it can fetch the requested public resource. Fetched page contents are{' '}
-                <strong>not stored or logged</strong>, and all server-side inspection endpoints are{' '}
+                enter is sent to our server so it can fetch the requested public resource. Request logs record only the inspected hostname, result status, and response timing—<strong>never fetched page content, titles, or query strings</strong>. Fetched content is{' '}
+                <strong>not stored</strong> (draft Auto-fill results may sit briefly in a ~2-minute edge cache before being dropped; live Check my site results are never cached), and all server-side inspection endpoints are{' '}
                 <strong>subject to rate limiting</strong>.
               </p>
               <p className="mt-2.5 text-sm leading-6 text-slate-700 dark:text-slate-300">

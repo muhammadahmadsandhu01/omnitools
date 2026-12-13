@@ -107,7 +107,12 @@ export const metadata: Metadata = {
     description:
       'Use 43 free client-side tools and 22 country salary calculators in your browser. Format JSON & SQL, merge/redact PDFs, convert images, and calculate taxes.',
     url: SITE_URL,
-    images: [DEFAULT_OG_IMAGE],
+    images: [
+      {
+        ...DEFAULT_OG_IMAGE,
+        alt: 'KivaroTools — Free Browser-Local Online Tools',
+      },
+    ],
   },
 
   twitter: {
@@ -117,7 +122,14 @@ export const metadata: Metadata = {
     title: 'Free Online Tools — PDF, JSON, Finance & SEO | KivaroTools',
     description:
       'Use 43 free client-side tools and 22 country salary calculators in your browser. Format JSON & SQL, merge/redact PDFs, convert images, and calculate taxes.',
-    images: [`${SITE_URL}/og-image.png`],
+    images: [
+      {
+        url: `${SITE_URL}/og-image.png`,
+        width: 1200,
+        height: 630,
+        alt: 'KivaroTools — Free Browser-Local Online Tools',
+      },
+    ],
   },
 
   icons: {
@@ -331,12 +343,13 @@ function SiteFooter() {
             </Link>
 
             <p className="mt-2 text-xs font-medium uppercase tracking-widest text-slate-500 dark:text-slate-400">
-              PRIVATE BY DESIGN • ENTERPRISE-GRADE BROWSER UTILITIES
+              PRIVATE BY DESIGN • BROWSER-LOCAL WEB UTILITIES
             </p>
 
             <p className="mt-3 max-w-sm text-sm leading-6 text-slate-500 dark:text-slate-400">
-              Free enterprise-grade online tools for software engineers, financial planners, creators,
-              and global businesses. Every calculation and file conversion runs locally in your browser.
+              Free online tools for software engineers, financial planners, creators, and global
+              businesses. File conversions and calculations run locally in your browser; a few tools
+              send only the URL or query you enter.
             </p>
 
             <div className="mt-4 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">

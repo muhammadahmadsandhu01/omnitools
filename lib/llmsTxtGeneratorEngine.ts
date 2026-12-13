@@ -3,7 +3,7 @@
  * File: lib/llmsTxtGeneratorEngine.ts
  * Version: 2.1
  *
- * Local Browser Execution • Zero External Dependencies • RFC 9309 & llmstxt.org v2.1 Compliant
+ * Local Browser Execution • Zero External Dependencies • RFC 9309 & llmstxt.org Convention Compliant
  */
 
 export type AiCrawlerRole =
@@ -69,6 +69,10 @@ export interface AiCrawlerBotRule {
     customDisallowPaths: string[];
     description: string;
     geoImpactNote: string;
+    /** Official operator crawler documentation URL (where publicly published). */
+    sourceUrl?: string;
+    /** ISO YYYY-MM-DD date ONLY when a human has explicitly verified this entry; omitted otherwise. */
+    reviewedOn?: string;
 }
 
 export interface IetfContentUsageConfig {
@@ -111,6 +115,16 @@ export interface GeoLintIssue {
     explanation: string;
     remediation: string;
     autoFixable: boolean;
+    /** 1-indexed line number in the target llms.txt or robots.txt file, when applicable. */
+    line?: number;
+    /** 1-indexed column offset on the offending line, when applicable. */
+    column?: number;
+    /** Short single-line excerpt of the offending line for inline highlighting. */
+    lineExcerpt?: string;
+    /** Plain-language explanation of why this issue matters to AI parsers or crawlers. */
+    whyItMatters?: string;
+    /** Authoritative specification or documented rationale backing this rule. */
+    sourceRef?: string;
 }
 
 export interface ModelTokenWindowStat {
@@ -144,10 +158,14 @@ export interface TokenBudgetReport {
     modelComparisons: ModelTokenWindowStat[];
 }
 
+export const WORKSPACE_SCHEMA_VERSION = 2;
+
 export interface GeoWorkspaceState {
+    /** Persisted localStorage schema version (migrated via migrateGeoWorkspaceState). */
+    schemaVersion?: number;
     projectName: string;
     siteUrl: string;
-    /** Optional llmstxt.org v2.1 Base URL: header (allows root-relative /paths in llms.txt) */
+    /** Optional Base URL: header (an optional convention used by some tools to resolve root-relative /paths) */
     includeBaseUrlHeader?: boolean;
     /** Explicit allowlist toggle to permit cross-domain links without HIGH lint warnings */
     allowCrossDomainLinks?: boolean;
@@ -306,6 +324,32 @@ export function sanitizeSpreadsheetFormula(val: unknown, sanitize = true): strin
 
 
 export const BOT_LIST_VERSION = '2026.12.1';
+
+const OFFICIAL_BOT_SOURCE_URLS: Record<string, string> = {
+    'OAI-SearchBot': 'https://platform.openai.com/docs/bots',
+    'ChatGPT-User': 'https://platform.openai.com/docs/bots',
+    'GPTBot': 'https://platform.openai.com/docs/bots',
+    'Claude-SearchBot': 'https://support.anthropic.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler',
+    'Claude-User': 'https://support.anthropic.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler',
+    'ClaudeBot': 'https://support.anthropic.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler',
+    'PerplexityBot': 'https://docs.perplexity.ai/guides/bots',
+    'Perplexity-User': 'https://docs.perplexity.ai/guides/bots',
+    'Googlebot': 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers',
+    'Google-Extended': 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers',
+    'Google-CloudVertexBot': 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers',
+    'Bingbot': 'https://www.bing.com/webmasters/help/which-crawlers-does-bing-use-8c184ec0',
+    'Applebot': 'https://support.apple.com/en-us/119829',
+    'Applebot-Extended': 'https://support.apple.com/en-us/119829',
+    'DuckAssistBot': 'https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot/',
+    'Meta-ExternalAgent': 'https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/',
+    'Meta-ExternalFetcher': 'https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/',
+    'Amazonbot': 'https://developer.amazon.com/support/amazonbot',
+    'CCBot': 'https://commoncrawl.org/ccbot',
+    'Bytespider': 'https://www.bytedance.com/',
+    'cohere-ai': 'https://docs.cohere.com/',
+    'MistralAI-User': 'https://docs.mistral.ai/robots/',
+    'YandexBot': 'https://yandex.com/support/webmaster/robot-workings/check-yandex-robots.html',
+};
 
 export function getDefaultAiCrawlerBots(): AiCrawlerBotRule[] {
     const rawBots: Omit<AiCrawlerBotRule, 'customAllowPaths' | 'customDisallowPaths'>[] = [
@@ -815,11 +859,15 @@ export function getDefaultAiCrawlerBots(): AiCrawlerBotRule[] {
         },
     ];
 
-    return rawBots.map((b) => ({
-        ...b,
-        customAllowPaths: [],
-        customDisallowPaths: [],
-    }));
+    return rawBots.map((b) => {
+        const sourceUrl = b.sourceUrl ?? OFFICIAL_BOT_SOURCE_URLS[b.userAgent];
+        return {
+            ...b,
+            ...(sourceUrl ? { sourceUrl } : {}),
+            customAllowPaths: [],
+            customDisallowPaths: [],
+        };
+    });
 }
 
 // ============================================================================
@@ -848,7 +896,8 @@ export function sanitizeMarkdownLinkTitle(raw: string, maxLen = 120): string {
 }
 
 export function sanitizeSummaryBlockquote(raw: string, maxLen = 360): string {
-    return sanitizeSingleLineText(raw, maxLen);
+    const cleaned = (raw || '').replace(/\[([^\]]*)\]\(\s*(?:javascript|data|vbscript):[^)]*\)/gi, '$1');
+    return sanitizeSingleLineText(cleaned, maxLen);
 }
 
 const UNSAFE_URL_CONTROL_OR_WS_REGEX = /[\r\n\x00-\x1f\x7f\s\u2028\u2029]/;
@@ -1236,6 +1285,7 @@ export function verifyRobotsTxtRfc9309Safety(
 /** Create a completely empty workspace for first-time visitors (Phase 2 — zero example.com data) */
 export function createEmptyGeoWorkspace(): GeoWorkspaceState {
     const base: GeoWorkspaceState = {
+        schemaVersion: WORKSPACE_SCHEMA_VERSION,
         projectName: '',
         siteUrl: '',
         summaryBlockquote: '',
@@ -2150,7 +2200,100 @@ export function removeMarketingBuzzwords(text: string): string {
     return cleaned;
 }
 
-export function validateGeoWorkspace(workspace: GeoWorkspaceState): {
+export interface ValidateRawSources {
+    llmsTxt?: string;
+    robotsTxt?: string;
+}
+
+const LINT_RULE_METADATA: Record<
+    GeoLintIssue['ruleCode'],
+    { whyItMatters: string; sourceRef: string }
+> = {
+    MISSING_OR_MULTIPLE_H1: {
+        whyItMatters: 'The llmstxt.org specification requires a single H1 title as the first structural anchor so AI parsers can identify the site or project.',
+        sourceRef: 'llmstxt.org specification (Format)',
+    },
+    MISSING_OR_LONG_BLOCKQUOTE: {
+        whyItMatters: 'A concise blockquote summary immediately below the H1 gives LLM agents fast context without burning context-window tokens.',
+        sourceRef: 'llmstxt.org specification (Blockquote Summary)',
+    },
+    EMPTY_SECTIONS_OR_LINKS: {
+        whyItMatters: 'An llms.txt index with no curated links gives AI retrieval tools no canonical documentation endpoints to follow.',
+        sourceRef: 'llmstxt.org specification (File List)',
+    },
+    RELATIVE_URL_IN_LLMS_TXT: {
+        whyItMatters: 'Parsers that ingest llms.txt outside its origin cannot resolve bare relative paths unless a Base URL header or full https:// URL is provided.',
+        sourceRef: 'llmstxt.org format (Base URL: is an optional convention used by some tools)',
+    },
+    DUPLICATE_LINK_URL: {
+        whyItMatters: 'Duplicate links waste retrieval budget and can cause agents to fetch the same page multiple times.',
+        sourceRef: 'Context-window efficiency rationale',
+    },
+    MARKETING_FLUFF_DESCRIPTION: {
+        whyItMatters: 'Promotional buzzwords add tokens without factual signal; factual descriptions improve retrieval precision.',
+        sourceRef: 'Information-density rationale',
+    },
+    VAGUE_LINK_TITLE: {
+        whyItMatters: 'Generic titles like "Click here" or "Learn more" prevent agents from deciding which link answers a user query before fetching.',
+        sourceRef: 'llmstxt.org specification (Link Descriptions)',
+    },
+    MISSING_OPTIONAL_SECTION_FOR_LARGE_INDEX: {
+        whyItMatters: 'Separating secondary pages under ## Optional lets context-constrained agents skip non-essential URLs.',
+        sourceRef: 'llmstxt.org specification (Optional Section)',
+    },
+    ROBOTS_BLOCKS_AI_SEARCH_CITATIONS: {
+        whyItMatters: 'Blocking search-citation bots (e.g. OAI-SearchBot, PerplexityBot) removes your pages from live AI search answers while training bots are controlled separately.',
+        sourceRef: 'Vendor crawler docs (OpenAI / Perplexity / Anthropic)',
+    },
+    ROBOTS_BLOCKS_LLMS_TXT_PATH: {
+        whyItMatters: 'If robots.txt disallows /llms.txt, compliant crawlers will not fetch the index you published for them.',
+        sourceRef: 'RFC 9309 §2.2.2 (Path Matching)',
+    },
+    RFC9309_SPECIFIC_GROUP_INHERITANCE_LEAK: {
+        whyItMatters: 'Under RFC 9309 §2.2.1, a crawler matching a specific User-agent group ignores User-agent: * rules; omitting global Disallow paths in specific groups exposes private paths.',
+        sourceRef: 'RFC 9309 §2.2.1 (Group Selection)',
+    },
+    DEPRECATED_BOT_USER_AGENT: {
+        whyItMatters: 'Retired or undocumented crawler tokens add maintenance noise and may give a false sense of protection.',
+        sourceRef: 'Operator crawler documentation',
+    },
+    PLACEHOLDER_DOMAIN_IN_OUTPUT: {
+        whyItMatters: 'Publishing example.com or sample URLs sends AI agents to non-existent or third-party destinations.',
+        sourceRef: 'RFC 2606 (Reserved Example Domains)',
+    },
+    CROSS_DOMAIN_LINKS: {
+        whyItMatters: 'Unexpected off-domain links can leak crawl budget or point to unverified third-party hosts unless intentionally allowlisted.',
+        sourceRef: 'Same-origin curation rationale',
+    },
+    OVERSIZED_LLMS_INDEX: {
+        whyItMatters: 'Very large llms.txt files (>50 curated links or >30K tokens) defeat the purpose of a compact index and may be truncated by agents.',
+        sourceRef: 'llmstxt.org specification (Concise Index & ## Optional)',
+    },
+};
+
+function findLineAndColumn(
+    lines: string[],
+    predicate: (line: string) => boolean,
+    needleForCol?: string
+): { line: number; column: number; lineExcerpt: string } | null {
+    for (let i = 0; i < lines.length; i++) {
+        if (predicate(lines[i])) {
+            const raw = lines[i];
+            const colIdx = needleForCol ? raw.toLowerCase().indexOf(needleForCol.toLowerCase()) : -1;
+            return {
+                line: i + 1,
+                column: colIdx >= 0 ? colIdx + 1 : 1,
+                lineExcerpt: raw.slice(0, 140),
+            };
+        }
+    }
+    return null;
+}
+
+export function validateGeoWorkspace(
+    workspace: GeoWorkspaceState,
+    rawSources?: ValidateRawSources
+): {
     lintIssues: GeoLintIssue[];
     healthScore: number;
 } {
@@ -2216,7 +2359,7 @@ export function validateGeoWorkspace(workspace: GeoWorkspaceState): {
         });
     }
 
-    // Rule 4: Relative or Malformed URLs in llms.txt (llmstxt.org v2.1: root-relative /paths allowed when Base URL: header is set)
+    // Rule 4: Relative or Malformed URLs in llms.txt (root-relative /paths allowed only when the optional Base URL: header convention is enabled)
     const hasValidBaseUrlHeader = Boolean(workspace.includeBaseUrlHeader) && isValidHttpUrl(workspace.siteUrl);
     const isAllowedV21Relative = (raw: string): boolean => {
         const t = (raw || '').trim();
@@ -2239,10 +2382,10 @@ export function validateGeoWorkspace(workspace: GeoWorkspaceState): {
             title: hasMalformed
                 ? `${invalidOrRelativeLinks.length + (hasInvalidSiteUrl ? 1 : 0)} Relative or Malformed URL(s) Detected in llms.txt`
                 : `${invalidOrRelativeLinks.length} Relative URL(s) Detected in llms.txt (No Base URL: Header)`,
-            explanation: `Found non-canonical or malformed URL(s) (${sampleBad.join(', ')}). Under llmstxt.org v2.1, links must be valid absolute https:// URLs unless a valid "Base URL:" header is declared at the top of llms.txt.`,
+            explanation: `Found non-canonical or malformed URL(s) (${sampleBad.join(', ')}). Links should be valid absolute https:// URLs unless you explicitly opt into the optional "Base URL:" header convention used by some tools.`,
             remediation: hasMalformed
                 ? 'Fix malformed URL syntax in Tab 1 or click Auto-Fix to resolve relative paths against a valid canonical Site URL.'
-                : 'Click Auto-Fix to prepend your canonical Site URL to relative paths, or enable the v2.1 "Base URL:" header in Tab 1.',
+                : 'Click Auto-Fix to prepend your canonical Site URL to relative paths, or enable the optional "Base URL:" header convention in Tab 1.',
             autoFixable: true,
         });
     }
@@ -2467,8 +2610,138 @@ export function validateGeoWorkspace(workspace: GeoWorkspaceState): {
         });
     }
 
+    // D3 & W2: Attach 1-indexed line/column numbers, lineExcerpt, whyItMatters, and sourceRef
+    const llmsLines = (rawSources?.llmsTxt ?? compileLlmsTxt(workspace)).split(/\r?\n/);
+    const robotsLines = (rawSources?.robotsTxt ?? compileRobotsTxt(workspace)).split(/\r?\n/);
+
+    const enrichedIssues: GeoLintIssue[] = issues.map((issue) => {
+        const meta = LINT_RULE_METADATA[issue.ruleCode];
+        let loc: { line: number; column: number; lineExcerpt: string } | null = null;
+
+        if (issue.targetFile === 'robots.txt' || issue.ruleCode === 'ROBOTS_BLOCKS_LLMS_TXT_PATH') {
+            if (issue.ruleCode === 'ROBOTS_BLOCKS_LLMS_TXT_PATH') {
+                loc =
+                    findLineAndColumn(robotsLines, (l) => /disallow:\s*\/llms/i.test(l), '/llms') ??
+                    findLineAndColumn(robotsLines, (l) => /^disallow:\s*\/$/i.test(l.trim()), 'Disallow:');
+            } else if (issue.ruleCode === 'ROBOTS_BLOCKS_AI_SEARCH_CITATIONS') {
+                loc = findLineAndColumn(
+                    robotsLines,
+                    (l) => /^user-agent:\s*(oai-searchbot|perplexitybot|claude-searchbot|duckassistbot|bingbot|googlebot)/i.test(l.trim()),
+                    'User-agent:'
+                );
+            } else if (issue.ruleCode === 'RFC9309_SPECIFIC_GROUP_INHERITANCE_LEAK') {
+                loc = findLineAndColumn(
+                    robotsLines,
+                    (l) => /^user-agent:\s*(?!\*$).+/i.test(l.trim()),
+                    'User-agent:'
+                );
+            } else if (issue.ruleCode === 'DEPRECATED_BOT_USER_AGENT') {
+                loc = findLineAndColumn(
+                    robotsLines,
+                    (l) => /^user-agent:\s*(anthropic-ai|omgilibot|omgili|claude-web)/i.test(l.trim()),
+                    'User-agent:'
+                );
+            }
+            if (!loc && robotsLines.length > 0) {
+                loc = { line: 1, column: 1, lineExcerpt: robotsLines[0].slice(0, 140) };
+            }
+        } else {
+            if (issue.ruleCode === 'MISSING_OR_MULTIPLE_H1') {
+                loc = findLineAndColumn(llmsLines, (l) => l.trim().startsWith('# ')) ?? {
+                    line: 1,
+                    column: 1,
+                    lineExcerpt: (llmsLines[0] ?? '').slice(0, 140),
+                };
+            } else if (issue.ruleCode === 'MISSING_OR_LONG_BLOCKQUOTE') {
+                loc = findLineAndColumn(llmsLines, (l) => l.trim().startsWith('> ')) ?? {
+                    line: Math.min(3, Math.max(1, llmsLines.length)),
+                    column: 1,
+                    lineExcerpt: (llmsLines[Math.min(2, Math.max(0, llmsLines.length - 1))] ?? '').slice(0, 140),
+                };
+            } else if (issue.ruleCode === 'RELATIVE_URL_IN_LLMS_TXT') {
+                const relMatch = findLineAndColumn(llmsLines, (l) => /\]\((?!https?:\/\/)[^)]+\)/i.test(l), '](');
+                if (relMatch) {
+                    loc = relMatch;
+                } else {
+                    const badLink = activeLinks.find((l) => !isValidHttpUrl(l.url));
+                    if (badLink) {
+                        const needle = `[${badLink.title}]`;
+                        loc = findLineAndColumn(llmsLines, (l) => l.includes(needle), needle);
+                    }
+                }
+            } else if (issue.ruleCode === 'DUPLICATE_LINK_URL') {
+                const seenUrls = new Set<string>();
+                for (let i = 0; i < llmsLines.length; i++) {
+                    const m = llmsLines[i].match(/\]\((https?:\/\/[^)]+)\)/i);
+                    if (m) {
+                        const u = m[1].toLowerCase();
+                        if (seenUrls.has(u)) {
+                            loc = { line: i + 1, column: llmsLines[i].indexOf(m[1]) + 1, lineExcerpt: llmsLines[i].slice(0, 140) };
+                            break;
+                        }
+                        seenUrls.add(u);
+                    }
+                }
+            } else if (issue.ruleCode === 'VAGUE_LINK_TITLE') {
+                loc = findLineAndColumn(
+                    llmsLines,
+                    (l) => /^-\s*\[(?:click here|read more|learn more|here|link|page|untitled|more info|docs|documentation|home)\]\(/i.test(l.trim()),
+                    '['
+                );
+            } else if (issue.ruleCode === 'MARKETING_FLUFF_DESCRIPTION') {
+                const allBuzzwords = Array.from(new Set([...MARKETING_BUZZWORDS_LIST, ...MARKETING_BUZZWORD_ADJECTIVES]))
+                    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+                const buzzRegex = new RegExp(`\\b(${allBuzzwords.join('|')})\\b`, 'i');
+                for (let i = 0; i < llmsLines.length; i++) {
+                    const lineText = llmsLines[i];
+                    const trimmedLine = lineText.trim();
+                    if (trimmedLine.startsWith('> ') || trimmedLine.startsWith('- [')) {
+                        const match = buzzRegex.exec(lineText);
+                        if (match) {
+                            loc = {
+                                line: i + 1,
+                                column: match.index + 1,
+                                lineExcerpt: lineText.slice(0, 140),
+                            };
+                            break;
+                        }
+                    }
+                }
+            } else if (issue.ruleCode === 'PLACEHOLDER_DOMAIN_IN_OUTPUT') {
+                loc = findLineAndColumn(llmsLines, (l) => /(?:example\.com|example\.org|acme\.com|yourdomain\.com|localhost|quantumdigest\.org)/i.test(l));
+            } else if (issue.ruleCode === 'CROSS_DOMAIN_LINKS') {
+                const baseHost = normalizeHostForDomainCompare(workspace.siteUrl);
+                loc = findLineAndColumn(llmsLines, (l) => {
+                    const m = l.match(/\]\((https?:\/\/[^)]+)\)/i);
+                    if (!m || !baseHost) return false;
+                    return normalizeHostForDomainCompare(m[1]) !== baseHost;
+                });
+            } else if (issue.ruleCode === 'OVERSIZED_LLMS_INDEX' || issue.ruleCode === 'MISSING_OPTIONAL_SECTION_FOR_LARGE_INDEX') {
+                loc = findLineAndColumn(llmsLines, (l) => l.trim().startsWith('## ')) ?? {
+                    line: 1,
+                    column: 1,
+                    lineExcerpt: (llmsLines[0] ?? '').slice(0, 140),
+                };
+            }
+            const documentLevelRules = new Set<GeoLintIssue['ruleCode']>([
+                'MISSING_OR_MULTIPLE_H1',
+                'MISSING_OR_LONG_BLOCKQUOTE',
+                'EMPTY_SECTIONS_OR_LINKS',
+            ]);
+            if (!loc && documentLevelRules.has(issue.ruleCode) && llmsLines.length > 0) {
+                loc = { line: 1, column: 1, lineExcerpt: llmsLines[0].slice(0, 140) };
+            }
+        }
+
+        return {
+            ...issue,
+            ...(loc ? { line: loc.line, column: loc.column, lineExcerpt: loc.lineExcerpt } : {}),
+            ...(meta ? { whyItMatters: meta.whyItMatters, sourceRef: meta.sourceRef } : {}),
+        };
+    });
+
     const healthScore = Math.max(0, Math.min(100, 100 - penalty));
-    return { lintIssues: issues, healthScore };
+    return { lintIssues: enrichedIssues, healthScore };
 }
 
 /**
@@ -2992,7 +3265,9 @@ export function compileRobotsTxt(workspace: GeoWorkspaceState): string {
         `# robots.txt — RFC 9309 + IETF AIPREF AI Crawler Policy`,
         isValidHttpUrl(cleanSiteUrl) ? `# Target Domain: ${cleanSiteUrl}` : `# Target Domain: (set a valid Base URL)`,
         `# Active Strategy Preset: ${workspace.activePreset}`,
-        `# Standards: RFC 9309 (Robots Exclusion Protocol) + IETF AIPREF Content-Usage (experimental draft)`,
+        workspace.ietfContentUsage.enabled
+            ? `# Standards: RFC 9309 (Robots Exclusion Protocol) + IETF AIPREF Content-Usage (experimental draft)`
+            : `# Standards: RFC 9309 (Robots Exclusion Protocol)`,
         `# ============================================================================`,
         ``,
         `# 1. Global Default Rules (All Standard Crawlers)`,
@@ -3089,57 +3364,92 @@ export function compileRobotsTxt(workspace: GeoWorkspaceState): string {
 }
 
 export function compileAiTxt(workspace: GeoWorkspaceState): string {
+    const cleanSiteBase = sanitizeSafeHttpUrl(workspace.siteUrl).replace(/\/+$/, '');
+    const ietfEnabled = Boolean(workspace.ietfContentUsage.enabled);
+    const tdmEnabled = Boolean(workspace.w3cTdmRep.enabled);
+
+    if (!ietfEnabled && !tdmEnabled) {
+        return [
+            `# ai.txt — Disabled by default (opt-in experimental file)`,
+            isValidHttpUrl(cleanSiteBase) ? `# Site: ${cleanSiteBase}` : `# Site: (set a valid Base URL)`,
+            `# Both IETF AIPREF Content-Usage and W3C TDM-Reservation toggles are currently OFF.`,
+            `# Enable either opt-in signal toggle in the workspace to emit ai.txt directives.`,
+            ``,
+        ].join('\n');
+    }
+
     const trainAllowed = workspace.ietfContentUsage.allowAiTraining;
     const inferenceAllowed = workspace.ietfContentUsage.allowAiInference;
-
-    return [
+    const lines: string[] = [
         `# ai.txt — Granular AI Training & Inference Permissions`,
-        isValidHttpUrl(workspace.siteUrl) ? `# Site: ${workspace.siteUrl.trim().replace(/\/+$/, '')}` : `# Site: (set a valid Base URL)`,
+        isValidHttpUrl(cleanSiteBase) ? `# Site: ${cleanSiteBase}` : `# Site: (set a valid Base URL)`,
         `# Format: ai.txt (experimental, informal format — not an adopted standard)`,
         ``,
         `User-agent: *`,
-        `Allow-AI-Search: ${workspace.ietfContentUsage.allowSearchIndexing ? 'yes' : 'no'}`,
-        `Allow-AI-Inference: ${inferenceAllowed ? 'yes' : 'no'}`,
-        `Allow-AI-Training: ${trainAllowed ? 'yes' : 'no'}`,
-        ...(isValidHttpUrl(workspace.siteUrl)
-            ? [
-                `LLMs-Index: ${sanitizeSafeHttpUrl(workspace.siteUrl).replace(/\/+$/, '')}/llms.txt`,
-                `LLMs-Full-Context: ${sanitizeSafeHttpUrl(workspace.siteUrl).replace(/\/+$/, '')}/llms-full.txt`,
-            ]
-            : [`# LLMs-Index: (set a valid Base URL to emit absolute URLs)`]),
-        `TDM-Reservation: ${workspace.w3cTdmRep.reservation === 1 ? '1' : '0'}`,
-        ``,
-        `# File-Type Specific Permissions`,
-        `Disallow-Training: *.pdf`,
-        `Disallow-Training: *.jpg`,
-        `Disallow-Training: *.png`,
-        `Disallow-Training: *.webp`,
-        `Disallow-Training: *.mp4`,
-        trainAllowed ? `Allow-Training: *.md` : `Disallow-Training: *`,
-        ``,
-    ].join('\n');
+    ];
+
+    if (ietfEnabled) {
+        lines.push(`Allow-AI-Search: ${workspace.ietfContentUsage.allowSearchIndexing ? 'yes' : 'no'}`);
+        lines.push(`Allow-AI-Inference: ${inferenceAllowed ? 'yes' : 'no'}`);
+        lines.push(`Allow-AI-Training: ${trainAllowed ? 'yes' : 'no'}`);
+    }
+
+    if (isValidHttpUrl(cleanSiteBase)) {
+        lines.push(`LLMs-Index: ${cleanSiteBase}/llms.txt`);
+        lines.push(`LLMs-Full-Context: ${cleanSiteBase}/llms-full.txt`);
+    } else {
+        lines.push(`# LLMs-Index: (set a valid Base URL to emit absolute URLs)`);
+    }
+
+    if (tdmEnabled) {
+        lines.push(`TDM-Reservation: ${workspace.w3cTdmRep.reservation === 1 ? '1' : '0'}`);
+    }
+
+    if (ietfEnabled) {
+        lines.push('');
+        lines.push(`# File-Type Specific Permissions`);
+        lines.push(`Disallow-Training: *.pdf`);
+        lines.push(`Disallow-Training: *.jpg`);
+        lines.push(`Disallow-Training: *.png`);
+        lines.push(`Disallow-Training: *.webp`);
+        lines.push(`Disallow-Training: *.mp4`);
+        lines.push(trainAllowed ? `Allow-Training: *.md` : `Disallow-Training: *`);
+    }
+
+    lines.push('');
+    return lines.join('\n');
 }
 
 export function compileTdmRepJson(workspace: GeoWorkspaceState): string {
+    // Strictly gated on w3cTdmRep.enabled: emits an empty JSON array when disabled
+    // so default workspaces never publish an unintended tdm-reservation: 1 signal.
+    if (!workspace.w3cTdmRep.enabled) {
+        return '[]\n';
+    }
     const safePolicyUrl = sanitizeSafeHttpUrl(workspace.w3cTdmRep.policyUrl);
     const safeSiteBase = sanitizeSafeHttpUrl(workspace.siteUrl).replace(/\/+$/, '');
+    const aiPrefs: Record<string, string | undefined> = {
+        ...(workspace.ietfContentUsage.enabled
+            ? {
+                'ietf-content-usage': `search=${workspace.ietfContentUsage.allowSearchIndexing ? 'y' : 'n'}, ai=${workspace.ietfContentUsage.allowAiInference ? 'y' : 'n'
+                    }, train-ai=${workspace.ietfContentUsage.allowAiTraining ? 'y' : 'n'}`,
+            }
+            : {}),
+        ...(safeSiteBase
+            ? {
+                'llms-txt': `${safeSiteBase}/llms.txt`,
+                'llms-full-txt': `${safeSiteBase}/llms-full.txt`,
+            }
+            : {}),
+        contact: workspace.w3cTdmRep.contactEmail || undefined,
+        license: workspace.w3cTdmRep.licenseSpdx || undefined,
+    };
     const payload = [
         {
             location: '/*',
             'tdm-reservation': workspace.w3cTdmRep.reservation,
             ...(safePolicyUrl ? { 'tdm-policy': safePolicyUrl } : {}),
-            'ai-usage-preferences': {
-                'ietf-content-usage': `search=${workspace.ietfContentUsage.allowSearchIndexing ? 'y' : 'n'}, ai=${workspace.ietfContentUsage.allowAiInference ? 'y' : 'n'
-                    }, train-ai=${workspace.ietfContentUsage.allowAiTraining ? 'y' : 'n'}`,
-                ...(safeSiteBase
-                    ? {
-                        'llms-txt': `${safeSiteBase}/llms.txt`,
-                        'llms-full-txt': `${safeSiteBase}/llms-full.txt`,
-                    }
-                    : {}),
-                contact: workspace.w3cTdmRep.contactEmail || undefined,
-                license: workspace.w3cTdmRep.licenseSpdx || undefined,
-            },
+            'ai-usage-preferences': aiPrefs,
         },
     ];
     return JSON.stringify(payload, null, 2) + '\n';
@@ -3206,24 +3516,55 @@ export function compileNextJsRoutesCode(workspace: GeoWorkspaceState): string {
 
 export function compileEdgeHeadersConfig(workspace: GeoWorkspaceState): string {
     const blockedAgents = workspace.bots.filter((b) => b.permission === 'BLOCK').map((b) => b.userAgent);
+    const ietfEnabled = Boolean(workspace.ietfContentUsage.enabled);
+    const tdmEnabled = Boolean(workspace.w3cTdmRep.enabled);
+    const searchFlag = workspace.ietfContentUsage.allowSearchIndexing ? 'y' : 'n';
     const trainFlag = workspace.ietfContentUsage.allowAiTraining ? 'y' : 'n';
     const aiFlag = workspace.ietfContentUsage.allowAiInference ? 'y' : 'n';
-    const blockAiUse = !workspace.ietfContentUsage.allowAiInference;
+    const blockAiUse = ietfEnabled && !workspace.ietfContentUsage.allowAiInference;
     const xRobotsHeaderLine = blockAiUse
-        ? '  # Non-standard header (emitted only when AI use is blocked)\n  X-Robots-Tag: noai, noimageai'
+        ? '  # Non-standard header (emitted only when IETF AIPREF AI inference is explicitly disabled)\n  X-Robots-Tag: noai, noimageai'
         : '  X-Robots-Tag: all';
     const nginxXRobotsLine = blockAiUse
-        ? '# Non-standard header (emitted only when AI use is blocked)\nadd_header X-Robots-Tag "noai, noimageai" always;'
+        ? '# Non-standard header (emitted only when IETF AIPREF AI inference is explicitly disabled)\nadd_header X-Robots-Tag "noai, noimageai" always;'
         : 'add_header X-Robots-Tag "all" always;';
+
+    const cfOptionalHeaders: string[] = [];
+    if (ietfEnabled) {
+        cfOptionalHeaders.push(`  # IETF AIPREF Content-Usage (experimental draft — opt-in enabled)`);
+        cfOptionalHeaders.push(`  Content-Usage: search=${searchFlag}, ai=${aiFlag}, train-ai=${trainFlag}`);
+    } else {
+        cfOptionalHeaders.push(`  # Content-Usage header omitted (IETF AIPREF toggle is OFF)`);
+    }
+    if (tdmEnabled) {
+        cfOptionalHeaders.push(`  # W3C TDM-Reservation (EU DSM opt-out signal — opt-in enabled)`);
+        cfOptionalHeaders.push(`  TDM-Reservation: ${workspace.w3cTdmRep.reservation}`);
+    } else {
+        cfOptionalHeaders.push(`  # TDM-Reservation header omitted (W3C TDM-Reservation toggle is OFF)`);
+    }
+
+    const nginxOptionalHeaders: string[] = [];
+    if (ietfEnabled) {
+        nginxOptionalHeaders.push(`add_header Content-Usage "search=${searchFlag}, ai=${aiFlag}, train-ai=${trainFlag}" always;`);
+    } else {
+        nginxOptionalHeaders.push(`# Content-Usage header omitted (IETF AIPREF toggle is OFF)`);
+    }
+    if (tdmEnabled) {
+        nginxOptionalHeaders.push(`add_header TDM-Reservation "${workspace.w3cTdmRep.reservation}" always;`);
+    } else {
+        nginxOptionalHeaders.push(`# TDM-Reservation header omitted (W3C TDM-Reservation toggle is OFF)`);
+    }
 
     return [
         `# ============================================================================`,
         `# 1. Cloudflare WAF Custom Rule Expression (Block Uninvited Training Scrapers)`,
         `# ============================================================================`,
-        `(${blockedAgents
-            .slice(0, 12)
-            .map((ua) => `http.user_agent contains "${ua}"`)
-            .join(' or ')})`,
+        blockedAgents.length > 0
+            ? `(${blockedAgents
+                .slice(0, 12)
+                .map((ua) => `http.user_agent contains "${ua}"`)
+                .join(' or ')})`
+            : `# No bots currently set to BLOCK`,
         ``,
         `# ============================================================================`,
         `# 2. Cloudflare Pages / Netlify "_headers" File`,
@@ -3235,11 +3576,9 @@ export function compileEdgeHeadersConfig(workspace: GeoWorkspaceState): string {
         ``,
         `/*`,
         `  Link: </llms.txt>; rel="describedby"; type="text/plain"`,
-        `  # Subfolder example (llmstxt.org v2.1): Link: </docs/llms.txt>; rel="alternate"; type="text/plain"`,
+        `  # Subfolder example (optional convention): Link: </docs/llms.txt>; rel="alternate"; type="text/plain"`,
         xRobotsHeaderLine,
-        `  # IETF AIPREF Content-Usage (experimental draft)`,
-        `  Content-Usage: search=y, ai=${aiFlag}, train-ai=${trainFlag}`,
-        `  TDM-Reservation: ${workspace.w3cTdmRep.reservation}`,
+        ...cfOptionalHeaders,
         ``,
         `# ============================================================================`,
         `# 3. Nginx Server Block Snippet (nginx.conf)`,
@@ -3250,9 +3589,9 @@ export function compileEdgeHeadersConfig(workspace: GeoWorkspaceState): string {
         `    add_header Cache-Control "public, max-age=3600";`,
         `}`,
         `add_header Link '</llms.txt>; rel="describedby"; type="text/plain"' always;`,
-        `# Subfolder example (llmstxt.org v2.1): add_header Link '</docs/llms.txt>; rel="alternate"; type="text/plain"' always;`,
+        `# Subfolder example (optional convention): add_header Link '</docs/llms.txt>; rel="alternate"; type="text/plain"' always;`,
         nginxXRobotsLine,
-        `add_header Content-Usage "search=y, ai=${aiFlag}, train-ai=${trainFlag}" always;`,
+        ...nginxOptionalHeaders,
     ].join('\n');
 }
 
@@ -4535,3 +4874,251 @@ export async function safeFetchPublicText(
   }
 }
 // END OF FILE: lib/llmsInspectGuard.ts
+
+
+// ============================================================================
+// VERSIONED WORKSPACE MIGRATION (localStorage v1 -> v2)
+// ============================================================================
+
+export function migrateGeoWorkspaceState(raw: unknown): GeoWorkspaceState {
+    const base = createEmptyGeoWorkspace();
+    if (!raw || typeof raw !== 'object') return base;
+    const obj = raw as Record<string, unknown>;
+
+    const parsedVersion = typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1;
+    const mergedIetf =
+        obj.ietfContentUsage && typeof obj.ietfContentUsage === 'object'
+            ? {
+                ...base.ietfContentUsage,
+                ...(obj.ietfContentUsage as Partial<IetfContentUsageConfig>),
+                enabled:
+                    parsedVersion >= 2
+                        ? Boolean((obj.ietfContentUsage as Partial<IetfContentUsageConfig>).enabled)
+                        : Boolean((obj.ietfContentUsage as Partial<IetfContentUsageConfig>).enabled === true && obj.activePreset === 'eu_dsm_ietf_compliance'),
+            }
+            : base.ietfContentUsage;
+
+    const mergedTdm =
+        obj.w3cTdmRep && typeof obj.w3cTdmRep === 'object'
+            ? {
+                ...base.w3cTdmRep,
+                ...(obj.w3cTdmRep as Partial<W3cTdmRepConfig>),
+                enabled:
+                    parsedVersion >= 2
+                        ? Boolean((obj.w3cTdmRep as Partial<W3cTdmRepConfig>).enabled)
+                        : Boolean((obj.w3cTdmRep as Partial<W3cTdmRepConfig>).enabled === true && obj.activePreset === 'eu_dsm_ietf_compliance'),
+            }
+            : base.w3cTdmRep;
+
+    const defaultBots = getDefaultAiCrawlerBots();
+    const rawBots = Array.isArray(obj.bots) ? (obj.bots as Partial<AiCrawlerBotRule>[]) : [];
+    const byUa = new Map(rawBots.filter((b) => typeof b?.userAgent === 'string').map((b) => [b.userAgent!, b]));
+    const migratedBots = defaultBots.map((def) => {
+        const saved = byUa.get(def.userAgent);
+        if (!saved) return def;
+        return {
+            ...def,
+            permission:
+                saved.permission === 'ALLOW' || saved.permission === 'BLOCK' || saved.permission === 'CUSTOM_PATHS'
+                    ? saved.permission
+                    : def.permission,
+            customAllowPaths: Array.isArray(saved.customAllowPaths) ? saved.customAllowPaths.filter((p): p is string => typeof p === 'string') : def.customAllowPaths,
+            customDisallowPaths: Array.isArray(saved.customDisallowPaths) ? saved.customDisallowPaths.filter((p): p is string => typeof p === 'string') : def.customDisallowPaths,
+        };
+    });
+
+    const migratedLinks: LlmsLinkItem[] = Array.isArray(obj.links)
+        ? obj.links
+            .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+            .slice(0, MAX_SITEMAP_URLS)
+            .map((item, idx) => ({
+                id: typeof item.id === 'string' && item.id ? item.id : `migrated-${idx}`,
+                title: typeof item.title === 'string' ? item.title : 'Untitled Page',
+                url: typeof item.url === 'string' ? item.url : '',
+                description: typeof item.description === 'string' ? item.description : '',
+                section: typeof item.section === 'string' && item.section ? item.section : 'Core Documentation',
+                includedInLlmsTxt: typeof item.includedInLlmsTxt === 'boolean' ? item.includedInLlmsTxt : true,
+                includedInFullTxt: typeof item.includedInFullTxt === 'boolean' ? item.includedInFullTxt : false,
+                fullMarkdownContent: typeof item.fullMarkdownContent === 'string' ? item.fullMarkdownContent : '',
+                priorityScore: typeof item.priorityScore === 'number' ? item.priorityScore : 0.7,
+                lastModified: typeof item.lastModified === 'string' ? item.lastModified : undefined,
+                origin:
+                    item.origin === 'sample' || item.origin === 'user' || item.origin === 'remote'
+                        ? item.origin
+                        : 'user',
+            }))
+        : base.links;
+
+    return {
+        ...base,
+        schemaVersion: WORKSPACE_SCHEMA_VERSION,
+        projectName: typeof obj.projectName === 'string' ? obj.projectName : base.projectName,
+        siteUrl: typeof obj.siteUrl === 'string' ? obj.siteUrl : base.siteUrl,
+        includeBaseUrlHeader: typeof obj.includeBaseUrlHeader === 'boolean' ? obj.includeBaseUrlHeader : base.includeBaseUrlHeader,
+        allowCrossDomainLinks: typeof obj.allowCrossDomainLinks === 'boolean' ? obj.allowCrossDomainLinks : base.allowCrossDomainLinks,
+        summaryBlockquote: typeof obj.summaryBlockquote === 'string' ? obj.summaryBlockquote : base.summaryBlockquote,
+        overviewParagraphs: Array.isArray(obj.overviewParagraphs)
+            ? obj.overviewParagraphs.filter((p): p is string => typeof p === 'string')
+            : base.overviewParagraphs,
+        sitemapUrl: typeof obj.sitemapUrl === 'string' ? obj.sitemapUrl : base.sitemapUrl,
+        activePreset: typeof obj.activePreset === 'string' ? (obj.activePreset as GeoPresetId) : base.activePreset,
+        links: migratedLinks,
+        globalDisallowPaths: Array.isArray(obj.globalDisallowPaths)
+            ? obj.globalDisallowPaths.filter((p): p is string => typeof p === 'string')
+            : base.globalDisallowPaths,
+        globalAllowPaths: Array.isArray(obj.globalAllowPaths)
+            ? obj.globalAllowPaths.filter((p): p is string => typeof p === 'string')
+            : base.globalAllowPaths,
+        enforceRfc9309InheritanceGuard:
+            typeof obj.enforceRfc9309InheritanceGuard === 'boolean'
+                ? obj.enforceRfc9309InheritanceGuard
+                : base.enforceRfc9309InheritanceGuard,
+        explicitlyAllowLlmsTxtInRobots:
+            typeof obj.explicitlyAllowLlmsTxtInRobots === 'boolean'
+                ? obj.explicitlyAllowLlmsTxtInRobots
+                : base.explicitlyAllowLlmsTxtInRobots,
+        crawlDelaySeconds: typeof obj.crawlDelaySeconds === 'number' ? obj.crawlDelaySeconds : null,
+        bots: migratedBots,
+        ietfContentUsage: mergedIetf,
+        w3cTdmRep: mergedTdm,
+        deprecatedTokensDetected: Array.isArray(obj.deprecatedTokensDetected)
+            ? obj.deprecatedTokensDetected.filter((d): d is string => typeof d === 'string')
+            : [],
+    };
+}
+
+// ============================================================================
+// W3: API CONTRACT SCHEMA VERSION & CLIENT-SIDE RUNTIME RESPONSE VALIDATOR
+// ============================================================================
+
+export const LLMS_INSPECT_SCHEMA_VERSION = '2026-12-13.1';
+
+export const LLMS_INSPECT_ERROR_CODES = [
+    'invalid-url',
+    'blocked-host',
+    'invalid-mode',
+    'self-fetch-unsupported',
+    'timeout',
+    'too-large',
+    'bad-content-type',
+    'invalid-content-type',
+    'too-many-redirects',
+    'rate-limited',
+    'network-error',
+    'internal-error',
+] as const;
+
+export type LlmsInspectValidatedResponse =
+    | { ok: true; kind: 'draft'; schemaVersion: string; data: Record<string, unknown> }
+    | { ok: true; kind: 'validate'; schemaVersion: string; data: Record<string, unknown> }
+    | { ok: false; errorCode: string; message: string; nextStep: string; schemaVersion?: string };
+
+export function getNextStepForInspectError(code: string): string {
+    switch (code) {
+        case 'invalid-url':
+            return 'Enter a full public https:// URL (for example, https://docs.yourcompany.com) and try again.';
+        case 'blocked-host':
+            return 'Private, localhost, and internal IPs cannot be fetched remotely. Use Paste/Upload mode instead — it stays in your browser.';
+        case 'self-fetch-unsupported':
+            return 'Paste your sitemap, HTML, or llms.txt directly in Paste/Upload mode to inspect this host.';
+        case 'rate-limited':
+            return 'Wait 60 seconds before running another live URL check, or use Paste/Upload mode with no rate limit.';
+        case 'timeout':
+            return 'The remote site took longer than 8 seconds to respond. Retry once or paste your sitemap/llms.txt locally.';
+        case 'too-large':
+            return 'The remote file exceeded the 1.5 MB live-fetch cap. Download it locally and upload it in Paste/Upload mode.';
+        case 'too-many-redirects':
+            return 'Enter the final canonical URL directly (maximum 3 redirect hops are followed).';
+        default:
+            return 'Verify the site is publicly reachable over HTTPS, or switch to Paste/Upload mode to work offline in your browser.';
+    }
+}
+
+export function validateLlmsInspectResponse(raw: unknown): LlmsInspectValidatedResponse {
+    if (!raw || typeof raw !== 'object') {
+        return {
+            ok: false,
+            errorCode: 'invalid-response',
+            message: 'Unexpected empty or non-JSON response from /api/llms-inspect.',
+            nextStep: getNextStepForInspectError('network-error'),
+        };
+    }
+    const obj = raw as Record<string, unknown>;
+    const schemaVersion = typeof obj.schemaVersion === 'string' ? obj.schemaVersion : 'legacy';
+
+    if (obj.error && typeof obj.error === 'object') {
+        const err = obj.error as Record<string, unknown>;
+        const code = typeof err.code === 'string' ? err.code : 'network-error';
+        const message = typeof err.message === 'string' ? err.message : 'Live URL inspection failed.';
+        return {
+            ok: false,
+            errorCode: code,
+            message,
+            nextStep: getNextStepForInspectError(code),
+            schemaVersion,
+        };
+    }
+
+    if (obj.mode === 'draft' && typeof obj.siteUrl === 'string' && Array.isArray(obj.links)) {
+        return { ok: true, kind: 'draft', schemaVersion, data: obj };
+    }
+
+    if (obj.mode === 'validate' && typeof obj.siteUrl === 'string' && obj.llmsTxt && typeof obj.llmsTxt === 'object') {
+        return { ok: true, kind: 'validate', schemaVersion, data: obj };
+    }
+
+    return {
+        ok: false,
+        errorCode: 'invalid-response',
+        message: 'Response from /api/llms-inspect did not match the expected draft or validate contract.',
+        nextStep: getNextStepForInspectError('network-error'),
+        schemaVersion,
+    };
+}
+
+// ============================================================================
+// W4: SHAREABLE PLAIN-TEXT AUDIT REPORT (CLIENT-ONLY, ZERO SERVER STORAGE)
+// ============================================================================
+
+export function compileShareableAuditReport(
+    workspace: GeoWorkspaceState,
+    rawSources?: ValidateRawSources
+): string {
+    const validation = validateGeoWorkspace(workspace, rawSources);
+    const robots = compileRobotsTxt(workspace);
+    const rfc9309 = verifyRobotsTxtRfc9309Safety(robots, workspace.globalDisallowPaths);
+    const llms = compileLlmsTxt(workspace);
+    const tokens = estimateTextTokens(llms);
+    const activeLinks = workspace.links.filter((l) => l.includedInLlmsTxt);
+    const allowedBots = workspace.bots.filter((b) => b.permission === 'ALLOW').length;
+    const blockedBots = workspace.bots.filter((b) => b.permission === 'BLOCK').length;
+
+    const lines: string[] = [
+        `KivaroTools llms.txt & AI Crawler Audit Report`,
+        `==============================================`,
+        `Project: ${workspace.projectName || '(unset)'}`,
+        `Site URL: ${workspace.siteUrl || '(unset)'}`,
+        `Health Score: ${validation.healthScore}/100`,
+        `RFC 9309 Safety: ${rfc9309.safe ? 'PASS' : 'FAIL'}`,
+        `Curated Links: ${activeLinks.length} (~${tokens.toLocaleString()} est. tokens)`,
+        `AI Bots Matrix: ${allowedBots} ALLOW / ${blockedBots} BLOCK / ${workspace.bots.length - allowedBots - blockedBots} CUSTOM`,
+        `Optional Signals: IETF AIPREF=${workspace.ietfContentUsage.enabled ? 'ON' : 'OFF'}, W3C TDM-Reservation=${workspace.w3cTdmRep.enabled ? 'ON' : 'OFF'}`,
+        ``,
+        `Findings (${validation.lintIssues.length}):`,
+    ];
+
+    if (validation.lintIssues.length === 0) {
+        lines.push(`- None. All deterministic checks passed.`);
+    } else {
+        for (const issue of validation.lintIssues) {
+            const loc = issue.line ? ` [Line ${issue.line}${issue.column ? `:${issue.column}` : ''}]` : '';
+            lines.push(`- [${issue.severity}] ${issue.ruleCode}${loc} (${issue.targetFile}): ${issue.title}`);
+            if (issue.whyItMatters) lines.push(`  Why it matters: ${issue.whyItMatters}`);
+            lines.push(`  Fix: ${issue.remediation}`);
+        }
+    }
+
+    lines.push('');
+    lines.push(`Note: Generated locally in your browser with no server storage.`);
+    return lines.join('\n');
+}
