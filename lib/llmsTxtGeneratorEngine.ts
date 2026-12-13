@@ -103,7 +103,8 @@ export interface GeoLintIssue {
     | 'RFC9309_SPECIFIC_GROUP_INHERITANCE_LEAK'
     | 'DEPRECATED_BOT_USER_AGENT'
     | 'PLACEHOLDER_DOMAIN_IN_OUTPUT'
-    | 'CROSS_DOMAIN_LINKS';
+    | 'CROSS_DOMAIN_LINKS'
+    | 'OVERSIZED_LLMS_INDEX';
     severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
     targetFile: 'llms.txt' | 'llms-full.txt' | 'robots.txt' | 'cross-file';
     title: string;
@@ -1024,6 +1025,14 @@ export function canDownloadDeliverables(
             targetField: 'siteUrl',
         };
     }
+    const hasSampleLinks = workspace.links.some((l) => l.includedInLlmsTxt && l.origin === 'sample');
+    if (hasSampleLinks) {
+        return {
+            allowed: false,
+            reason: 'Replace example sample pages with your own site pages before downloading',
+            targetField: 'links',
+        };
+    }
     const placeholderIssue = lintIssues.find((i) => i.ruleCode === 'PLACEHOLDER_DOMAIN_IN_OUTPUT');
     if (placeholderIssue) {
         return {
@@ -1115,6 +1124,8 @@ export interface SitemapParseResult {
     links: LlmsLinkItem[];
     needsExpansion: string[];
     isSitemapIndex: boolean;
+    truncated: boolean;
+    totalFound: number;
 }
 
 export interface GeoAutoFixChange {
@@ -1240,7 +1251,7 @@ export function createEmptyGeoWorkspace(): GeoWorkspaceState {
         crawlDelaySeconds: null,
         bots: getDefaultAiCrawlerBots(),
         ietfContentUsage: {
-            enabled: true,
+            enabled: false,
             allowAiTraining: false,
             allowAiInference: true,
             allowSearchIndexing: true,
@@ -1311,8 +1322,9 @@ export function applyGeoPreset(
                 ? workspace.globalDisallowPaths
                 : ['/admin/', '/api/private/'];
 
+    const isEuDsmPreset = preset === 'eu_dsm_ietf_compliance';
     const ietfContentUsage: IetfContentUsageConfig = {
-        enabled: true,
+        enabled: isEuDsmPreset ? true : workspace.ietfContentUsage.enabled,
         allowAiTraining: preset === 'open_source_max_reach',
         allowAiInference: preset !== 'total_ai_lockdown',
         allowSearchIndexing: true,
@@ -1321,7 +1333,7 @@ export function applyGeoPreset(
 
     const w3cTdmRep: W3cTdmRepConfig = {
         ...workspace.w3cTdmRep,
-        enabled: true,
+        enabled: isEuDsmPreset ? true : workspace.w3cTdmRep.enabled,
         reservation: preset === 'open_source_max_reach' ? 0 : 1,
     };
 
@@ -1419,6 +1431,7 @@ export function parseSitemapXmlOrUrlListWithMeta(
     const needsExpansion: string[] = [];
     const seenUrls = new Set<string>();
     const seenExpansion = new Set<string>();
+    let totalFound = 0;
     const isSitemapIndex = /<sitemapindex\b/i.test(rawInput);
 
     const isNoiseAssetOrAdminUrl = (u: string): boolean => {
@@ -1460,8 +1473,10 @@ export function parseSitemapXmlOrUrlListWithMeta(
         }
         if (isNoiseAssetOrAdminUrl(url)) return;
         const dedupeKey = normalizeUrlPreservingPathCase(url);
-        if (seenUrls.has(dedupeKey) || results.length >= MAX_SITEMAP_URLS) return;
+        if (seenUrls.has(dedupeKey)) return;
         seenUrls.add(dedupeKey);
+        totalFound += 1;
+        if (results.length >= MAX_SITEMAP_URLS) return;
 
         const inferred = humanizeUrlSlugToTitleAndDescription(url, siteName || 'Documentation');
         const title = sanitizeSingleLineText(customTitle?.trim() || inferred.title, 120);
@@ -1496,7 +1511,7 @@ export function parseSitemapXmlOrUrlListWithMeta(
                 needsExpansion.push(safeLoc);
             }
         }
-        return { links: [], needsExpansion, isSitemapIndex: true };
+        return { links: [], needsExpansion, isSitemapIndex: true, truncated: false, totalFound: 0 };
     }
 
     if (/<(?:url|item|entry)\b/i.test(rawInput)) {
@@ -1518,7 +1533,7 @@ export function parseSitemapXmlOrUrlListWithMeta(
 
             registerUrl(loc, cleanTitle, cleanDesc, lastMod, prio);
         }
-        if (results.length > 0) return { links: results, needsExpansion, isSitemapIndex: false };
+        if (results.length > 0) return { links: results, needsExpansion, isSitemapIndex: false, truncated: totalFound > MAX_SITEMAP_URLS, totalFound };
     }
 
     const lines = rawInput.split(/\r?\n/);
@@ -1548,7 +1563,7 @@ export function parseSitemapXmlOrUrlListWithMeta(
         }
     }
 
-    return { links: results, needsExpansion, isSitemapIndex: false };
+    return { links: results, needsExpansion, isSitemapIndex: false, truncated: totalFound > MAX_SITEMAP_URLS, totalFound };
 }
 
 export function parseSitemapXmlOrUrlList(
@@ -1566,14 +1581,46 @@ export function convertHtmlToCleanMarkdown(
     rawHtml: string,
     pageUrl = ''
 ): LlmsFullPageItem {
+    const namedHtmlEntities: Record<string, string> = {
+        amp: '&',
+        lt: '<',
+        gt: '>',
+        quot: '"',
+        apos: "'",
+        nbsp: ' ',
+        rsquo: '\u2019',
+        lsquo: '\u2018',
+        rdquo: '\u201D',
+        ldquo: '\u201C',
+        ndash: '\u2013',
+        mdash: '\u2014',
+        hellip: '\u2026',
+        copy: '\u00A9',
+        reg: '\u00AE',
+        trade: '\u2122',
+    };
     const decodeEntities = (str: string): string =>
-        str
-            .replace(/&nbsp;/gi, ' ')
-            .replace(/&amp;/gi, '&')
-            .replace(/&lt;/gi, '<')
-            .replace(/&gt;/gi, '>')
-            .replace(/&quot;/gi, '"')
-            .replace(/&#39;|&apos;/gi, "'");
+        str.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|([a-zA-Z]+));/g, (match, hex, dec, named) => {
+            if (hex || dec) {
+                const cp = hex ? Number.parseInt(hex, 16) : Number.parseInt(dec, 10);
+                if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff) return match;
+                if (cp >= 0xd800 && cp <= 0xdfff) return ' ';
+                if (cp === 10) return '\n';
+                if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f)) return ' ';
+                try {
+                    return String.fromCodePoint(cp);
+                } catch {
+                    return ' ';
+                }
+            }
+            if (named) {
+                const key = named.toLowerCase();
+                if (Object.prototype.hasOwnProperty.call(namedHtmlEntities, key)) {
+                    return namedHtmlEntities[key];
+                }
+            }
+            return match;
+        });
 
     const titleMatch = rawHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const h1Match = rawHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
@@ -1670,12 +1717,42 @@ export function convertHtmlToCleanMarkdown(
     body = body.replace(/<(?:strong|b)\b[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, (_m, inner) => `**${stripTags(String(inner))}**`);
     body = body.replace(/<(?:em|i)\b[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, (_m, inner) => `*${stripTags(String(inner))}*`);
 
-    // Convert list items <li>
+    // Convert <blockquote>...</blockquote> into Markdown > blockquotes
+    body = body.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_m, inner) => {
+        const bqText = String(inner)
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(/<\/(?:p|div)>/gi, '\n')
+            .replace(/<[^>]+>/g, '')
+            .split('\n')
+            .map((line) => decodeEntities(line).replace(/[ \t]+/g, ' ').trim())
+            .filter(Boolean)
+            .map((line) => `> ${line}`)
+            .join('\n');
+        return bqText ? `\n\n${bqText}\n\n` : '';
+    });
+
+    // Convert ordered lists <ol> into numbered Markdown lists (1. 2. 3.)
+    body = body.replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_m, olInner) => {
+        let idx = 0;
+        const items: string[] = [];
+        const liRegex = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+        let liMatch: RegExpExecArray | null;
+        while ((liMatch = liRegex.exec(String(olInner))) !== null) {
+            const text = stripTags(liMatch[1]);
+            if (text) {
+                idx += 1;
+                items.push(`${idx}. ${text}`);
+            }
+        }
+        return items.length ? `\n\n${items.join('\n')}\n\n` : '';
+    });
+
+    // Convert unordered list items <li> (inside <ul> or standalone)
     body = body.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_m, inner) => `\n- ${stripTags(String(inner))}`);
 
     // Convert paragraphs, divs, br
     body = body.replace(/<br\s*\/?>/gi, '\n');
-    body = body.replace(/<\/(?:p|div|section|tr|blockquote)>/gi, '\n\n');
+    body = body.replace(/<\/(?:p|div|section|tr)>/gi, '\n\n');
 
     // Strip remaining HTML tags and restore protected fenced code blocks
     let cleanMd = decodeEntities(body.replace(/<[^>]+>/g, ''))
@@ -2369,6 +2446,25 @@ export function validateGeoWorkspace(workspace: GeoWorkspaceState): {
                 autoFixable: false,
             });
         }
+    }
+
+    // Rule 15: Oversized llms.txt index (> 50 curated links or > 30,000 approx tokens)
+    const curatedNonOptionalCount = activeLinks.filter((l) => l.section !== 'Optional').length;
+    const approxLlmsTokens = estimateTextTokens(compileLlmsTxt(workspace));
+    if (curatedNonOptionalCount > 50 || approxLlmsTokens > 30_000) {
+        penalty += 8;
+        issues.push({
+            id: 'lint_oversized_llms_index',
+            ruleCode: 'OVERSIZED_LLMS_INDEX',
+            severity: 'MEDIUM',
+            targetFile: 'llms.txt',
+            title: `Oversized llms.txt index (${curatedNonOptionalCount} curated links, ~${approxLlmsTokens.toLocaleString()} tokens)`,
+            explanation:
+                'Keeping /llms.txt concise (under 50 curated links and ~30K tokens) prevents LLM context bloat. Secondary, archival, or lower-priority pages belong under ## Optional.',
+            remediation:
+                'Move secondary or archival pages into the ## Optional section so agents can skip them when context is tight.',
+            autoFixable: false,
+        });
     }
 
     const healthScore = Math.max(0, Math.min(100, 100 - penalty));

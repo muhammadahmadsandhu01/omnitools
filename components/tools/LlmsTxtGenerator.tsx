@@ -1273,6 +1273,9 @@ function SimpleFlow({
       return;
     }
     onUpdateWorkspace((prev) => ({ ...prev, links: [...prev.links, ...parsed.links] }));
+    if (parsed.truncated) {
+      setPageError(`Imported the first 5,000 of ${parsed.totalFound.toLocaleString()} URLs.`);
+    }
     setBulkUrlsText('');
     setShowBulkPaste(false);
   };
@@ -2156,10 +2159,12 @@ function BuilderTab({
         links: [...prev.links, ...res.links],
       }));
       onSetStatus(
-        `Imported ${res.links.length} link${res.links.length === 1 ? '' : 's'}${
-          res.needsExpansion.length ? ` (${res.needsExpansion.length} child sitemap XML URLs detected)` : ''
-        }.`,
-        'success',
+        res.truncated
+          ? `Imported the first 5,000 of ${res.totalFound.toLocaleString()} URLs.`
+          : `Imported ${res.links.length} link${res.links.length === 1 ? '' : 's'}${
+              res.needsExpansion.length ? ` (${res.needsExpansion.length} child sitemap XML URLs detected)` : ''
+            }.`,
+        res.truncated ? 'warning' : 'success',
       );
       setSitemapText('');
     } else if (res.isSitemapIndex) {
@@ -2219,7 +2224,12 @@ function BuilderTab({
       setSitemapIndexUrls(res.needsExpansion);
       if (res.links.length > 0) {
         onUpdateWorkspace((prev) => ({ ...prev, links: [...prev.links, ...res.links] }));
-        onSetStatus(`Imported ${res.links.length} URLs from ${fileName}.`, 'success');
+        onSetStatus(
+          res.truncated
+            ? `Imported the first 5,000 of ${res.totalFound.toLocaleString()} URLs.`
+            : `Imported ${res.links.length} URLs from ${fileName}.`,
+          res.truncated ? 'warning' : 'success',
+        );
       } else if (res.isSitemapIndex) {
         onSetStatus(`Detected <sitemapindex> in ${fileName} (${res.needsExpansion.length} child sitemaps).`, 'warning');
       }
@@ -2241,7 +2251,12 @@ function BuilderTab({
       const res = parseSitemapXmlOrUrlListWithMeta(text, workspace.siteUrl, workspace.projectName);
       if (res.links.length > 0) {
         onUpdateWorkspace((prev) => ({ ...prev, links: [...prev.links, ...res.links] }));
-        onSetStatus(`Imported ${res.links.length} URLs from ${fileName}.`, 'success');
+        onSetStatus(
+          res.truncated
+            ? `Imported the first 5,000 of ${res.totalFound.toLocaleString()} URLs.`
+            : `Imported ${res.links.length} URLs from ${fileName}.`,
+          res.truncated ? 'warning' : 'success',
+        );
       } else {
         onSetError(`Could not find llms.txt headings or valid URLs in ${fileName}.`);
       }
@@ -3030,7 +3045,7 @@ function BotsTab({
                   }
                   className="h-4 w-4 rounded border-gray-300 text-blue-600"
                 />
-                Include IETF AIPREF <code>Content-Usage</code> directives (experimental draft)
+                Include optional IETF AIPREF <code>Content-Usage</code> directives (experimental draft — off by default unless enabled or using the EU DSM preset)
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-gray-700 dark:text-slate-300">
                 <input
@@ -4105,11 +4120,15 @@ export default function LlmsTxtGenerator() {
   };
 
   const handleDownloadText = (filename: string, content: string, mime = 'text/plain;charset=utf-8') => {
+    const req: PendingSampleDownload = { kind: 'text', filename, textContent: content, mime };
+    if (studio.isSampleData) {
+      setPendingDownload(req);
+      return;
+    }
     if (!studio.canDownload && filename !== 'robots.txt') {
       studio.setErrorMessage(studio.downloadGate.reason || 'Fix critical issues before downloading.');
       return;
     }
-    const req: PendingSampleDownload = { kind: 'text', filename, textContent: content, mime };
     executeDownload(req);
   };
 

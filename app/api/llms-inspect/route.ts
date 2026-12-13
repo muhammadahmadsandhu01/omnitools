@@ -277,8 +277,18 @@ export function extractBrandSiteTitle(rawTitle: string, hostname?: string): stri
   let bestSegment = '';
   let bestScore = -Infinity;
 
+  const stripTitleBoilerplate = (s: string): string =>
+    s
+      .replace(/^welcome\s+to\s+/i, '')
+      .replace(/\b(?:official\s+website|official\s+site)\b/gi, '')
+      .replace(/^[\s\-–—:|]+|[\s\-–—:|]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
   for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
+    const rawSeg = segments[i];
+    const seg = stripTitleBoilerplate(rawSeg);
+    if (!seg) continue;
     const segLower = seg.toLowerCase();
     const isGeneric = GENERIC_TITLE_SEGMENTS.has(segLower);
     if (isGeneric) continue;
