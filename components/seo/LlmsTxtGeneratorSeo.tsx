@@ -334,8 +334,9 @@ export default function LlmsTxtGeneratorSeo() {
                             rewording buzzwords or changing bot permissions is your call. In Tab 5, download{' '}
                             <code>llms.txt</code>, <code>llms-full.txt</code>, <code>llms-ctx.txt</code>,{' '}
                             <code>robots.txt</code>, <code>tdmrep.json</code>, Next.js <code>route.ts</code>/
-                            <code>robots.ts</code> or <code>.xlsx</code>. After you upload, run <em>Check my site</em> to
-                            confirm the live file.
+                            <code>robots.ts</code> or <code>.xlsx</code>. Need to show the results to a teammate? Copy
+                            a plain-text audit report in one click. After you upload, run <em>Check my site</em> to confirm
+                            the live file.
                         </p>
                     </div>
                 </div>
@@ -1077,8 +1078,9 @@ Disallow: /`}</pre>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
                     <div>
                         <strong className="text-slate-900 dark:text-white">Changelog, December 2026:</strong> TDM-Reservation and
-                        Content-Usage signals now stay off until you turn them on, issues show line and column numbers, the live
-                        checker has stricter rate limiting, and the engine is covered by an automated test suite.
+                        Content-Usage signals now stay off until you turn them on, issues show line and column numbers, you can
+                        copy a plain-text audit report, the live checker has stricter rate limiting, and the engine is covered
+                        by an automated test suite.
                     </div>
                     <a
                         href="/contact"

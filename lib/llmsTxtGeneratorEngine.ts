@@ -2674,7 +2674,7 @@ export function validateGeoWorkspace(
                 for (let i = 0; i < llmsLines.length; i++) {
                     const m = llmsLines[i].match(/\]\((https?:\/\/[^)]+)\)/i);
                     if (m) {
-                        const u = m[1].toLowerCase();
+                        const u = m[1].trim().replace(/\/+$/, '').toLowerCase();
                         if (seenUrls.has(u)) {
                             loc = { line: i + 1, column: llmsLines[i].indexOf(m[1]) + 1, lineExcerpt: llmsLines[i].slice(0, 140) };
                             break;

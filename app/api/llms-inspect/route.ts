@@ -526,6 +526,83 @@ function emitStructuredInspectLog(record: Omit<InspectTelemetryRecord, 'event' |
   }
 }
 
+const MAX_REQUEST_BODY_BYTES = 2048;
+const MAX_REQUEST_URL_CHARS = 2048;
+
+const SECURITY_RESPONSE_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+};
+
+function resolveExpectedOrigin(request: NextRequest): string | null {
+  try {
+    if (request.nextUrl?.origin && request.nextUrl.origin !== 'null') {
+      return request.nextUrl.origin.toLowerCase();
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (request.url) {
+      const u = new URL(request.url);
+      if (u.origin && u.origin !== 'null') return u.origin.toLowerCase();
+    }
+  } catch {
+    // ignore
+  }
+  const host = request.headers.get('host');
+  if (host) {
+    const proto = (request.headers.get('x-forwarded-proto') || 'https').split(',')[0].trim();
+    return `${proto}://${host.trim()}`.toLowerCase();
+  }
+  return null;
+}
+
+class RequestBodyTooLargeError extends Error {
+  constructor() {
+    super('Request body exceeds the 2 KB limit.');
+    this.name = 'RequestBodyTooLargeError';
+  }
+}
+
+async function readRequestBodyWithLimit(request: NextRequest, maxBytes: number): Promise<string> {
+  const bodyStream = request.body;
+  if (bodyStream && typeof bodyStream.getReader === 'function') {
+    const reader = bodyStream.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > maxBytes) {
+            await reader.cancel().catch(() => {});
+            throw new RequestBodyTooLargeError();
+          }
+          chunks.push(value);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder('utf-8', { fatal: false }).decode(merged);
+  }
+  const rawText = await request.text();
+  const byteLen = new TextEncoder().encode(rawText).byteLength;
+  if (byteLen > maxBytes) {
+    throw new RequestBodyTooLargeError();
+  }
+  return rawText;
+}
+
 export async function POST(request: NextRequest, contextOrFetch?: unknown) {
   const startedAt = Date.now();
   const fetchImpl: typeof fetch = typeof contextOrFetch === 'function' ? (contextOrFetch as typeof fetch) : fetch;
@@ -548,30 +625,89 @@ export async function POST(request: NextRequest, contextOrFetch?: unknown) {
     });
     return NextResponse.json(
       { schemaVersion: LLMS_INSPECT_SCHEMA_VERSION, error: { code, message } },
-      { status, headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      { status, headers: { 'Cache-Control': 'no-store, max-age=0', ...SECURITY_RESPONSE_HEADERS } }
     );
   };
+
+  // F1: Enforce Content-Type: application/json (415 otherwise)
+  const rawContentType = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (rawContentType !== 'application/json') {
+    return errorResponse(
+      'unsupported-media-type',
+      'Content-Type must be application/json.',
+      415
+    );
+  }
+
+  // F1: Reject cross-site requests via Sec-Fetch-Site and Origin
+  const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    return errorResponse('cross-site-forbidden', 'Cross-site requests are not allowed.', 403);
+  }
+  const originHeader = request.headers.get('origin');
+  if (originHeader) {
+    const expectedOrigin = resolveExpectedOrigin(request);
+    if (!expectedOrigin || originHeader.trim().toLowerCase() !== expectedOrigin) {
+      return errorResponse('cross-site-forbidden', 'Cross-origin requests are not allowed.', 403);
+    }
+  }
+
+  // F2: Check Content-Length header before reading body (cap at 2 KB)
+  const contentLengthHeader = request.headers.get('content-length');
+  if (contentLengthHeader !== null) {
+    const declaredLength = Number(contentLengthHeader.trim());
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BODY_BYTES) {
+      return errorResponse('payload-too-large', 'Request body exceeds the 2 KB limit.', 413);
+    }
+  }
 
   if (!checkIsolateRateLimit(clientIp)) {
     return errorResponse('rate-limited', 'Too many requests. Please wait a minute and try again.', 429);
   }
 
-  let body: { url?: string; mode?: string; bypassCache?: boolean };
+  // F2: Cap actual body read at 2 KB (2048 bytes)
+  let rawBodyText: string;
   try {
-    body = await request.json();
+    rawBodyText = await readRequestBodyWithLimit(request, MAX_REQUEST_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof RequestBodyTooLargeError) {
+      return errorResponse('payload-too-large', 'Request body exceeds the 2 KB limit.', 413);
+    }
+    return errorResponse('invalid-url', 'Could not read request body.', 400);
+  }
+
+  let body: { url?: unknown; mode?: unknown; bypassCache?: boolean };
+  try {
+    const parsed = JSON.parse(rawBodyText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return errorResponse('invalid-url', 'Request body must be a JSON object.', 400);
+    }
+    body = parsed as { url?: unknown; mode?: unknown; bypassCache?: boolean };
   } catch {
     return errorResponse('invalid-url', 'Invalid JSON request body.', 400);
   }
 
-  if (body.mode !== undefined && body.mode !== 'draft' && body.mode !== 'validate') {
-    return errorResponse('invalid-mode', 'Invalid inspection mode. Expected "draft" or "validate".', 400);
+  // F3: Require an explicit mode of "draft" or "validate" (no silent default)
+  if (body.mode !== 'draft' && body.mode !== 'validate') {
+    return errorResponse(
+      'invalid-mode',
+      'Explicit inspection mode is required. Expected "draft" or "validate".',
+      400
+    );
   }
+  const mode: 'draft' | 'validate' = body.mode;
 
-  const mode: 'draft' | 'validate' = body.mode === 'validate' ? 'validate' : 'draft';
+  // F2: Cap url length at 2048 characters
+  if (typeof body.url !== 'string' || !body.url.trim()) {
+    return errorResponse('invalid-url', 'A valid public http(s) URL is required.', 400, mode);
+  }
+  if (body.url.length > MAX_REQUEST_URL_CHARS) {
+    return errorResponse('url-too-long', 'URL exceeds the 2048-character limit.', 400, mode);
+  }
 
   let originUrl: URL;
   try {
-    originUrl = validatePublicFetchUrl(body.url || '');
+    originUrl = validatePublicFetchUrl(body.url);
   } catch (err) {
     if (err instanceof LlmsInspectError) {
       return errorResponse(err.code, err.message, err.statusCode, mode);
@@ -613,7 +749,14 @@ export async function POST(request: NextRequest, contextOrFetch?: unknown) {
         latencyMs: Date.now() - startedAt,
         cacheHit: true,
       });
-      return cached;
+      const cachedHeaders = new Headers(cached.headers);
+      cachedHeaders.set('X-Content-Type-Options', 'nosniff');
+      cachedHeaders.set('Referrer-Policy', 'no-referrer');
+      return new Response(cached.body, {
+        status: cached.status,
+        statusText: cached.statusText,
+        headers: cachedHeaders,
+      });
     }
   }
 
@@ -637,6 +780,7 @@ export async function POST(request: NextRequest, contextOrFetch?: unknown) {
       'Cache-Control': mode === 'validate' ? 'no-store, max-age=0' : 'private, no-store',
       'X-Kivaro-Inspect-Host': originUrl.hostname,
       'X-Kivaro-Schema-Version': LLMS_INSPECT_SCHEMA_VERSION,
+      ...SECURITY_RESPONSE_HEADERS,
     };
 
     emitStructuredInspectLog({
@@ -658,6 +802,7 @@ export async function POST(request: NextRequest, contextOrFetch?: unknown) {
         headers: {
           'Cache-Control': `private, max-age=${DRAFT_CACHE_TTL_SECONDS}`,
           'X-Kivaro-Inspect-Host': originUrl.hostname,
+          ...SECURITY_RESPONSE_HEADERS,
         },
       });
       await edgeCache.put(cacheKeyUrl, cacheableCopy).catch(() => {});
@@ -911,7 +1056,10 @@ export async function handleValidateMode(baseOrigin: string, fetchImpl: typeof f
         .map((b) => b.userAgent);
     }
 
-    validation = validateGeoWorkspace(ws);
+    validation = validateGeoWorkspace(ws, {
+      llmsTxt: llmsRes.body,
+      robotsTxt: robotsOk ? robotsRes.body : undefined,
+    });
 
     // Check reachability for up to 10 links — probe ONLY links on the same registrable domain
     const baseRegistrableDomain = getRegistrableDomain(new URL(baseOrigin).hostname);
@@ -1000,6 +1148,7 @@ export async function handleValidateMode(baseOrigin: string, fetchImpl: typeof f
       status: robotsRes instanceof Error ? null : robotsRes.status,
       blockedAiSearchBots,
       rfc9309,
+      ...(robotsOk ? { rawText: robotsRes.body } : {}),
     },
     validation,
     linkChecks,

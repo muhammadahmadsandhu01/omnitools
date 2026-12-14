@@ -5,6 +5,8 @@ import {
   Heart,
   Image,
   Search,
+  QrCode, 
+  Type
 } from 'lucide-react';
 import { SALARY_COUNTRIES } from '@/config/salaryCountries';
 
@@ -2954,7 +2956,7 @@ export const tools: Tool[] = [
     processingNotice:
       'Paste/upload runs in your browser. Auto-fill and Check my site send only the URL you enter to our server.',
     description:
-      'Build, validate, and auto-fix llms.txt (v2.1), free llms-full.txt, llms-ctx.txt, and RFC 9309 AI crawler robots.txt files for 45 AI & web search bots. Auto-fill from your site URL, or paste or upload sitemap.xml, RSS, HTML, or existing drafts; pasted content stays in your browser.',
+      'Build, validate, and auto-fix llms.txt, free llms-full.txt, llms-ctx.txt, and RFC 9309 AI crawler robots.txt files for 45 AI & web search bots. Auto-fill from your site URL, or paste or upload sitemap.xml, RSS, HTML, or existing drafts; pasted content stays in your browser.',
     seoTitle: 'llms.txt Validator, Checker & Generator', // 39 chars (53 with | KivaroTools)
     seoDescription:
       'Check your live llms.txt or paste a draft, fix errors in one click, and build llms.txt, llms-full.txt and a 45-bot AI robots.txt. Free, no signup.', // 146 chars
@@ -2981,7 +2983,6 @@ export const tools: Tool[] = [
       'sitemap to llms.txt',
       'rfc 9309 robots.txt',
       'llmstxt.org v2',
-      'llmstxt.org v2.1',
       'llms.txt token counter',
       'oai-searchbot robots.txt',
       'ietf aipref content-usage',
@@ -2995,11 +2996,13 @@ export const tools: Tool[] = [
       '45-Bot AI & Web Search Crawler Matrix Across 5 Taxonomic Roles (11 Search Citation + 6 Live Fetchers vs. 2 Opt-Out Tokens + 12 Model Training + 14 Bulk Scrapers)',
       '6 1-Click Governance Presets (GEO Max Visibility, Open-Source Reach, Strict Copyright Shield, E-Commerce Funnel Guard, EU DSM & IETF AIPREF Signals, Total AI Lockdown)',
       'Local Sitemap XML / RSS Parser (Up to 5,000 URLs, With a Notice When Anything Is Left Out), Custom H2 Section Builder, HTML-to-Markdown llms-full.txt Compiler, and Existing llms.txt / robots.txt Importers',
-      '12-Point llms.txt & RFC 9309 Cross-File Validator/Checker with Line & Column Diagnostics, 1-Click Auto-Fix (Review Before Applying) and 2 Extra Safety Checks',
+      '12-Point llms.txt & RFC 9309 Cross-File Validator/Checker with Line & Column Diagnostics, a Copyable Plain-Text Audit Report, 1-Click Auto-Fix (Review Before Applying) and 2 Extra Safety Checks',
       'Approximate Token Budget Estimator (32K / 128K / 200K / 1M Context-Window Tiers)',
       'IETF AIPREF (Draft) Content-Usage & W3C /.well-known/tdmrep.json Technical Signals (Opt-In, Off by Default, Not Legal Advice)',
       '10-Format Export Studio: llms.txt, llms-full.txt, llms-ctx.txt, robots.txt, ai.txt, tdmrep.json, Next.js route.ts/robots.ts, Cloudflare/Nginx Link Headers, CWE-1236 Guarded .xlsx/.csv & SHA-256 Certificate .json',
       '3 Instant 1-Click Sample Workspaces (AcmeCloud Developer Docs, LuxeCart E-Commerce Linter Demo, QuantumDigest Research Publisher)',
+      'Issue List for Live Checks',
+      'Publish Guides for WordPress, Next.js, Shopify and cPanel',
     ],
     relatedToolSlugs: [
       'meta-generator',
