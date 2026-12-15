@@ -131,6 +131,7 @@ export interface PdfStudioConfig {
     signatureCustomXRatio?: number; // 0..1 normalized center X on visual page (left-to-right)
     signatureCustomYRatio?: number; // 0..1 normalized center Y on visual page (top-to-bottom)
     signatureCustomScale?: number; // 0.6..1.6 aspect-preserving scale factor (default 1.0)
+    showSignatureBoxAndMetadata?: boolean; // Default false = transparent ink only (does not cover underlying text); true = formal white box + UTC/SHA-256 stamp
     initialAllPages: boolean;
     signerInitials: string;
     flattenFormFieldsAndAnnotations: boolean;
@@ -1761,7 +1762,10 @@ export function renderPagePreviewDataUri(
         const sy = toPxY(sigRect.y + sigRect.height);
         const sw = Math.max(40, sigRect.width * scaleX);
         const sh = Math.max(22, sigRect.height * scaleY);
-        fillRect(sx, sy, sw, sh, 239, 246, 255, 0.96);
+        const showBoxMeta = Boolean(config.showSignatureBoxAndMetadata);
+        if (showBoxMeta) {
+            fillRect(sx, sy, sw, sh, 239, 246, 255, 0.96);
+        }
         if (config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' && config.drawnSignaturePoints && config.drawnSignaturePoints.length > 0) {
             const sc = sigRect.height / 78;
             const fitted = fitDrawnSignatureStrokes(config.drawnSignaturePoints, {
@@ -2707,6 +2711,7 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         signatureStyle: 'DRAWN_CURSIVE_VECTOR',
         signatureColor: 'NAVY_BLUE',
         signaturePlacement: 'LAST_PAGE_ONLY',
+        showSignatureBoxAndMetadata: false,
         initialAllPages: false,
         signerInitials: '',
         flattenFormFieldsAndAnnotations: true,
@@ -2725,6 +2730,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
 } {
     const baseCfg: PdfStudioConfig = {
         ...getDefaultPdfStudioConfig(),
+        showSignatureBoxAndMetadata: true,
         batesPrefix: 'ACME-PROD-',
         confidentialityFooterText: 'CONFIDENTIAL — SUBJECT TO PROTECTIVE ORDER',
         exhibitStickerLabel: 'EXHIBIT A',
@@ -4580,20 +4586,29 @@ export async function stampOriginalPdfPreservingLayout(params: {
                 });
                 const sc = sigRect.height / 78;
                 const padX = 10 * sc;
-                drawVisualRect(page, geom, {
-                    vx: sigRect.x,
-                    vy: sigRect.y,
-                    width: sigRect.width,
-                    height: sigRect.height,
-                    color: rgb(0.98, 0.99, 1),
-                    borderColor: rgb(sR, sG, sB),
-                    borderWidth: Math.max(0.75, 1 * sc),
-                    opacity: 0.95,
-                });
+                const showBoxMeta = Boolean(config.showSignatureBoxAndMetadata);
+
+                if (showBoxMeta) {
+                    drawVisualRect(page, geom, {
+                        vx: sigRect.x,
+                        vy: sigRect.y,
+                        width: sigRect.width,
+                        height: sigRect.height,
+                        color: rgb(0.98, 0.99, 1),
+                        borderColor: rgb(sR, sG, sB),
+                        borderWidth: Math.max(0.75, 1 * sc),
+                        opacity: 0.95,
+                    });
+                }
+
+                const inkYOffset = showBoxMeta ? 38 * sc : 6 * sc;
+                const inkMaxH = showBoxMeta ? Math.max(14, 34 * sc) : Math.max(20, sigRect.height - 12 * sc);
 
                 if (config.signatureStyle === 'UPLOADED_WET_INK_PNG' && uploadedSigImg) {
-                    const scaled = uploadedSigImg.scaleToFit(Math.max(16, sigRect.width - padX * 2), Math.max(12, 32 * sc));
-                    const rawImgPt = visualPointToRaw(geom, sigRect.x + padX, sigRect.y + 38 * sc);
+                    const scaled = uploadedSigImg.scaleToFit(Math.max(16, sigRect.width - padX * 2), inkMaxH);
+                    const centeredX = showBoxMeta ? sigRect.x + padX : sigRect.x + (sigRect.width - scaled.width) / 2;
+                    const centeredY = showBoxMeta ? sigRect.y + inkYOffset : sigRect.y + (sigRect.height - scaled.height) / 2;
+                    const rawImgPt = visualPointToRaw(geom, centeredX, centeredY);
                     const rawAngle = visualAngleToRaw(geom, 0);
                     page.drawImage(uploadedSigImg, {
                         x: rawImgPt.x,
@@ -4610,9 +4625,9 @@ export async function stampOriginalPdfPreservingLayout(params: {
                     // F6: Aspect-ratio-preserving bounding-box fit, round caps/joins, 1-pt dots, exact ink color
                     const fittedStrokes = fitDrawnSignatureStrokes(config.drawnSignaturePoints, {
                         x: sigRect.x + padX,
-                        y: sigRect.y + 38 * sc,
+                        y: sigRect.y + inkYOffset,
                         width: Math.max(16, sigRect.width - padX * 2),
-                        height: Math.max(14, 34 * sc),
+                        height: inkMaxH,
                     });
                     const strokeThickness = Math.max(1, 1.5 * sc);
                     for (const stroke of fittedStrokes) {
@@ -4688,34 +4703,36 @@ export async function stampOriginalPdfPreservingLayout(params: {
                     });
                 }
 
-                // F10: Omit empty fields (no trailing " |")
-                if (config.signerFullName.trim()) {
-                    drawVisualText(page, geom, toWinAnsiSafe(`Signed by: ${config.signerFullName.trim()}`), {
+                // F10: Print Signed-by / UTC / SHA-256 metadata lines only when formal stamp box is enabled
+                if (showBoxMeta) {
+                    if (config.signerFullName.trim()) {
+                        drawVisualText(page, geom, toWinAnsiSafe(`Signed by: ${config.signerFullName.trim()}`), {
+                            vx: sigRect.x + padX,
+                            vy: sigRect.y + 26 * sc,
+                            size: Math.max(5, 7.5 * sc),
+                            font: fontBold,
+                            color: rgb(0.15, 0.18, 0.24),
+                        });
+                    }
+                    const locTrim = config.signingLocation.trim();
+                    const utcLine = locTrim
+                        ? `UTC: ${effectiveTimes.isoTimestamp} | ${locTrim}`
+                        : `UTC: ${effectiveTimes.isoTimestamp}`;
+                    drawVisualText(page, geom, toWinAnsiSafe(utcLine), {
                         vx: sigRect.x + padX,
-                        vy: sigRect.y + 26 * sc,
-                        size: Math.max(5, 7.5 * sc),
-                        font: fontBold,
-                        color: rgb(0.15, 0.18, 0.24),
+                        vy: sigRect.y + 15 * sc,
+                        size: Math.max(4.5, 6.5 * sc),
+                        font: fontReg,
+                        color: rgb(0.35, 0.4, 0.48),
+                    });
+                    drawVisualText(page, geom, `SHA-256: ${inputFile.originalSha256Hex.slice(0, 24)}...`, {
+                        vx: sigRect.x + padX,
+                        vy: sigRect.y + 6 * sc,
+                        size: Math.max(4.5, 6.5 * sc),
+                        font: fontReg,
+                        color: rgb(0.35, 0.4, 0.48),
                     });
                 }
-                const locTrim = config.signingLocation.trim();
-                const utcLine = locTrim
-                    ? `UTC: ${effectiveTimes.isoTimestamp} | ${locTrim}`
-                    : `UTC: ${effectiveTimes.isoTimestamp}`;
-                drawVisualText(page, geom, toWinAnsiSafe(utcLine), {
-                    vx: sigRect.x + padX,
-                    vy: sigRect.y + 15 * sc,
-                    size: Math.max(4.5, 6.5 * sc),
-                    font: fontReg,
-                    color: rgb(0.35, 0.4, 0.48),
-                });
-                drawVisualText(page, geom, `SHA-256: ${inputFile.originalSha256Hex.slice(0, 24)}...`, {
-                    vx: sigRect.x + padX,
-                    vy: sigRect.y + 6 * sc,
-                    size: Math.max(4.5, 6.5 * sc),
-                    font: fontReg,
-                    color: rgb(0.35, 0.4, 0.48),
-                });
             } else if (config.enableDigitalSignature && config.initialAllPages) {
                 const derivedInitials =
                     config.signerInitials.trim() ||

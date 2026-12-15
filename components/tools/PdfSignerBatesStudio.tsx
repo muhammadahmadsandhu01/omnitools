@@ -842,17 +842,15 @@ export default function PdfSignerBatesStudio() {
                         setRealPreviewDataUri(renderedUri);
                         setRealPreviewMode('pdfjs');
                     } else {
-                        setRealPreviewDataUri(null);
                         setRealPreviewMode('schematic');
                     }
                 } catch {
                     if (!cancelled) {
-                        setRealPreviewDataUri(null);
                         setRealPreviewMode('schematic');
                     }
                 }
             })();
-        }, 350);
+        }, 120);
 
         return () => {
             cancelled = true;
@@ -1333,6 +1331,15 @@ export default function PdfSignerBatesStudio() {
         fontSizePt: number;
     } | null>(null);
     const previewSurfaceRef = useRef<HTMLDivElement | null>(null);
+    const latestTransientRef = useRef<{
+        target: 'signature' | 'watermark';
+        mode: 'move' | 'resize';
+        xRatio: number;
+        yRatio: number;
+        scale: number;
+        fontSizePt: number;
+    } | null>(null);
+    const lastDragEndAtRef = useRef<number>(0);
     const dragSessionRef = useRef<{
         target: 'signature' | 'watermark';
         mode: 'move' | 'resize';
@@ -1433,6 +1440,7 @@ export default function PdfSignerBatesStudio() {
 
     const handlePreviewSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
         if (activePlacementTool === 'none' || dragSessionRef.current?.moved) return;
+        if (Date.now() - lastDragEndAtRef.current < 180) return;
         const surface = previewSurfaceRef.current;
         if (!surface) return;
         const rect = surface.getBoundingClientRect();
@@ -1506,15 +1514,17 @@ export default function PdfSignerBatesStudio() {
             rectHeight: rect.height,
             moved: false,
         };
-        setActivePlacementTool(target);
-        setDragTransient({
+        const initTransient = {
             target,
             mode,
             xRatio: curCenterXRatio,
             yRatio: curCenterYRatio,
             scale: startScale,
             fontSizePt: startFontSizePt,
-        });
+        };
+        latestTransientRef.current = initTransient;
+        setActivePlacementTool(target);
+        setDragTransient(initTransient);
     };
 
     const handleOverlayPointerMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -1530,14 +1540,16 @@ export default function PdfSignerBatesStudio() {
         if (s.mode === 'move') {
             const nextX = Math.max(0, Math.min(1, s.startXRatio + dxPx / s.rectWidth));
             const nextY = Math.max(0, Math.min(1, s.startYRatio + dyPx / s.rectHeight));
-            setDragTransient({
+            const nextState = {
                 target: s.target,
-                mode: 'move',
+                mode: 'move' as const,
                 xRatio: nextX,
                 yRatio: nextY,
                 scale: s.startScale,
                 fontSizePt: s.startFontSizePt,
-            });
+            };
+            latestTransientRef.current = nextState;
+            setDragTransient(nextState);
         } else {
             const centerClientX = s.rectLeft + s.startXRatio * s.rectWidth;
             const centerClientY = s.rectTop + s.startYRatio * s.rectHeight;
@@ -1545,24 +1557,28 @@ export default function PdfSignerBatesStudio() {
             const factor = curDist / s.startDistPx;
             if (s.target === 'signature') {
                 const nextScale = Math.max(0.6, Math.min(1.6, Number((s.startScale * factor).toFixed(2))));
-                setDragTransient({
-                    target: 'signature',
-                    mode: 'resize',
+                const nextState = {
+                    target: 'signature' as const,
+                    mode: 'resize' as const,
                     xRatio: s.startXRatio,
                     yRatio: s.startYRatio,
                     scale: nextScale,
                     fontSizePt: s.startFontSizePt,
-                });
+                };
+                latestTransientRef.current = nextState;
+                setDragTransient(nextState);
             } else {
                 const nextFont = Math.max(10, Math.min(72, Math.round(s.startFontSizePt * factor)));
-                setDragTransient({
-                    target: 'watermark',
-                    mode: 'resize',
+                const nextState = {
+                    target: 'watermark' as const,
+                    mode: 'resize' as const,
                     xRatio: s.startXRatio,
                     yRatio: s.startYRatio,
                     scale: s.startScale,
                     fontSizePt: nextFont,
-                });
+                };
+                latestTransientRef.current = nextState;
+                setDragTransient(nextState);
             }
         }
     };
@@ -1579,9 +1595,13 @@ export default function PdfSignerBatesStudio() {
             // Ignore release errors
         }
 
-        const finalTransient = dragTransient;
+        const finalTransient = latestTransientRef.current || dragTransient;
         const didMove = s.moved;
+        if (didMove) {
+            lastDragEndAtRef.current = Date.now();
+        }
         dragSessionRef.current = null;
+        latestTransientRef.current = null;
         setDragTransient(null);
 
         if (didMove && finalTransient) {
@@ -2701,6 +2721,39 @@ export default function PdfSignerBatesStudio() {
                                                     <span className="absolute -top-4 left-0 px-1 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold whitespace-nowrap pointer-events-none shadow-xs">
                                                         Sig {Math.round(((dragTransient?.target === 'signature' ? dragTransient.scale : config.signatureCustomScale) ?? 1) * 100)}%
                                                     </span>
+                                                    {dragTransient?.target === 'signature' && (
+                                                        <div className="w-full h-full flex items-center justify-center p-1 pointer-events-none overflow-hidden">
+                                                            {config.signatureStyle === 'UPLOADED_WET_INK_PNG' && config.uploadedSignatureDataUri ? (
+                                                                <img
+                                                                    src={config.uploadedSignatureDataUri}
+                                                                    alt=""
+                                                                    className="max-w-full max-h-full object-contain opacity-90"
+                                                                />
+                                                            ) : config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' && config.drawnSignaturePoints.length > 0 ? (
+                                                                <svg viewBox="0 0 340 110" className="w-full h-full" preserveAspectRatio="xMidYMid meet">
+                                                                    {config.drawnSignaturePoints.map((st, sIdx) =>
+                                                                        st.length === 1 ? (
+                                                                            <circle key={sIdx} cx={st[0].x} cy={st[0].y} r={2.2} fill={padInkColor} />
+                                                                        ) : (
+                                                                            <polyline
+                                                                                key={sIdx}
+                                                                                fill="none"
+                                                                                stroke={padInkColor}
+                                                                                strokeWidth={2.5}
+                                                                                strokeLinecap="round"
+                                                                                strokeLinejoin="round"
+                                                                                points={st.map((pt) => `${pt.x},${pt.y}`).join(' ')}
+                                                                            />
+                                                                        )
+                                                                    )}
+                                                                </svg>
+                                                            ) : (
+                                                                <span className="text-[10px] italic font-serif font-bold text-slate-800 truncate px-1">
+                                                                    {config.signerFullName.trim() || 'Signature'}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                     {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
                                                         <span
                                                             key={corner}
@@ -3173,6 +3226,24 @@ export default function PdfSignerBatesStudio() {
                                                     className="rounded accent-emerald-600"
                                                 />
                                                 <span>{config.signerInitials.trim() ? `Initial Pages (${config.signerInitials.trim()})` : 'Initial Every Page'}</span>
+                                            </label>
+                                            <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer min-h-[44px] sm:min-h-[28px]">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(config.showSignatureBoxAndMetadata)}
+                                                    onChange={(e) =>
+                                                        updateConfigWithHistory((p) => ({
+                                                            ...p,
+                                                            showSignatureBoxAndMetadata: e.target.checked,
+                                                        }))
+                                                    }
+                                                    className="rounded accent-emerald-600"
+                                                />
+                                                <span>
+                                                    {uiMode === 'simple'
+                                                        ? 'Show Box & Timestamp/Hash'
+                                                        : 'Stamp Box & UTC/SHA-256'}
+                                                </span>
                                             </label>
                                             <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer min-h-[44px] sm:min-h-[28px]">
                                                 <input
