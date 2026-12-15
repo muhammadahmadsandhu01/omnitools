@@ -50,7 +50,7 @@ export const LLMS_TXT_GENERATOR_FAQS: FaqItem[] = [
     {
         question: 'How do I validate an existing llms.txt file, and what common errors break it?',
         answer:
-            'Enter your domain in “Check my site”, or open Tab 3 (Validator & Tokens) and paste the file into the llms.txt validator and checker. It runs 12 core checks: a missing H1, a blockquote over 360 characters, relative or malformed URLs, duplicate links, promotional wording, vague link text, and robots.txt rules that clash with the file. Two extra safety checks catch example or placeholder domains and links to other domains. Where a problem has a line number, you’ll see it with the offending text. 1-Click Auto-Fix lists every change before applying anything.',
+            'Enter your domain in “Check my site”. It fetches /llms.txt and robots.txt, reports how the file is served, and lists every issue with its line and column. “Fix in Studio” then loads the live file into the editor. You can also open Tab 3 (Validator & Tokens) and paste a draft into the llms.txt validator and checker. It runs 12 core checks: a missing H1, a blockquote over 360 characters, relative or malformed URLs, duplicate links, promotional wording, vague link text, and robots.txt rules that clash with the file. Two extra safety checks catch example or placeholder domains and links to other domains. 1-Click Auto-Fix lists every change before applying anything.',
     },
     {
         question: 'How do I block AI training bots (GPTBot, ClaudeBot) while allowing AI search citations (OAI-SearchBot, PerplexityBot)?',
@@ -170,14 +170,15 @@ export default function LlmsTxtGeneratorSeo() {
                 </div>
 
                 <p className="mt-3 w-full text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    If you came here to <strong>create <code>llms.txt</code> file</strong> for your site, start by typing your
-                    domain. The tool reads your public pages and drafts the file, and you edit it before anything is
-                    downloaded. It’s an <strong><code>llms.txt</code> generator free</strong> to use, with no account. Already
-                    have a file live? The same page works as an <strong><code>llms.txt</code> validator</strong> and{' '}
-                    <strong><code>llms.txt</code> checker</strong>: enter your domain, or paste the text, and you get a score
-                    and a list of what to fix. Underneath sit an <strong>AI crawler <code>robots.txt</code> generator</strong>,
-                    an <strong><code>llms-full.txt</code> generator</strong> and an{' '}
-                    <strong><code>llms-ctx.txt</code> generator</strong>, for when you want to go further.
+                    Need to <strong>create <code>llms.txt</code> file</strong> for your site? Enter your domain and the tool drafts one
+                    from your public pages. You review and edit it before anything is downloaded. It’s an{' '}
+                    <strong><code>llms.txt</code> generator free</strong> to use and needs no account. Already have a file
+                    live? The same page works as an <strong><code>llms.txt</code> validator</strong> and{' '}
+                    <strong><code>llms.txt</code> checker</strong>: enter your domain or paste the text, and you get a score
+                    plus a line-numbered list of what to fix. The Studio also includes an{' '}
+                    <strong>AI crawler <code>robots.txt</code> generator</strong>, an{' '}
+                    <strong><code>llms-full.txt</code> generator</strong> and an{' '}
+                    <strong><code>llms-ctx.txt</code> generator</strong>.
                 </p>
 
                 <blockquote className="p-4 my-6 bg-indigo-50/80 border-l-4 border-indigo-600 rounded-r-xl dark:bg-slate-800/80 not-italic">
@@ -231,7 +232,7 @@ export default function LlmsTxtGeneratorSeo() {
                     </div>
 
                     <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/40 min-w-0">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-400">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400">
                             <Bot className="h-5 w-5" />
                         </div>
                         <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white">
@@ -334,9 +335,10 @@ export default function LlmsTxtGeneratorSeo() {
                             rewording buzzwords or changing bot permissions is your call. In Tab 5, download{' '}
                             <code>llms.txt</code>, <code>llms-full.txt</code>, <code>llms-ctx.txt</code>,{' '}
                             <code>robots.txt</code>, <code>tdmrep.json</code>, Next.js <code>route.ts</code>/
-                            <code>robots.ts</code> or <code>.xlsx</code>. Need to show the results to a teammate? Copy
-                            a plain-text audit report in one click. After you upload, run <em>Check my site</em> to confirm
-                            the live file.
+                            <code>robots.ts</code> or <code>.xlsx</code>. Need to share the results? Copy a plain-text audit report in one
+                            click. The last screen of the Simple view has publish guides for WordPress, Next.js / Vercel /
+                            Cloudflare, Shopify and cPanel, and <em>Verify my site</em> checks the live file once you’ve
+                            uploaded it.
                         </p>
                     </div>
                 </div>
@@ -410,9 +412,10 @@ export default function LlmsTxtGeneratorSeo() {
                     </div>
                     <p className="w-full text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
                         Paste a draft into Tab 3 to <strong>validate <code>llms.txt</code></strong> and get a 0 to 100 score,
-                        or use <em>Check my site</em> to test the file that’s actually live. It looks at the HTTP status,
-                        redirects, content type, size, your <code>robots.txt</code>, whether AI search bots are blocked, and a
-                        handful of your links. Issues show a line number and the offending text where one applies. The
+                        or use <em>Check my site</em> to test the file that’s actually live. The live check reads the HTTP
+                        status, redirects, content type, size, your <code>robots.txt</code>, whether AI search bots are
+                        blocked, and a sample of your links, then lists every issue with its line and column and the
+                        offending text. <em>Fix in Studio</em> loads the live file into the editor so you can correct it. The
                         built-in <strong><code>llms.txt</code> token counter</strong> is an estimate (characters, not a real
                         tokenizer) set against 32K, 128K, 200K and 1M context sizes. Anything that can be fixed automatically
                         is listed first, and you decide what to apply:
@@ -428,22 +431,22 @@ export default function LlmsTxtGeneratorSeo() {
                         </span>
                     </h3>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-slate-200 overflow-x-auto">
+                        <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-slate-200">
                             <div className="text-rose-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
                                 BEFORE: Invalid Draft (Relative Links, Buzzwords &amp; Vague Anchors)
                             </div>
-                            <pre className="leading-relaxed overflow-x-auto max-w-full">{`## Welcome to AcmeCloud!
+                            <pre tabIndex={0} className="leading-relaxed overflow-x-auto max-w-full">{`## Welcome to AcmeCloud!
 > Our revolutionary world-class platform supercharges your workflow!
 
 - [Click here](/docs/quickstart): Our cutting-edge guide.
 - [Read more](/api/authentication): Best-in-class security.`}</pre>
                         </div>
 
-                        <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto">
+                        <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-emerald-300">
                             <div className="text-emerald-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
                                 AFTER: Cleaned-Up llmstxt.org-Style Output
                             </div>
-                            <pre className="leading-relaxed overflow-x-auto max-w-full">{`# AcmeCloud Edge Runtime & SDK
+                            <pre tabIndex={0} className="leading-relaxed overflow-x-auto max-w-full">{`# AcmeCloud Edge Runtime & SDK
 
 > Serverless WebAssembly compute platform, TypeScript SDK, and REST API reference.
 
@@ -456,7 +459,7 @@ export default function LlmsTxtGeneratorSeo() {
 - [REST API v2 Authentication](https://docs.example.com/api/authentication): Bearer RS256 JWT tokens and HMAC webhooks.`}</pre>
                         </div>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                         Here’s how that example behaves in the tool. Swap <code>example.com</code> for a real domain and set
                         it as the site URL, and the BEFORE draft scores 70. The default Auto-Fix changes (absolute URLs,
                         clearer link titles) bring it to 90. The AFTER version also has a proper H1 and descriptions written
@@ -466,7 +469,7 @@ export default function LlmsTxtGeneratorSeo() {
                 </div>
 
                 {/* 12-Point Linter Table */}
-                <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
+                <div tabIndex={0} className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
                     <table className="min-w-[740px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
                         <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
                             <tr>
@@ -538,7 +541,7 @@ export default function LlmsTxtGeneratorSeo() {
                     </p>
                 </div>
 
-                <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
+                <div tabIndex={0} className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
                     <table className="min-w-[720px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
                         <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
                             <tr>
@@ -559,7 +562,7 @@ export default function LlmsTxtGeneratorSeo() {
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
                                     Index pages for real-time search answers, source citations, and standard web search.
                                 </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
+                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 font-bold">
                                     ALLOW (Keep 3 web search bots even in Lockdown)
                                 </td>
                             </tr>
@@ -573,7 +576,7 @@ export default function LlmsTxtGeneratorSeo() {
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
                                     Fetch a specific page or <code>/llms.txt</code> on demand when a user shares your link in an AI chat.
                                 </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
+                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 font-bold">
                                     ALLOW (Enables on-demand doc lookups)
                                 </td>
                             </tr>
@@ -587,12 +590,12 @@ export default function LlmsTxtGeneratorSeo() {
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
                                     Control whether pages crawled by Googlebot/Applebot may train Gemini or Apple Intelligence models.
                                 </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 font-bold">
+                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-rose-700 dark:text-rose-400 font-bold">
                                     BLOCK to opt out of training (per Google and Apple docs, no effect on Search indexing)
                                 </td>
                             </tr>
                             <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400">
+                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700 text-amber-800 dark:text-amber-400">
                                     4. Foundation Model Training Crawlers (12)
                                 </th>
                                 <td className="p-3 font-mono border border-slate-200 dark:border-slate-700">
@@ -601,12 +604,12 @@ export default function LlmsTxtGeneratorSeo() {
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
                                     Collect web text for foundation language model pre-training corpora.
                                 </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 font-bold">
+                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-rose-700 dark:text-rose-400 font-bold">
                                     BLOCK (Unless open-source SDK docs)
                                 </td>
                             </tr>
                             <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400">
+                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700 text-rose-700 dark:text-rose-400">
                                     5. Bulk Dataset Scrapers &amp; Brokers (14)
                                 </th>
                                 <td className="p-3 font-mono border border-slate-200 dark:border-slate-700">
@@ -615,7 +618,7 @@ export default function LlmsTxtGeneratorSeo() {
                                 <td className="p-3 border border-slate-200 dark:border-slate-700">
                                     Archive or resell large web datasets without generating direct search referral traffic.
                                 </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 font-bold">
+                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-rose-700 dark:text-rose-400 font-bold">
                                     BLOCK in robots.txt &amp; Edge WAF
                                 </td>
                             </tr>
@@ -626,15 +629,15 @@ export default function LlmsTxtGeneratorSeo() {
                 {/* RFC 9309 Before vs After */}
                 <div className="space-y-3 pt-2">
                     <h3 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
-                        <Terminal className="h-4 w-4 text-emerald-600 shrink-0" />
+                        <Terminal className="h-4 w-4 text-emerald-700 shrink-0" />
                         <span>Publisher AI Policy: Preventing RFC 9309 Specific-Group Override Leaks</span>
                     </h3>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-slate-200 overflow-x-auto">
+                        <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-slate-200">
                             <div className="text-rose-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
                                 BEFORE: RFC 9309 Leak (OAI-SearchBot Ignores User-agent: * Disallow!)
                             </div>
-                            <pre className="leading-relaxed overflow-x-auto max-w-full">{`User-agent: *
+                            <pre tabIndex={0} className="leading-relaxed overflow-x-auto max-w-full">{`User-agent: *
 Disallow: /admin/
 Disallow: /checkout/
 
@@ -644,11 +647,11 @@ User-agent: OAI-SearchBot
 Allow: /`}</pre>
                         </div>
 
-                        <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto">
+                        <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-emerald-300">
                             <div className="text-emerald-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
                                 AFTER: RFC 9309 Inheritance-Safe + IETF AIPREF robots.txt
                             </div>
-                            <pre className="leading-relaxed overflow-x-auto max-w-full">{`User-agent: *
+                            <pre tabIndex={0} className="leading-relaxed overflow-x-auto max-w-full">{`User-agent: *
 Allow: /llms.txt
 Disallow: /admin/
 Disallow: /checkout/
@@ -668,7 +671,7 @@ User-agent: Google-Extended
 Disallow: /`}</pre>
                         </div>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                         <code>Content-Usage</code> comes from the IETF AIPREF work, which is still a draft. Treat it as a
                         signal, not a rule crawlers have to follow.
                     </p>
@@ -684,7 +687,7 @@ Disallow: /`}</pre>
             >
                 <div>
                     <div className="flex items-center gap-2 mb-2">
-                        <FileSpreadsheet className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                        <FileSpreadsheet className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
                         <h2
                             id="llms-txt-export-deliverables"
                             className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
@@ -699,7 +702,7 @@ Disallow: /`}</pre>
                     </p>
                 </div>
 
-                <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
+                <div tabIndex={0} className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
                     <table className="min-w-[680px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
                         <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
                             <tr>
@@ -759,7 +762,7 @@ Disallow: /`}</pre>
                     We’d rather not print a competitor scorecard that’s out of date by next month, so this compares
                     approaches instead of products. Which one fits depends on what you’re doing:
                 </p>
-                <div className="w-full mt-5 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
+                <div tabIndex={0} className="w-full mt-5 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
                     <table className="min-w-[720px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
                         <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
                             <tr>
@@ -793,7 +796,7 @@ Disallow: /`}</pre>
                         </tbody>
                     </table>
                 </div>
-                <p className="mt-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="mt-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                     These are broad generalizations, not a review of any single product. Features and limits change, so check
                     current terms before you decide.
                 </p>
@@ -826,7 +829,7 @@ Disallow: /`}</pre>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0" />
                             <span>Putting Disallow Rules Inside llms.txt</span>
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
@@ -839,7 +842,7 @@ Disallow: /`}</pre>
 
                     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0" />
                             <span>CDN Bot Fight Mode Returning 403</span>
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
@@ -853,7 +856,7 @@ Disallow: /`}</pre>
 
                     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0" />
                             <span>RFC 9309 Specific-Group Override Leaks</span>
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
@@ -866,7 +869,7 @@ Disallow: /`}</pre>
 
                     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0" />
                             <span>Confusing Google-Extended with Googlebot</span>
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
@@ -879,7 +882,7 @@ Disallow: /`}</pre>
 
                     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0" />
                             <span>Dumping Thousands of Unfiltered URLs</span>
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
@@ -893,7 +896,7 @@ Disallow: /`}</pre>
 
                     <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-800/30 space-y-2 min-w-0">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0" />
                             <span>Missing UTF-8 Headers on /llms.txt</span>
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
@@ -933,7 +936,7 @@ Disallow: /`}</pre>
                         >
                             <summary className="font-semibold text-slate-900 dark:text-slate-100 text-sm sm:text-base cursor-pointer select-none list-none flex items-center justify-between gap-3">
                                 <span>{faq.question}</span>
-                                <span className="ml-2 text-slate-400 group-open:rotate-180 transition-transform shrink-0">
+                                <span className="ml-2 text-slate-600 group-open:rotate-180 transition-transform shrink-0">
                                     &#9662;
                                 </span>
                             </summary>
@@ -973,7 +976,7 @@ Disallow: /`}</pre>
                         <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
                             Meta Tags &amp; Open Graph Generator →
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                             Build SERP titles, meta descriptions, social cards, and Next.js metadata objects with length checks.
                         </p>
                     </Link>
@@ -985,7 +988,7 @@ Disallow: /`}</pre>
                         <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
                             Word Counter &amp; Text Analyzer →
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                             Check reading time, readability scores, and keyword density before publishing documentation pages.
                         </p>
                     </Link>
@@ -997,7 +1000,7 @@ Disallow: /`}</pre>
                         <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
                             Text Case Converter →
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                             Standardize documentation headings, URL slugs, and code identifiers across 15 naming formats.
                         </p>
                     </Link>
@@ -1009,7 +1012,7 @@ Disallow: /`}</pre>
                         <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
                             JSON Formatter &amp; Validator →
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                             Validate and format W3C tdmrep.json files, Schema.org JSON-LD graphs, and OpenAPI payloads.
                         </p>
                     </Link>
@@ -1021,7 +1024,7 @@ Disallow: /`}</pre>
                         <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
                             Regex Tester &amp; Debugger →
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                             Test Cloudflare WAF user-agent expressions and robots.txt path wildcards locally.
                         </p>
                     </Link>
@@ -1033,7 +1036,7 @@ Disallow: /`}</pre>
                         <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
                             Static QR Code Generator →
                         </div>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                             Generate permanent vector SVG, PDF, and PNG QR codes for documentation links and product packaging.
                         </p>
                     </Link>
@@ -1077,10 +1080,12 @@ Disallow: /`}</pre>
                 </div>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
                     <div>
-                        <strong className="text-slate-900 dark:text-white">Changelog, December 2026:</strong> TDM-Reservation and
-                        Content-Usage signals now stay off until you turn them on, issues show line and column numbers, you can
-                        copy a plain-text audit report, the live checker has stricter rate limiting, and the engine is covered
-                        by an automated test suite.
+                        <strong className="text-slate-900 dark:text-white">Changelog, December 2026:</strong> Check my site now lists every issue with its line and
+                        column and can load the live file into the editor. The last step of the Simple view has publish guides
+                        for WordPress, Next.js, Shopify and cPanel. The live checker accepts JSON requests from this site only,
+                        caps request size and is rate limited. TDM-Reservation and Content-Usage signals stay off until you turn
+                        them on, and the Advanced Studio loads on demand. The engine and API route are covered by an automated
+                        test suite.
                     </div>
                     <a
                         href="/contact"

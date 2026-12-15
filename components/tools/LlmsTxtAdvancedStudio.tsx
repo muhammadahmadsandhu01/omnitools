@@ -534,7 +534,7 @@ function BuilderTab({
               Add Link
             </button>
           </div>
-          {linkError && <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{linkError}</p>}
+          {linkError && <p className="mt-1.5 text-xs text-rose-700 dark:text-rose-400">{linkError}</p>}
 
           {/* Links list */}
           {workspace.links.length > 0 ? (
@@ -586,7 +586,7 @@ function BuilderTab({
                         links: prev.links.filter((l) => l.id !== link.id),
                       }))
                     }
-                    className="rounded-lg p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                    className="rounded-lg p-1.5 text-gray-600 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -628,7 +628,7 @@ function BuilderTab({
                 </button>
               ))}
             </div>
-            <FileText className="h-4 w-4 text-gray-400" />
+            <FileText className="h-4 w-4 text-gray-600" />
           </div>
 
           <pre tabIndex={0} className="max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
@@ -658,7 +658,7 @@ function BuilderTab({
               onClick={handleCopy}
               className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+              {copied ? <Check className="h-4 w-4 text-emerald-700" /> : <Copy className="h-4 w-4" />}
               {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
@@ -863,7 +863,7 @@ function BotsTab({
 
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-600" />
                 <input
                   type="text"
                   aria-label="Filter AI crawler bots"
@@ -987,7 +987,7 @@ function BotsTab({
                         globalDisallowPaths: prev.globalDisallowPaths.filter((x) => x !== p),
                       }))
                     }
-                    className="text-gray-400 hover:text-rose-600"
+                    className="text-gray-600 hover:text-rose-600"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1218,7 +1218,7 @@ function BotsTab({
                 onClick={handleCopy}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200"
               >
-                {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                {copied ? <Check className="h-4 w-4 text-emerald-700" /> : <Copy className="h-4 w-4" />}
                 {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
@@ -1388,9 +1388,9 @@ function ValidatorTab({
                 <AlertTriangle
                   className={`mt-0.5 h-4 w-4 shrink-0 ${
                     issue.severity === 'CRITICAL'
-                      ? 'text-rose-600'
+                      ? 'text-rose-700'
                       : issue.severity === 'HIGH'
-                        ? 'text-amber-600'
+                        ? 'text-amber-800'
                         : 'text-blue-600'
                   }`}
                 />
@@ -1787,7 +1787,7 @@ function ExportsTab({
               }
               className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
               Export CSV
             </button>
             <button
@@ -1844,7 +1844,7 @@ function ExportsTab({
             onClick={handleCopy}
             className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+            {copied ? <Check className="h-4 w-4 text-emerald-700" /> : <Copy className="h-4 w-4" />}
             {copied ? 'Copied' : 'Copy to Clipboard'}
           </button>
         </div>

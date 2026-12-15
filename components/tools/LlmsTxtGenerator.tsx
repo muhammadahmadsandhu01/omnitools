@@ -1098,7 +1098,7 @@ function InstallGuideCard({ siteUrl }: InstallGuideCardProps) {
           onClick={handleCopyVerify}
           className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
-          {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+          {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
           {copiedUrl ? 'Copied' : 'Copy URL'}
         </button>
       </div>
@@ -1475,7 +1475,7 @@ function SimpleFlow({
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
                     {!hasValidSiteUrl && domainInput.trim().length > 0 && (
-                      <span className="font-medium text-rose-600 dark:text-rose-400">
+                      <span className="font-medium text-rose-700 dark:text-rose-400">
                         Enter a valid domain (for example, https://yoursite.com).
                       </span>
                     )}
@@ -1623,7 +1623,7 @@ function SimpleFlow({
                   </button>
                 </div>
               </div>
-              {pageError && <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{pageError}</p>}
+              {pageError && <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{pageError}</p>}
 
               {workspace.links.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-xs text-gray-500 dark:border-slate-700 dark:text-slate-400">
@@ -1668,7 +1668,7 @@ function SimpleFlow({
                             links: prev.links.filter((item) => item.id !== link.id),
                           }))
                         }
-                        className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-gray-200 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-gray-200 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-slate-700 dark:text-rose-400 dark:hover:bg-rose-950/30"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -1713,9 +1713,9 @@ function SimpleFlow({
                         >
                           <div className="flex items-start gap-2">
                             {isCrit ? (
-                              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400" />
                             ) : isHigh ? (
-                              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-800 dark:text-amber-400" />
                             ) : (
                               <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
                             )}
@@ -1829,7 +1829,7 @@ function SimpleFlow({
                   onClick={() => handleCopy('simple_llms', llmsTxt)}
                   className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
-                  {copiedKey === 'simple_llms' ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                  {copiedKey === 'simple_llms' ? <Check className="h-4 w-4 text-emerald-700" /> : <Copy className="h-4 w-4" />}
                   {copiedKey === 'simple_llms' ? 'Copied' : 'Copy'}
                 </button>
                 {!canDownload && downloadGate.reason && (
@@ -1936,9 +1936,9 @@ function SimpleFlow({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     {liveValidateResult.llmsTxt.found ? (
-                      <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-700 dark:text-emerald-400" />
                     ) : (
-                      <ShieldAlert className="h-6 w-6 shrink-0 text-rose-600 dark:text-rose-400" />
+                      <ShieldAlert className="h-6 w-6 shrink-0 text-rose-700 dark:text-rose-400" />
                     )}
                     <div>
                       <p className="text-base font-extrabold text-gray-900 dark:text-white">
@@ -2081,17 +2081,17 @@ function SimpleFlow({
               <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
                 <li className="flex items-center gap-2 rounded-xl border border-gray-200 p-3 dark:border-slate-800">
                   {liveValidateResult.llmsTxt.found ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
                   ) : (
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-rose-700" />
                   )}
                   <span>/llms.txt file reachable</span>
                 </li>
                 <li className="flex items-center gap-2 rounded-xl border border-gray-200 p-3 dark:border-slate-800">
                   {liveValidateResult.llmsTxt.isTextOrMarkdown ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
                   ) : (
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-800" />
                   )}
                   <span>
                     {liveValidateResult.llmsTxt.contentTypeWarning
@@ -2103,9 +2103,9 @@ function SimpleFlow({
                 </li>
                 <li className="flex items-center gap-2 rounded-xl border border-gray-200 p-3 dark:border-slate-800">
                   {(liveValidateResult.robotsTxt?.blockedAiSearchBots?.length ?? 0) === 0 ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
                   ) : (
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-800" />
                   )}
                   <span>
                     {(liveValidateResult.robotsTxt?.blockedAiSearchBots?.length ?? 0) === 0
@@ -2115,7 +2115,7 @@ function SimpleFlow({
                 </li>
                 <li className="flex items-center gap-2 rounded-xl border border-gray-200 p-3 dark:border-slate-800">
                   {liveValidateResult.llmsFullTxt?.found ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
                   ) : (
                     <Info className="h-4 w-4 shrink-0 text-blue-600" />
                   )}
@@ -2234,7 +2234,7 @@ function SimpleFlow({
               onClick={() => handleCopy('simple_robots', robotsTxt)}
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              {copiedKey === 'simple_robots' ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+              {copiedKey === 'simple_robots' ? <Check className="h-4 w-4 text-emerald-700" /> : <Copy className="h-4 w-4" />}
               {copiedKey === 'simple_robots' ? 'Copied' : 'Copy'}
             </button>
           </div>
@@ -2484,7 +2484,7 @@ export default function LlmsTxtGenerator() {
               </button>
               {showSampleMenu && (
                 <div className="absolute right-0 z-30 mt-1.5 w-56 rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                  <p className="px-2.5 py-1 text-[11px] font-semibold text-gray-400 dark:text-slate-500">
+                  <p className="px-2.5 py-1 text-[11px] font-semibold text-gray-600 dark:text-slate-500">
                     Load labelled sample
                   </p>
                   {(
@@ -2568,7 +2568,7 @@ export default function LlmsTxtGenerator() {
       {/* Honest Privacy Disclosure Bar (shown in Advanced; Simple shows compact Privacy toggle beside Auto-fill) */}
       {studio.viewMode === 'advanced' && (
       <div className="flex items-start gap-2.5 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
         <span>
           <strong>Privacy:</strong> Manual editing, offline validation, HTML → Markdown, and file exports run 100%
           client-side in your browser. Only <strong>Auto-fill</strong> and <strong>Check live site</strong> send the
@@ -2655,7 +2655,7 @@ export default function LlmsTxtGenerator() {
               type="button"
               aria-label="Dismiss error"
               onClick={() => studio.setErrorMessage(null)}
-              className="text-rose-500 hover:text-rose-700"
+              className="text-rose-700 hover:text-rose-700"
             >
               <X className="h-4 w-4" />
             </button>
@@ -2682,7 +2682,7 @@ export default function LlmsTxtGenerator() {
                 type="button"
                 aria-label="Dismiss notice"
                 onClick={() => studio.setStatusBanner(null)}
-                className="text-blue-500 hover:text-blue-700"
+                className="text-blue-700 hover:text-blue-700"
               >
                 <X className="h-4 w-4" />
               </button>
