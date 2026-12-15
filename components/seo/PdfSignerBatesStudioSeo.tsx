@@ -1,591 +1,513 @@
-import React from 'react';
 import Link from 'next/link';
-import {
-    ShieldCheck,
-    FileSignature,
-    Stamp,
-    Hash,
-    CheckCircle2,
-    AlertTriangle,
-    ArrowRight,
-    FileSpreadsheet,
-    Layers,
-} from 'lucide-react';
+
+/**
+ * On-page content for /document/pdf-signer-bates-stamper
+ *
+ * PUBLISH ONLY AFTER the fix list (F1-F9 in the fix prompt) has passed verification.
+ * Several statements below describe the fixed behavior: object-stream PDFs, rotated
+ * pages, no silent fallback, character warnings, signature aspect ratio.
+ *
+ * Update LAST_REVIEWED on every real review. Competitor facts were checked on the
+ * date in COMPETITOR_CHECKED and should be re-checked before each republish.
+ */
+const LAST_REVIEWED = 'December 14, 2026';
+const COMPETITOR_CHECKED = 'December 14, 2026';
 
 export interface PdfSignerBatesFaqItem {
-    question: string;
-    answer: string;
+  question: string;
+  answer: string;
 }
 
 export const PDF_SIGNER_BATES_FAQS: PdfSignerBatesFaqItem[] = [
-    {
-        question: 'Are my PDFs uploaded to a server?',
-        answer:
-            'No. Signing, watermarking, Bates numbering, and verification all run inside your browser tab using client-side JavaScript. Only your mode preference and typed signer text are saved in localStorage; PDF bytes and signature images never leave your device.',
-    },
-    {
-        question: 'Why is the Download button disabled right after I upload a file?',
-        answer:
-            'When signing is turned on, the tool blocks export until you enter a Signer Name and add a signature (draw on the pad, type a cursive name, or upload an image). If you only want a watermark or Bates numbers, switch off signing or pick the matching Quick Goal.',
-    },
-    {
-        question: 'Is the Edit-detection seal a legally binding CA/PKI digital signature?',
-        answer:
-            'No. It writes an ISO 32000-1 /Sig dictionary with a /ByteRange SHA-256 digest so the built-in verifier can catch accidental changes or unsealed re-saves. A deliberate editor can recompute that digest, and it is not backed by an Adobe AATL or eIDAS certificate authority.',
-    },
-    {
-        question: 'When should I use Simple Mode vs. Pro / Legal Mode?',
-        answer:
-            'Use Simple Mode for everyday tasks: drop a PDF, draw or type your signature, and download. Switch to Pro / Legal Mode when you need multi-file Bates numbering, Exhibit A court stickers, dynamic watermark macros, the 12-rule preflight linter, or .XLSX/.CSV/.DAT logs.',
-    },
-    {
-        question: 'How does Shrink Page 94% (Margin Safe) protect footnotes?',
-        answer:
-            'It scales each page down to 94% inside its original MediaBox, creating a clean perimeter band for Bates stamps and headers so numbers never collide with existing bottom-margin text. Turning on Bates numbering enables this option automatically.',
-    },
-    {
-        question: 'Can I Bates-number multiple PDFs in one continuous sequence?',
-        answer:
-            'Yes. Upload multiple PDFs in Pro / Legal Mode, arrange their order with the up/down arrow buttons in the Batch Queue, and set a starting number. If File 1 ends on 000014, File 2 automatically starts at 000015, and all stamped files export together as a ZIP with production logs.',
-    },
-    {
-        question: 'What is the difference between Behind Text and Over Text watermarks?',
-        answer:
-            'Behind Text (Underlay) draws the watermark underneath the page content so body text stays readable. Over Text (Overlay) places semi-transparent text on top of the page, which is harder to mask out when sharing sensitive drafts.',
-    },
-    {
-        question: 'What are the browser file size and page limits?',
-        answer:
-            'The client-side engine caps uploads at 50 MB per PDF, 500 pages per file, and 16 MB per inflated page stream to prevent browser tabs from running out of memory. Password-encrypted PDFs must be unlocked before uploading.',
-    },
+  {
+    question: 'Can I sign a PDF without uploading it or creating an account?',
+    answer:
+      'Yes. Signing, watermarking and Bates numbering all run inside your browser tab. There is no account, and the tool does not send your PDF to a server. If you want proof, open your browser’s developer tools, switch to the Network tab and run a job: you will not see your file leave the page.',
+  },
+  {
+    question: 'Is the signature legally binding?',
+    answer:
+      'Whether a visual electronic signature is enough depends on the document type and where you are. Many everyday agreements accept one, while some documents need a certificate-based signature or a notary. This tool is not legal advice. What it gives you is a visible signature block, a timestamp and a SHA-256 audit trail that you can show alongside the signed file.',
+  },
+  {
+    question: 'Is this a certificate-based digital signature like Adobe Sign or DocuSign?',
+    answer:
+      'No. The tool adds a visible signature and a SHA-256 integrity seal, not a signature issued by a certificate authority. PDF readers will not list it in their signature panel (Poppler’s pdfsig, for example, reports no signatures). Use the Verify tab in this tool to check whether a sealed file has been changed since export. If a counterparty requires a PKCS#7 or qualified signature, sign with a service that issues one.',
+  },
+  {
+    question: 'What does the integrity seal actually prove?',
+    answer:
+      'It records a SHA-256 hash of the PDF bytes that were sealed, plus the byte ranges it covers. If anyone changes those bytes afterwards, or appends data after the seal, the Verify tab reports the file as modified. It cannot prove who signed, because anyone can run the tool, and it cannot detect changes made before the seal was applied.',
+  },
+  {
+    question: 'How does Bates numbering work across several PDFs?',
+    answer:
+      'You set a prefix, an optional suffix, a start number and the number of digits. The counter continues from one file to the next in the order shown, so three 3-page files starting at 101 with six digits are numbered 000101 to 000109. If you skip the cover page, that page is left unnumbered and the count starts on page 2.',
+  },
+  {
+    question: 'Will the Bates number cover text near the bottom of my page?',
+    answer:
+      'It can on a full page. Turn on the 94% safe-margin option and the tool scales each page’s content down slightly and centers it, which leaves a clear band around the page for the stamp. The preflight check also warns you when stamps are on without that margin.',
+  },
+  {
+    question: 'What characters can I use in names and stamps?',
+    answer:
+      'Typed names, watermark text and footers use the standard PDF Latin font set, which covers English and most Western European languages. Characters outside that set, such as Arabic, Urdu, Cyrillic, Greek or CJK, cannot be typed into a stamp. The tool warns you before export. For a name in another script, use the Draw or Upload signature option instead.',
+  },
+  {
+    question: 'What happens to form fields and document properties?',
+    answer:
+      'Two options are on by default and you can switch them off: flatten form fields, which turns fillable fields into fixed content, and scrub document info, which clears the Title, Author and Subject fields. Flattening cannot be undone in the exported file, so keep your original.',
+  },
+  {
+    question: 'Which files are not supported?',
+    answer:
+      'Password-protected PDFs are rejected, because the tool cannot stamp what it cannot open. Remove the password first. Files over 50 MB are rejected, and a batch is limited to 500 pages in total. Scanned PDFs work as images, but there is no text recognition.',
+  },
+  {
+    question: 'What do I get when I export?',
+    answer:
+      'The stamped PDF, or a ZIP when you process several files. For Bates work you can also export an index as XLSX or CSV, a Concordance-style .DAT load file with standard delimiters, and a JSON audit record. Spreadsheet exports neutralize cells that start with formula characters.',
+  },
+  {
+    question: 'Does it keep my original pages exactly as they are?',
+    answer:
+      'The tool draws on top of your own pages instead of rebuilding them, so your fonts, images and layout stay intact. The exceptions are the options you choose: the 94% scale-down, flattening form fields and clearing document properties. If a stamp cannot be applied to a page, the export stops with an error instead of giving you a different file.',
+  },
+  {
+    question: 'What does the tool save on my device?',
+    answer:
+      'Only your mode choice, and your saved profile if you click Save profile. A profile holds typed settings such as signer name, email, role, Bates prefix and similar fields. Nothing is stored unless you save it, and your PDF files are never stored.',
+  },
 ];
 
 function safeJsonLd(data: unknown): string {
-    return JSON.stringify(data).replace(/</g, '\\u003c');
+  return JSON.stringify(data).replace(/</g, '\\u003c');
 }
+
+const QUICK_STEPS = [
+  {
+    title: 'Add your PDF',
+    body: 'Drop one or more files into the page. The sample document button loads a safe test file if you only want to look around.',
+  },
+  {
+    title: 'Pick what to apply',
+    body: 'Simple Mode opens with signing only. Switch to Pro / Legal Mode to add a watermark, Bates numbers, an exhibit sticker or an audit page.',
+  },
+  {
+    title: 'Check, then export',
+    body: 'Review the preflight warnings, apply any one-click fix you agree with, and download the PDF or the batch ZIP.',
+  },
+];
+
+const FEATURE_BLOCKS = [
+  {
+    title: 'Signing',
+    body: 'Draw with a mouse or finger, type a name, upload a photo of a handwritten signature, or use a corporate seal. A photo’s white background is removed automatically. You choose first page, last page or every page, and can add initials on every page. The signature block carries the signer, timestamp and a short document hash, and sits at the bottom right of the page.',
+  },
+  {
+    title: 'Watermarks',
+    body: 'Choose a single centered mark, a top banner or a repeating diagonal grid, and place it behind your text or on top of it. Text can use nine macros that fill in per page, listed below. Opacity and size are adjustable, and the preflight check warns when a foreground mark is dark enough to hide text.',
+  },
+  {
+    title: 'Bates numbering',
+    body: 'Prefix, suffix, start number, zero padding, six positions, color and size. Numbers run on across every file in the batch. Add a confidentiality footer, an exhibit sticker on page 1, or leave the cover page unnumbered.',
+  },
+  {
+    title: 'Logs and audit trail',
+    body: 'Every run can produce an index of file, page and assigned number, an audit certificate page, and machine-readable exports for review platforms. The index is built from the same numbers that were stamped.',
+  },
+];
+
+const MACROS: { token: string; meaning: string }[] = [
+  { token: '{{PAGE}}', meaning: 'Current page number' },
+  { token: '{{TOTAL_PAGES}}', meaning: 'Pages in the file' },
+  { token: '{{BATES}}', meaning: 'Bates number of the page' },
+  { token: '{{DATE}}', meaning: 'Run date' },
+  { token: '{{TIME}}', meaning: 'Run time' },
+  { token: '{{FILE_NAME}}', meaning: 'Name of the file' },
+  { token: '{{SIGNER}}', meaning: 'Signer name' },
+  { token: '{{RECIPIENT}}', meaning: 'Recipient name you enter' },
+  { token: '{{SHA256_8}}', meaning: 'First 8 characters of the file hash' },
+];
+
+const EXAMPLES = [
+  {
+    title: 'Sign a one-page agreement',
+    body: 'A freelancer drops in a services agreement, leaves Simple Mode as it opens, draws a signature, sets Last Page Only and downloads. The signed file has a signature block with the date and a short hash on the last page. No other change is made to the document.',
+  },
+  {
+    title: 'Number a discovery production',
+    body: 'A paralegal loads three PDFs of three pages each, sets the prefix DISCOVERY-BATCH-, starts at 101 with six digits and turns on 94% safe margins. File 1 runs 000101 to 000103, file 2 runs 000104 to 000106 and file 3 runs 000107 to 000109. The XLSX index lists every page with its number.',
+  },
+  {
+    title: 'Mark a draft for one recipient',
+    body: 'A deal team sets the watermark text to CONFIDENTIAL {{RECIPIENT}} {{DATE}}, enters a recipient name and places the mark behind text. Each recipient gets a copy that can be traced back to them. All names and dates in these examples are sample data.',
+  },
+];
+
+const LINT_GROUPS = [
+  {
+    title: 'Bates and margins',
+    body: 'Warns about stamps without safe margins, too few digits for the batch, and a missing confidentiality footer.',
+  },
+  {
+    title: 'Signature',
+    body: 'Warns about a missing signer name, pages without signatures when you chose all pages, form fields left unflattened, and a missing audit page.',
+  },
+  {
+    title: 'Watermark',
+    body: 'Warns when opacity is high enough to hide text, when a foreground mark has poor contrast, and when a single mark could be cropped off.',
+  },
+  {
+    title: 'Metadata and exhibits',
+    body: 'Warns about author information left in document properties and an empty exhibit sticker label.',
+  },
+];
+
+const LIMITS = [
+  'Files over 50 MB are rejected. A batch holds up to 500 pages in total.',
+  'Password-protected PDFs are rejected. Remove the password first.',
+  'The signature block has a fixed bottom-right position. You choose which pages, not where on the page.',
+  'Stamp text uses the standard Latin font set. Other scripts are flagged before export; use a drawn or uploaded signature for those.',
+  'The on-screen preview shows where stamps will go. The export is made from your actual pages.',
+  'There is no text recognition for scanned documents.',
+  'Very large files are processed in your browser, so time and memory depend on your device. Phones handle small batches best.',
+  'The integrity seal is not a certificate-based signature.',
+];
 
 export default function PdfSignerBatesStudioSeo() {
-    const faqSchema = {
-        '@context': 'https://schema.org',
-        '@type': 'FAQPage',
-        mainEntity: PDF_SIGNER_BATES_FAQS.map((item) => ({
-            '@type': 'Question',
-            name: item.question,
-            acceptedAnswer: {
-                '@type': 'Answer',
-                text: item.answer,
-            },
-        })),
-    };
+  const faqSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: PDF_SIGNER_BATES_FAQS.map((faq) => ({
+      '@type': 'Question',
+      name: faq.question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: faq.answer,
+      },
+    })),
+  };
 
-    return (
-        <article className="mt-12 space-y-12 text-slate-700 dark:text-slate-300 leading-relaxed">
-            <script
-                type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: safeJsonLd(faqSchema) }}
-            />
+  return (
+    <article className="prose prose-slate dark:prose-invert max-w-4xl mx-auto bg-white dark:bg-[#111827] p-6 sm:p-10 rounded-3xl border border-gray-200 dark:border-slate-800 transition-colors mt-10 shadow-sm">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(faqSchema) }}
+      />
 
-            {/* 1. Plain-language intro & 3-step quick start */}
-            <section className="space-y-4">
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    Sign a PDF, add a watermark, or Bates-stamp a batch in your browser
-                </h2>
-                <p className="text-base text-slate-600 dark:text-slate-300 max-w-3xl">
-                    Most people land here to sign a single contract without creating an account or
-                    uploading private files to a third-party server. By default, the tool opens in
-                    Simple Mode with only signing turned on and no pre-filled legal text. When you
-                    need legal production features—continuous multi-file Bates numbering, Exhibit A
-                    stickers, dynamic watermarks, or eDiscovery logs—flip the header toggle to Pro /
-                    Legal Mode.
-                </p>
+      {/* 1. Intro and quick start */}
+      <section aria-labelledby="pdf-signer-quick-start">
+        <h2
+          id="pdf-signer-quick-start"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0"
+        >
+          Sign, watermark or Bates-number a PDF without sending it anywhere
+        </h2>
+        <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+          This tool puts a signature, a watermark and sequential Bates numbers onto your PDFs
+          inside your browser. Your files are not uploaded and you do not need an account. It is
+          built for the jobs people usually do with several separate apps: signing a contract,
+          marking a draft for one recipient, or numbering a stack of documents for a legal
+          production.
+        </p>
+        <ol className="not-prose grid gap-3 sm:grid-cols-3 pl-0 list-none">
+          {QUICK_STEPS.map((step, i) => (
+            <li
+              key={step.title}
+              className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/50"
+            >
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-1">
+                {i + 1}. {step.title}
+              </p>
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-400 m-0">
+                {step.body}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-5">
-                    <h3 className="text-base font-semibold text-slate-900 dark:text-white mb-3">
-                        Sign a PDF in three steps
-                    </h3>
-                    <ol className="list-decimal list-inside space-y-2 text-sm text-slate-700 dark:text-slate-300">
-                        <li>
-                            Drop a PDF into the upload box (up to 50 MB and 500 pages). Nothing is
-                            sent over the network.
-                        </li>
-                        <li>
-                            Enter your <strong>Signer Name</strong>, then draw your signature, type
-                            it in <strong>Cursive (Drawn)</strong> style, or upload a photo of a
-                            paper signature—the built-in filter strips white paper background
-                            automatically.
-                        </li>
-                        <li>
-                            Check the live page preview, choose placement (such as{' '}
-                            <strong>Last Page Only</strong> and <strong>Bottom Right</strong>), and
-                            click the sticky <strong>Download Signed PDF</strong> button.
-                        </li>
-                    </ol>
-                </div>
-            </section>
+      {/* 2. Features */}
+      <section aria-labelledby="pdf-signer-features">
+        <h2
+          id="pdf-signer-features"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100"
+        >
+          What you can do with it
+        </h2>
+        <div className="not-prose grid gap-3 sm:grid-cols-2">
+          {FEATURE_BLOCKS.map((block) => (
+            <div
+              key={block.title}
+              className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/50"
+            >
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 mt-0 mb-1">
+                {block.title}
+              </h3>
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-400 m-0">
+                {block.body}
+              </p>
+            </div>
+          ))}
+        </div>
+        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+          Watermark macros
+        </h3>
+        <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+          Type any of these into the watermark, header or footer text. The tool replaces each one
+          on every page.
+        </p>
+        <div className="not-prose overflow-x-auto">
+          <table className="min-w-[420px] w-full text-xs sm:text-sm text-left border-collapse border border-slate-200 dark:border-slate-800">
+            <thead className="bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100">
+              <tr>
+                <th scope="col" className="p-2.5 font-semibold">Macro</th>
+                <th scope="col" className="p-2.5 font-semibold">Becomes</th>
+              </tr>
+            </thead>
+            <tbody className="text-slate-700 dark:text-slate-300">
+              {MACROS.map((m) => (
+                <tr key={m.token} className="border-t border-slate-200 dark:border-slate-800">
+                  <td className="p-2.5 font-mono">{m.token}</td>
+                  <td className="p-2.5">{m.meaning}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-            {/* 2. What each tool pipeline actually does */}
-            <section className="space-y-6">
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    What you can do across the four built-in pipelines
-                </h2>
+      {/* 3. Modes */}
+      <section aria-labelledby="pdf-signer-modes">
+        <h2
+          id="pdf-signer-modes"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100"
+        >
+          Simple Mode and Pro / Legal Mode
+        </h2>
+        <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+          The tool opens in Simple Mode with only signing switched on and neutral defaults, so a
+          first-time user can sign and download in a few clicks. Pro / Legal Mode adds the
+          watermark, Bates, exhibit, preflight and export panels. Your choice is remembered on
+          your device. Nothing from Pro Mode is applied unless you turn it on.
+        </p>
+        <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+          Two options are on by default and are worth knowing about before you export: forms are
+          flattened into fixed content, and the document’s Title, Author and Subject properties
+          are cleared. Both can be switched off.
+        </p>
+      </section>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5">
-                        <div className="flex items-center gap-2 text-slate-900 dark:text-white font-semibold">
-                            <FileSignature className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            <h3>Signatures, wet-ink cleanup, and page initials</h3>
-                        </div>
-                        <p className="text-sm">
-                            Draw with a mouse or touchscreen, type a script signature, or upload a
-                            PNG/JPG photo of ink on white paper. You can also toggle{' '}
-                            <strong>Initial Every Page</strong>, attach a corporate seal, and record
-                            an optional <strong>Signing Location</strong>. Exporting is blocked
-                            until a name and signature exist so you cannot accidentally send an
-                            unsigned file.
-                        </p>
-                    </div>
+      {/* 4. Examples */}
+      <section aria-labelledby="pdf-signer-examples">
+        <h2
+          id="pdf-signer-examples"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100"
+        >
+          Three worked examples
+        </h2>
+        <div className="not-prose space-y-3">
+          {EXAMPLES.map((ex) => (
+            <div
+              key={ex.title}
+              className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/50"
+            >
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 mt-0 mb-1">
+                {ex.title}
+              </h3>
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-400 m-0">
+                {ex.body}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
 
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5">
-                        <div className="flex items-center gap-2 text-slate-900 dark:text-white font-semibold">
-                            <Stamp className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            <h3>Diagonal and tiled watermarks with 9 macros</h3>
-                        </div>
-                        <p className="text-sm">
-                            Place a single diagonal stamp or a <strong>Tiled 3×4 Grid</strong>{' '}
-                            either behind text (underlay) or over text (overlay). Dynamic tokens
-                            like <code className="text-xs">{'{RECIPIENT}'}</code>,{' '}
-                            <code className="text-xs">{'{DATE}'}</code>,{' '}
-                            <code className="text-xs">{'{BATES}'}</code>, and{' '}
-                            <code className="text-xs">{'{SHA256_SHORT}'}</code> resolve per page
-                            during export, making data-room leaks easier to trace.
-                        </p>
-                    </div>
+      {/* 5. Preflight */}
+      <section aria-labelledby="pdf-signer-preflight">
+        <h2
+          id="pdf-signer-preflight"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100"
+        >
+          Preflight checks before you export
+        </h2>
+        <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+          Twelve rules look at your settings and flag problems that tend to cause trouble later.
+          Most come with a one-click fix, and you can undo it. They only advise; nothing is
+          changed until you accept a fix.
+        </p>
+        <div className="not-prose grid gap-3 sm:grid-cols-2">
+          {LINT_GROUPS.map((g) => (
+            <div
+              key={g.title}
+              className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/50"
+            >
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-0 mb-1">
+                {g.title}
+              </h3>
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-400 m-0">
+                {g.body}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
 
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5">
-                        <div className="flex items-center gap-2 text-slate-900 dark:text-white font-semibold">
-                            <Hash className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            <h3>Continuous multi-PDF Bates numbering</h3>
-                        </div>
-                        <p className="text-sm">
-                            Queue multiple PDFs, reorder them with the up/down arrow buttons in the
-                            Batch Queue, and stamp continuous Bates numbers with custom prefixes,
-                            suffixes, and 6+ zero-padded digits. Enabling Bates numbering turns on{' '}
-                            <strong>Shrink Page 94% (Margin Safe)</strong> by default so stamps sit
-                            in a clean border instead of covering footnotes.
-                        </p>
-                    </div>
+      {/* 6. Seal */}
+      <section aria-labelledby="pdf-signer-seal">
+        <h2
+          id="pdf-signer-seal"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100"
+        >
+          How the integrity seal works, and what it is not
+        </h2>
+        <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+          After the PDF is stamped, the tool appends a signature-style record that lists the byte
+          ranges it covers and a SHA-256 hash of those bytes. The original content is not
+          rewritten. To check a file, open the Verify tab and drop it in: the tool recomputes the
+          hash and tells you whether anything changed or was added after the seal.
+        </p>
+        <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+          This is a tamper-evidence tool, not an identity tool. It does not use a certificate, so
+          it cannot say who signed. For contracts that need a trusted identity, use a certificate
+          authority’s signing service and treat this seal as an extra record.
+        </p>
+      </section>
 
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5">
-                        <div className="flex items-center gap-2 text-slate-900 dark:text-white font-semibold">
-                            <FileSpreadsheet className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            <h3>Preflight linter and eDiscovery production logs</h3>
-                        </div>
-                        <p className="text-sm">
-                            Pro / Legal Mode runs 12 preflight checks (margin overlap, short Bates
-                            padding, editable form fields, leaked metadata) and offers one-click
-                            safe fixes without inventing signer names. Multi-file runs bundle all
-                            PDFs into a ZIP alongside Excel (.XLSX), CSV, and Concordance/Relativity
-                            (.DAT) load files.
-                        </p>
-                    </div>
-                </div>
-            </section>
+      {/* 7. Limits */}
+      <section aria-labelledby="pdf-signer-limits">
+        <h2
+          id="pdf-signer-limits"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100"
+        >
+          Limits you should know about
+        </h2>
+        <ul className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+          {LIMITS.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </section>
 
-            {/* 3. Fictional worked examples */}
-            <section className="space-y-4">
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    Three realistic workflows (fictional sample data)
-                </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                    All names, emails, and document ranges below are fictional examples that match
-                    the tool&apos;s built-in sample presets.
-                </p>
+      {/* 8. Comparison */}
+      <section aria-labelledby="pdf-signer-compare">
+        <h2
+          id="pdf-signer-compare"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100"
+        >
+          How it differs from typical online PDF tools
+        </h2>
+        <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+          The table uses Sejda’s free web service as one example of an upload-based tool. The Sejda
+          details come from the Sejda site, checked on {COMPETITOR_CHECKED}. Plans and limits
+          change, so confirm them with the provider before relying on them. The desktop column is
+          a general description, not a specific product.
+        </p>
+        <div className="not-prose overflow-x-auto">
+          <table className="min-w-[560px] w-full text-xs sm:text-sm text-left border-collapse border border-slate-200 dark:border-slate-800">
+            <thead className="bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100">
+              <tr>
+                <th scope="col" className="p-2.5 font-semibold">Question</th>
+                <th scope="col" className="p-2.5 font-semibold">KivaroTools</th>
+                <th scope="col" className="p-2.5 font-semibold">Sejda free web service</th>
+                <th scope="col" className="p-2.5 font-semibold">Desktop PDF suites</th>
+              </tr>
+            </thead>
+            <tbody className="text-slate-700 dark:text-slate-300">
+              <tr className="border-t border-slate-200 dark:border-slate-800">
+                <th scope="row" className="p-2.5 font-medium">Where is the file processed?</th>
+                <td className="p-2.5">In your browser. No upload.</td>
+                <td className="p-2.5">Uploaded to its servers and deleted automatically after 2 hours.</td>
+                <td className="p-2.5">On your own computer.</td>
+              </tr>
+              <tr className="border-t border-slate-200 dark:border-slate-800">
+                <th scope="row" className="p-2.5 font-medium">Free-use limits</th>
+                <td className="p-2.5">50 MB per file, 500 pages per batch, no task cap.</td>
+                <td className="p-2.5">Up to 200 pages or 50 MB, and 3 tasks per hour.</td>
+                <td className="p-2.5">Depends on the licence.</td>
+              </tr>
+              <tr className="border-t border-slate-200 dark:border-slate-800">
+                <th scope="row" className="p-2.5 font-medium">Certificate-based signatures</th>
+                <td className="p-2.5">No. Visible signature and integrity seal only.</td>
+                <td className="p-2.5">Check the provider’s current plans.</td>
+                <td className="p-2.5">Offered by many paid suites.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          Desktop PDF suites can do things a browser tool cannot, such as certificate signing and
+          editing existing text. If you need those, use one alongside this tool.
+        </p>
+      </section>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                    <table className="w-full text-left text-sm border-collapse">
-                        <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white">
-                            <tr className="border-b border-slate-200 dark:border-slate-800">
-                                <th className="py-3 px-4 font-semibold">Scenario</th>
-                                <th className="py-3 px-4 font-semibold">Mode &amp; settings</th>
-                                <th className="py-3 px-4 font-semibold">Output</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-950/40">
-                            <tr>
-                                <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
-                                    Single NDA sign-off
-                                </td>
-                                <td className="py-3 px-4">
-                                    Simple Mode, <strong>Sign a PDF</strong> goal, drawn signature
-                                    in <strong>Navy Blue</strong>, placed on{' '}
-                                    <strong>Last Page Only</strong> / <strong>Bottom Right</strong>.
-                                </td>
-                                <td className="py-3 px-4">
-                                    One signed PDF with an embedded SHA-256 edit-detection digest
-                                    and zero extra watermarks or Bates stamps.
-                                </td>
-                            </tr>
-                            <tr>
-                                <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
-                                    3-PDF discovery production
-                                </td>
-                                <td className="py-3 px-4">
-                                    Pro / Legal Mode, prefix{' '}
-                                    <code className="text-xs">DISCOVERY-BATCH-</code>, 6 digits,
-                                    start at 101, <strong>Shrink Page 94% (Margin Safe)</strong>{' '}
-                                    enabled, 3 files (4 + 3 + 2 pages).
-                                </td>
-                                <td className="py-3 px-4">
-                                    Continuous stamps{' '}
-                                    <code className="text-xs">DISCOVERY-BATCH-000101</code> through{' '}
-                                    <code className="text-xs">000109</code> in one ZIP with .XLSX,
-                                    .CSV, and .DAT production logs.
-                                </td>
-                            </tr>
-                            <tr>
-                                <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
-                                    Confidential data-room draft
-                                </td>
-                                <td className="py-3 px-4">
-                                    Pro / Legal Mode, recipient{' '}
-                                    <code className="text-xs">Example Review Team</code>,{' '}
-                                    <strong>Tiled 3×4 Grid</strong> underlay with{' '}
-                                    <code className="text-xs">{'{RECIPIENT}'}</code> and{' '}
-                                    <code className="text-xs">{'{DATE}'}</code> macros.
-                                </td>
-                                <td className="py-3 px-4">
-                                    Readable PDF with recipient-stamped underlay across every page
-                                    and stripped draft author metadata.
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+      {/* 9. FAQ */}
+      <section aria-labelledby="pdf-signer-faq">
+        <h2
+          id="pdf-signer-faq"
+          className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100"
+        >
+          Frequently asked questions
+        </h2>
+        <div className="space-y-3 not-prose">
+          {PDF_SIGNER_BATES_FAQS.map((faq, index) => (
+            <details
+              key={index}
+              className="group rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/50 transition-colors"
+            >
+              <summary className="font-semibold text-slate-900 dark:text-slate-100 text-sm sm:text-base cursor-pointer select-none list-none flex items-center justify-between gap-3">
+                <span>{faq.question}</span>
+                <span className="ml-2 text-slate-400 group-open:rotate-180 transition-transform flex-shrink-0">
+                  &#9662;
+                </span>
+              </summary>
+              <p className="mt-3 text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                {faq.answer}
+              </p>
+            </details>
+          ))}
+        </div>
+      </section>
 
-            {/* 4. Limits and what this tool does NOT do */}
-            <section className="space-y-4">
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    Limits and what this tool does not do
-                </h2>
-                <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-5 space-y-3 text-sm">
-                    <div className="flex items-start gap-2.5">
-                        <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                        <div className="space-y-2">
-                            <p className="font-semibold text-slate-900 dark:text-white">
-                                Read this before using the Edit-detection seal for high-stakes
-                                filings
-                            </p>
-                            <p>
-                                The built-in verifier checks whether the PDF&apos;s{' '}
-                                <code className="text-xs">/ByteRange</code> bytes still match the
-                                embedded SHA-256 digest. That reliably catches accidental saves or
-                                unsealed edits, but{' '}
-                                <strong>
-                                    a deliberate editor can modify the PDF and recompute the digest
-                                </strong>
-                                . Because no third-party Certificate Authority (Adobe AATL / eIDAS
-                                QES) or RFC 3161 timestamp server signs the file, do not treat this
-                                seal as a qualified cryptographic signature for court filings,
-                                notarizations, or regulated financial contracts.
-                            </p>
-                        </div>
-                    </div>
-                </div>
+      <div className="mt-8 pt-5 border-t border-gray-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 not-prose">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-semibold text-slate-700 dark:text-slate-300">
+            Maintained by Muhammad Ahmad (KivaroTools)
+          </span>
+          <span>Last reviewed: {LAST_REVIEWED}</span>
+        </div>
+      </div>
 
-                <ul className="list-disc list-inside space-y-2 text-sm text-slate-700 dark:text-slate-300">
-                    <li>
-                        <strong>File caps:</strong> 50 MB max per PDF, 500 pages max per file, and
-                        16 MB max per decompressed page stream to keep browser memory stable.
-                    </li>
-                    <li>
-                        <strong>Encrypted PDFs:</strong> Password-protected files cannot be parsed
-                        in the browser until unlocked.
-                    </li>
-                    <li>
-                        <strong>Scanned text OCR:</strong> Watermarks and Bates stamps apply
-                        cleanly to scanned PDFs, but the tool does not run OCR to create searchable
-                        text layers.
-                    </li>
-                </ul>
-            </section>
-
-            {/* 5. Comparison table with direct official links */}
-            <section className="space-y-4">
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    How it compares to Sejda, Adobe Acrobat, PDF24, and Smallpdf
-                </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Pricing changes by region and promotion, so this table compares processing
-                    models and feature scope with links to each vendor&apos;s official page
-                    (reviewed December 11, 2026).
-                </p>
-
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                    <table className="w-full text-left text-sm border-collapse">
-                        <thead className="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white">
-                            <tr className="border-b border-slate-200 dark:border-slate-800">
-                                <th className="py-3 px-4 font-semibold">Tool</th>
-                                <th className="py-3 px-4 font-semibold">Processing &amp; privacy</th>
-                                <th className="py-3 px-4 font-semibold">Pricing model</th>
-                                <th className="py-3 px-4 font-semibold">Sign + Watermark + Bates</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-950/40">
-                            <tr>
-                                <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
-                                    KivaroTools (this page)
-                                </td>
-                                <td className="py-3 px-4">
-                                    Browser-only; no server upload (50 MB / 500 pages cap)
-                                </td>
-                                <td className="py-3 px-4">Free, no account</td>
-                                <td className="py-3 px-4">
-                                    All three in one pass + multi-file ZIP &amp; .XLSX/.CSV/.DAT
-                                    logs; no CA/PKI cert
-                                </td>
-                            </tr>
-                            <tr>
-                                <td className="py-3 px-4 font-medium">
-                                    <a
-                                        href="https://www.sejda.com/bates-numbering-pdf"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-indigo-600 dark:text-indigo-400 underline hover:no-underline"
-                                    >
-                                        Sejda
-                                    </a>
-                                </td>
-                                <td className="py-3 px-4">
-                                    Cloud upload, auto-deleted after 2 hours (Desktop app for
-                                    offline)
-                                </td>
-                                <td className="py-3 px-4">
-                                    Freemium (free: 200 pages / 50 MB, 3 tasks/hr, 1 file/task)
-                                </td>
-                                <td className="py-3 px-4">
-                                    Separate tools for Fill &amp; Sign, Watermark, and Bates
-                                    numbering
-                                </td>
-                            </tr>
-                            <tr>
-                                <td className="py-3 px-4 font-medium">
-                                    <a
-                                        href="https://www.adobe.com/acrobat/plans.html"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-indigo-600 dark:text-indigo-400 underline hover:no-underline"
-                                    >
-                                        Adobe Acrobat
-                                    </a>
-                                </td>
-                                <td className="py-3 px-4">
-                                    Desktop app (local) + Adobe Document Cloud options
-                                </td>
-                                <td className="py-3 px-4">
-                                    Paid subscription (Bates numbering requires Acrobat Pro, not
-                                    Standard)
-                                </td>
-                                <td className="py-3 px-4">
-                                    Full suite including CA/PKI certificate signatures, redaction,
-                                    and Bates
-                                </td>
-                            </tr>
-                            <tr>
-                                <td className="py-3 px-4 font-medium">
-                                    <a
-                                        href="https://tools.pdf24.org/en/sign-pdf"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-indigo-600 dark:text-indigo-400 underline hover:no-underline"
-                                    >
-                                        PDF24 Tools
-                                    </a>
-                                </td>
-                                <td className="py-3 px-4">
-                                    Servers in Germany, deleted after 1 hour; local .p12/.pfx key
-                                    option in browser
-                                </td>
-                                <td className="py-3 px-4">Free (ad-supported), no signup</td>
-                                <td className="py-3 px-4">
-                                    Separate tools for Sign PDF, Watermark, and Page Numbers;
-                                    supports own .p12/.pfx certs
-                                </td>
-                            </tr>
-                            <tr>
-                                <td className="py-3 px-4 font-medium">
-                                    <a
-                                        href="https://smallpdf.com/sign-pdf"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-indigo-600 dark:text-indigo-400 underline hover:no-underline"
-                                    >
-                                        Smallpdf
-                                    </a>
-                                </td>
-                                <td className="py-3 px-4">
-                                    Cloud TLS servers, auto-deleted after 1 hour unless saved
-                                </td>
-                                <td className="py-3 px-4">
-                                    Freemium (free browser signing; Pro for unlimited access)
-                                </td>
-                                <td className="py-3 px-4">
-                                    Separate tools for Sign, Watermark, and Number Pages; no
-                                    eDiscovery .DAT export
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-
-            {/* 6. Technical details (collapsible for power users so beginners aren't overwhelmed) */}
-            <section className="space-y-4">
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    Technical details (for developers and legal ops)
-                </h2>
-
-                <div className="space-y-3">
-                    <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-                        <summary className="cursor-pointer font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            How the local /ByteRange SHA-256 edit-detection seal is structured
-                        </summary>
-                        <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
-                            After <code className="text-xs">pdf-lib</code> writes the stamped PDF,
-                            engine <code className="text-xs">v5.5.0-enterprise</code> appends an
-                            incremental update containing an ISO 32000-1{' '}
-                            <code className="text-xs">/Type /Sig</code> dictionary with{' '}
-                            <code className="text-xs">/SubFilter /Kivaro.SHA256.IntegritySeal</code>{' '}
-                            and exact byte offsets in <code className="text-xs">/ByteRange</code>.
-                            The first 64 hex characters in{' '}
-                            <code className="text-xs">/Contents</code> hold the SHA-256 digest of
-                            the signed byte slices, followed by a per-session keyed digest generated
-                            with <code className="text-xs">crypto.getRandomValues</code>. The
-                            built-in verifier recomputes and compares the 64-char SHA-256 digest
-                            against the file&apos;s <code className="text-xs">/ByteRange</code>{' '}
-                            bytes to flag accidental or unsealed edits.
-                        </p>
-                    </details>
-
-                    <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-                        <summary className="cursor-pointer font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                            <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            Wet-ink background removal &amp; spreadsheet formula safety
-                        </summary>
-                        <ul className="mt-3 list-disc list-inside space-y-1.5 text-sm text-slate-600 dark:text-slate-300">
-                            <li>
-                                <strong>Wet-ink alpha filter:</strong> Computes pixel luminance
-                                via <code className="text-xs">0.299R + 0.587G + 0.114B</code> and
-                                sets pixels with <code className="text-xs">L &ge; 228</code> to
-                                transparent so scanned pen signatures sit cleanly over contract
-                                lines.
-                            </li>
-                            <li>
-                                <strong>Bates padding &amp; CWE-1236 export safety:</strong>{' '}
-                                Preflight rule <code className="text-xs">PDF-BATES-002</code> warns
-                                when zero-padding is under 6 digits (which breaks alphabetical
-                                sorting in eDiscovery platforms). Exported .XLSX, .CSV, and .DAT
-                                cells are sanitized against spreadsheet formula injection
-                                (CWE-1236).
-                            </li>
-                        </ul>
-                    </details>
-                </div>
-            </section>
-
-            {/* 7. Concise FAQs */}
-            <section className="space-y-4">
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    Frequently asked questions
-                </h2>
-                <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                    {PDF_SIGNER_BATES_FAQS.map((faq) => (
-                        <div key={faq.question} className="p-5 space-y-1.5">
-                            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                                {faq.question}
-                            </h3>
-                            <p className="text-sm text-slate-600 dark:text-slate-300">
-                                {faq.answer}
-                            </p>
-                        </div>
-                    ))}
-                </div>
-            </section>
-
-            {/* 8. Related Document Tools */}
-            <section className="space-y-4">
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    Related browser-based document tools
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {[
-                        {
-                            href: '/document/pdf-scrubber',
-                            name: 'PDF Metadata Scrubber',
-                            desc: 'Strip hidden author, XMP, and revision metadata before sharing.',
-                        },
-                        {
-                            href: '/document/pdf-merge-split',
-                            name: 'PDF Merge & Split',
-                            desc: 'Combine or extract pages locally before running a Bates batch.',
-                        },
-                        {
-                            href: '/document/compress-pdf',
-                            name: 'Compress PDF',
-                            desc: 'Reduce PDF file size to fit under email or court portal limits.',
-                        },
-                        {
-                            href: '/document/pdf-to-word',
-                            name: 'PDF to Word',
-                            desc: 'Convert PDFs into editable DOCX drafts before final signing.',
-                        },
-                        {
-                            href: '/document/image-to-pdf',
-                            name: 'Image to PDF',
-                            desc: 'Turn scanned exhibit photos into a multi-page PDF.',
-                        },
-                        {
-                            href: '/document/pdf-to-excel',
-                            name: 'PDF to Excel',
-                            desc: 'Extract tabular schedules from PDFs into spreadsheets.',
-                        },
-                    ].map((tool) => (
-                        <Link
-                            key={tool.href}
-                            href={tool.href}
-                            className="group rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors"
-                        >
-                            <div className="flex items-center justify-between gap-2 font-semibold text-sm text-slate-900 dark:text-white">
-                                <span>{tool.name}</span>
-                                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 transition-colors shrink-0" />
-                            </div>
-                            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                                {tool.desc}
-                            </p>
-                        </Link>
-                    ))}
-                </div>
-            </section>
-
-            {/* 9. Maintainer & Changelog (E-E-A-T) */}
-            <footer className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-5 text-xs text-slate-600 dark:text-slate-400 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        Maintained by Muhammad Ahmad (KivaroTools)
-                    </span>
-                    <span>Last reviewed: December 11, 2026 &middot; Engine v5.5.0-enterprise</span>
-                </div>
-                <p>
-                    <strong>Recent updates:</strong> Switched default startup to Simple Mode
-                    (sign-only, neutral defaults), added the unsigned-download guard, clarified
-                    Edit-detection seal limits vs. CA/PKI certificates, unified the wet-ink
-                    luminance threshold at 228, and enabled 94% safe margins automatically when
-                    Bates numbering is toggled on.
-                </p>
-            </footer>
-        </article>
-    );
+      <nav
+        aria-label="Related document tools"
+        className="mt-8 pt-6 border-t border-gray-200 dark:border-slate-800 not-prose"
+      >
+        <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3">
+          More document tools
+        </h3>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs sm:text-sm">
+          <Link href="/document/pdf-scrubber" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+            PDF Metadata Scrubber
+          </Link>
+          <Link href="/document/pdf-merge-split" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+            Merge and Split PDF
+          </Link>
+          <Link href="/document/compress-pdf" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+            Compress PDF
+          </Link>
+          <Link href="/document/pdf-to-word" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+            PDF to Word
+          </Link>
+          <Link href="/document/image-to-pdf" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+            Image to PDF
+          </Link>
+          <Link href="/document/pdf-to-excel" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+            PDF to Excel
+          </Link>
+        </div>
+      </nav>
+    </article>
+  );
 }
-// END OF FILE: PdfSignerBatesStudioSeo.tsx

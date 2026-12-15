@@ -45,18 +45,16 @@ import {
     PDF_SIGNER_BATES_ENGINE_VERSION,
     MAX_SINGLE_PDF_BYTES,
     MAX_PDF_PAGES_PER_FILE,
-    parseSinglePdfBytes,
+    parseSinglePdfBytesWithPdfLib,
+    stampOriginalPdfPreservingLayout,
+    validateConfigWinAnsi,
     analyzeAndCompilePdfStudio,
     autoFixPdfSigningIssues,
     verifySignedPdfIntegrity,
     exportBatesProductionCsv,
     exportBatesProductionXlsx,
     exportBatesProductionConcordanceDat,
-    appendIncrementalSigSealToPdf,
-    computeSha256Hex,
-    expandForensicMacros,
     exportBatchSignedZipArchive,
-    getRgbTuple0to1,
     removeWhiteBackgroundFromRgba,
     getDefaultPdfStudioConfig,
     getPresetPdfStudioScenario,
@@ -68,8 +66,8 @@ import {
     type SignaturePagePlacement,
     type StampColorPreset,
     type PdfInputFileItem,
-    type StampedPageBatesRecord,
     type StampedPdfOutputItem,
+    type ComprehensivePdfStudioReport,
     type SignatureVerificationResult,
     type PdfStudioConfig,
 } from '@/lib/pdfSignerBatesEngine';
@@ -235,7 +233,7 @@ const QUICK_PDF_PRESETS: {
             shortLabel: 'Data-Room Watermark',
             title: '5. M&A Data-Room Tiled Watermark ({{RECIPIENT}} • {{BATES}} • {{SHA256_8}})',
             plainTitle: '5. Confidential Data-Room Watermark',
-            subtitle: 'Renders a 3x4 diagonal tiled watermark behind text (Underlay 22%) with dynamic recipient, Bates & SHA-256 macros.',
+            subtitle: 'Renders a repeating diagonal tiled watermark behind text (Underlay 22%) with dynamic recipient, Bates & SHA-256 macros.',
             plainSubtitle: 'Repeats a light diagonal confidential watermark behind the text with the recipient name and date.',
             badge: 'Anti-Crop Underlay',
             plainBadge: 'Behind Text',
@@ -271,436 +269,6 @@ const STAMP_COLORS: { id: StampColorPreset; label: string }[] = [
     { id: 'JET_BLACK', label: 'Jet Black' },
 ];
 
-/**
- * V2 Layout-Preserving PDF Overlay Engine (pdf-lib):
- * Loads the user's actual PDF bytes (preserving 100% of original logos, tables, scans & fonts),
- * overlays Bates stamps, confidentiality footers, Exhibit stickers, diagonal watermarks,
- * uploaded PNG/JPEG or drawn signatures, per-page initials, and an Audit Certificate page.
- */
-/** Replaces characters outside PDF WinAnsi (Latin-1 + bullet/em-dash) so StandardFonts.Helvetica never throws. */
-function toWinAnsiSafe(text: string): string {
-    return String(text || '')
-        .replace(/[\u2018\u2019]/g, "'")
-        .replace(/[\u201C\u201D]/g, '"')
-        .replace(/[\u2013\u2014]/g, '-')
-        .replace(/\u2022/g, '*')
-        .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ');
-}
-
-async function stampOriginalPdfPreservingLayout(
-    inputFile: PdfInputFileItem,
-    stampedMeta: StampedPdfOutputItem,
-    pageRecords: StampedPageBatesRecord[],
-    config: PdfStudioConfig
-): Promise<Uint8Array | null> {
-    try {
-        const pdfLib = await import('pdf-lib');
-        const { PDFDocument, StandardFonts, rgb, degrees, PDFArray, PDFName, PDFRef } = pdfLib;
-        const pdfDoc = await PDFDocument.load(new Uint8Array(inputFile.rawBytes), {
-            ignoreEncryption: true,
-            updateMetadata: false,
-        });
-
-        if (config.flattenFormFieldsAndAnnotations) {
-            try {
-                pdfDoc.getForm().flatten();
-            } catch {
-                // Document may have no AcroForm
-            }
-        }
-
-        const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
-        const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-        const fontItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
-
-        // Optional uploaded signature PNG/JPEG image
-        let uploadedSigImg: Awaited<ReturnType<typeof pdfDoc.embedPng>> | null = null;
-        if (config.enableDigitalSignature && config.uploadedSignatureDataUri) {
-            try {
-                const uri = config.uploadedSignatureDataUri;
-                const b64 = uri.split(',')[1] || '';
-                const bin = atob(b64);
-                const bytes = new Uint8Array(bin.length);
-                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                uploadedSigImg = uri.startsWith('data:image/jpeg') || uri.startsWith('data:image/jpg')
-                    ? await pdfDoc.embedJpg(bytes)
-                    : await pdfDoc.embedPng(bytes);
-            } catch {
-                uploadedSigImg = null;
-            }
-        }
-
-        const [bR, bG, bB] = getRgbTuple0to1(config.batesColor);
-        const [wR, wG, wB] = getRgbTuple0to1(config.watermarkColor);
-        const [sR, sG, sB] = getRgbTuple0to1(config.signatureColor);
-        const pages = pdfDoc.getPages();
-        const filePageRecs = pageRecords.filter((r) =>
-            r.fileId ? r.fileId === inputFile.id : r.fileName === inputFile.fileName
-        );
-
-        for (let idx = 0; idx < pages.length; idx++) {
-            const page = pages[idx];
-            const { width, height } = page.getSize();
-            if (config.enableBatesStamping && config.shrinkPageToFitSafeMargins) {
-                try {
-                    page.scaleContent(0.94, 0.94);
-                    page.translateContent(width * 0.03, height * 0.03);
-                } catch {
-                    // Preserve original content stream if scaling is unsupported on an exotic page
-                }
-            }
-            const rec = filePageRecs[idx];
-            const batesLabel = rec?.assignedBatesId || '';
-            const isFirst = idx === 0;
-            const isLast = idx === pages.length - 1;
-
-            // 1. Watermark (true background underlay by prepending watermark content stream before original /Contents, or foreground overlay)
-            if (config.enableWatermark && config.watermarkText.trim()) {
-                const isUnderlay = config.watermarkLayer === 'UNDERLAY_BEHIND_TEXT';
-                let priorContentRefs: ReturnType<typeof PDFRef.of>[] | null = null;
-                if (isUnderlay) {
-                    try {
-                        const existingContents = page.node.get(PDFName.of('Contents'));
-                        if (existingContents instanceof PDFRef) {
-                            priorContentRefs = [existingContents];
-                        } else if (existingContents instanceof PDFArray) {
-                            priorContentRefs = [];
-                            for (let ci = 0; ci < existingContents.size(); ci++) {
-                                const item = existingContents.get(ci);
-                                if (item instanceof PDFRef) priorContentRefs.push(item);
-                            }
-                        }
-                        page.node.set(PDFName.of('Contents'), pdfDoc.context.obj([]));
-                    } catch {
-                        priorContentRefs = null;
-                    }
-                }
-
-                const wmText = toWinAnsiSafe(
-                    expandForensicMacros(config.watermarkText, {
-                        pageNumber: idx + 1,
-                        totalPages: pages.length,
-                        batesId: batesLabel || 'UNSTAMPED',
-                        fileName: inputFile.fileName,
-                        signerName: config.signerFullName,
-                        recipientName: config.watermarkRecipientName,
-                        sha256Short: inputFile.originalSha256Hex.slice(0, 8).toUpperCase(),
-                        dateStr: stampedMeta.signingTimestampIso.slice(0, 10),
-                        timeStr: `${stampedMeta.signingTimestampIso.slice(11, 19)} UTC`,
-                    })
-                );
-                const opacity = Math.max(0.05, Math.min(0.85, config.watermarkOpacityPercent / 100));
-                const wmSize = Math.max(10, Math.min(48, config.watermarkFontSizePt));
-
-                if (config.watermarkLayout === 'SINGLE_TOP_BANNER') {
-                    page.drawText(wmText.slice(0, 96), {
-                        x: 28,
-                        y: height - 22,
-                        size: Math.min(12, wmSize),
-                        font: fontBold,
-                        color: rgb(wR, wG, wB),
-                        opacity,
-                    });
-                } else if (config.watermarkLayout === 'SINGLE_CENTER') {
-                    page.drawText(wmText.slice(0, 72), {
-                        x: Math.max(32, width * 0.14),
-                        y: height * 0.48,
-                        size: wmSize,
-                        font: fontBold,
-                        color: rgb(wR, wG, wB),
-                        opacity,
-                        rotate: degrees(config.watermarkRotationDeg),
-                    });
-                } else {
-                    // TILED_DIAGONAL_GRID
-                    for (let gy = 140; gy < height - 60; gy += 220) {
-                        for (let gx = 40; gx < width - 80; gx += 280) {
-                            page.drawText(wmText.slice(0, 48), {
-                                x: gx,
-                                y: gy,
-                                size: Math.min(18, wmSize),
-                                font: fontBold,
-                                color: rgb(wR, wG, wB),
-                                opacity,
-                                rotate: degrees(config.watermarkRotationDeg),
-                            });
-                        }
-                    }
-                }
-
-                if (isUnderlay && priorContentRefs && priorContentRefs.length > 0) {
-                    try {
-                        const wmContents = page.node.get(PDFName.of('Contents'));
-                        const wmRefs: ReturnType<typeof PDFRef.of>[] = [];
-                        if (wmContents instanceof PDFRef) {
-                            wmRefs.push(wmContents);
-                        } else if (wmContents instanceof PDFArray) {
-                            for (let ci = 0; ci < wmContents.size(); ci++) {
-                                const item = wmContents.get(ci);
-                                if (item instanceof PDFRef) wmRefs.push(item);
-                            }
-                        }
-                        const fgStream = pdfDoc.context.flateStream('');
-                        const fgRef = pdfDoc.context.register(fgStream);
-                        page.node.set(
-                            PDFName.of('Contents'),
-                            pdfDoc.context.obj([...wmRefs, ...priorContentRefs, fgRef])
-                        );
-                    } catch {
-                        // Safe fallback: leave existing streams intact
-                    }
-                }
-            }
-
-            // 2. Sequential Bates Stamp + Confidentiality Footer
-            if (config.enableBatesStamping && batesLabel && !(config.skipFirstCoverPageForBates && isFirst)) {
-                const sz = Math.max(7, Math.min(16, config.batesFontSizePt));
-                const txtW = fontBold.widthOfTextAtSize(batesLabel, sz);
-                let bx = width - txtW - 24;
-                let by = 18;
-                if (config.batesPosition.startsWith('TOP_')) by = height - 24;
-                if (config.batesPosition.endsWith('_LEFT')) bx = 24;
-                else if (config.batesPosition.endsWith('_CENTER')) bx = (width - txtW) / 2;
-
-                page.drawRectangle({
-                    x: bx - 4,
-                    y: by - 3,
-                    width: txtW + 8,
-                    height: sz + 6,
-                    color: rgb(1, 1, 1),
-                    opacity: 0.88,
-                });
-                page.drawText(batesLabel, {
-                    x: bx,
-                    y: by,
-                    size: sz,
-                    font: fontBold,
-                    color: rgb(bR, bG, bB),
-                });
-            }
-
-            if (config.enableBatesStamping && config.confidentialityFooterText.trim()) {
-                const confX = config.batesPosition === 'BOTTOM_LEFT' ? Math.min(width - 140, 210) : 24;
-                page.drawText(toWinAnsiSafe(config.confidentialityFooterText).slice(0, 90), {
-                    x: Math.max(24, confX),
-                    y: 10,
-                    size: 7,
-                    font: fontReg,
-                    color: rgb(0.35, 0.38, 0.45),
-                });
-            }
-
-            // 3. Page-1 Exhibit Sticker
-            if (config.enableExhibitStickerPage1 && isFirst) {
-                const boxW = 148;
-                const boxH = 40;
-                const ex = width - boxW - 22;
-                const ey = height - boxH - 28;
-                page.drawRectangle({
-                    x: ex,
-                    y: ey,
-                    width: boxW,
-                    height: boxH,
-                    color: rgb(1, 0.98, 0.86),
-                    borderColor: rgb(0.75, 0.15, 0.15),
-                    borderWidth: 1.5,
-                });
-                page.drawText(toWinAnsiSafe(config.exhibitStickerLabel || 'EXHIBIT A').slice(0, 22), {
-                    x: ex + 8,
-                    y: ey + 23,
-                    size: 10,
-                    font: fontBold,
-                    color: rgb(0.75, 0.12, 0.12),
-                });
-                page.drawText(toWinAnsiSafe(config.exhibitCaseNumber || '').slice(0, 28), {
-                    x: ex + 8,
-                    y: ey + 9,
-                    size: 7.5,
-                    font: fontReg,
-                    color: rgb(0.2, 0.22, 0.26),
-                });
-            }
-
-            // 4. Signature Block (Uploaded PNG/JPEG OR Drawn/Cursive) & Per-Page Initials
-            const placeSig =
-                config.enableDigitalSignature &&
-                (config.signaturePlacement === 'ALL_PAGES' ||
-                    (config.signaturePlacement === 'FIRST_PAGE_ONLY' && isFirst) ||
-                    (config.signaturePlacement === 'LAST_PAGE_ONLY' && isLast));
-
-            if (placeSig) {
-                const sigX = Math.max(24, width - 252);
-                const sigY = 38;
-                const sigW = 228;
-                const sigH = 78;
-                page.drawRectangle({
-                    x: sigX,
-                    y: sigY,
-                    width: sigW,
-                    height: sigH,
-                    color: rgb(0.98, 0.99, 1),
-                    borderColor: rgb(sR, sG, sB),
-                    borderWidth: 1,
-                    opacity: 0.95,
-                });
-
-                if (config.signatureStyle === 'UPLOADED_WET_INK_PNG' && uploadedSigImg) {
-                    const scaled = uploadedSigImg.scaleToFit(sigW - 20, 32);
-                    page.drawImage(uploadedSigImg, {
-                        x: sigX + 10,
-                        y: sigY + 38,
-                        width: scaled.width,
-                        height: scaled.height,
-                    });
-                } else if (
-                    config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' &&
-                    config.drawnSignaturePoints &&
-                    config.drawnSignaturePoints.length > 0
-                ) {
-                    for (const stroke of config.drawnSignaturePoints) {
-                        for (let k = 1; k < stroke.length; k++) {
-                            const p0 = stroke[k - 1];
-                            const p1 = stroke[k];
-                            page.drawLine({
-                                start: { x: sigX + 10 + (p0.x / 340) * 140, y: sigY + 70 - (p0.y / 110) * 32 },
-                                end: { x: sigX + 10 + (p1.x / 340) * 140, y: sigY + 70 - (p1.y / 110) * 32 },
-                                thickness: 1.5,
-                                color: rgb(sR, sG, sB),
-                            });
-                        }
-                    }
-                } else if (config.signatureStyle === 'CORPORATE_ROUND_SEAL') {
-                    const cx = sigX + 34;
-                    const cy = sigY + 54;
-                    page.drawCircle({
-                        x: cx,
-                        y: cy,
-                        size: 20,
-                        borderColor: rgb(sR, sG, sB),
-                        borderWidth: 1.8,
-                    });
-                    page.drawCircle({
-                        x: cx,
-                        y: cy,
-                        size: 15,
-                        borderColor: rgb(sR, sG, sB),
-                        borderWidth: 0.8,
-                    });
-                    const sealInitials = toWinAnsiSafe(
-                        (config.signerInitials || config.signerFullName.slice(0, 2) || 'OK').toUpperCase().slice(0, 4)
-                    );
-                    page.drawText(sealInitials, {
-                        x: cx - Math.min(12, sealInitials.length * 3.2),
-                        y: cy - 3.5,
-                        size: 9,
-                        font: fontBold,
-                        color: rgb(sR, sG, sB),
-                    });
-                    page.drawText(toWinAnsiSafe(config.signerFullName || 'OFFICIAL SEAL').slice(0, 24), {
-                        x: sigX + 60,
-                        y: sigY + 50,
-                        size: 10.5,
-                        font: fontBold,
-                        color: rgb(sR, sG, sB),
-                    });
-                } else {
-                    page.drawText(toWinAnsiSafe(config.signerFullName).slice(0, 34), {
-                        x: sigX + 10,
-                        y: sigY + 46,
-                        size: 14,
-                        font: fontItalic,
-                        color: rgb(sR, sG, sB),
-                    });
-                }
-
-                page.drawText(toWinAnsiSafe(`Signed by: ${config.signerFullName}`).slice(0, 46), {
-                    x: sigX + 10,
-                    y: sigY + 26,
-                    size: 7.5,
-                    font: fontBold,
-                    color: rgb(0.15, 0.18, 0.24),
-                });
-                page.drawText(toWinAnsiSafe(`UTC: ${stampedMeta.signingTimestampIso} | ${config.signingLocation}`).slice(0, 52), {
-                    x: sigX + 10,
-                    y: sigY + 15,
-                    size: 6.5,
-                    font: fontReg,
-                    color: rgb(0.35, 0.4, 0.48),
-                });
-                page.drawText(`SHA-256: ${inputFile.originalSha256Hex.slice(0, 24)}...`, {
-                    x: sigX + 10,
-                    y: sigY + 6,
-                    size: 6.5,
-                    font: fontReg,
-                    color: rgb(0.35, 0.4, 0.48),
-                });
-            } else if (config.enableDigitalSignature && config.initialAllPages) {
-                const derivedInitials =
-                    config.signerInitials.trim() ||
-                    config.signerFullName
-                        .trim()
-                        .split(/\s+/)
-                        .filter(Boolean)
-                        .slice(0, 2)
-                        .map((part) => part[0]?.toUpperCase() || '')
-                        .join('') ||
-                    'SIGN';
-                page.drawText(toWinAnsiSafe(`Initials: ${derivedInitials.slice(0, 6)}`), {
-                    x: 24,
-                    y: 28,
-                    size: 8.5,
-                    font: fontBold,
-                    color: rgb(sR, sG, sB),
-                });
-            }
-        }
-
-        // 5. Append Execution & Integrity Certificate Page
-        if (config.enableDigitalSignature && config.appendAuditCertificatePage) {
-            const certPage = pdfDoc.addPage([612, 792]);
-            const rows = [
-                'KIVAROTOOLS EXECUTION & INTEGRITY AUDIT CERTIFICATE',
-                `Source Document: ${inputFile.fileName}`,
-                `Original Pages: ${inputFile.pageCount} | Bates Range: ${stampedMeta.firstBatesNumber} to ${stampedMeta.lastBatesNumber}`,
-                `Original Input SHA-256: ${inputFile.originalSha256Hex}`,
-                `Signer Identity: ${config.signerFullName} <${config.signerEmail}>`,
-                `Signer Role: ${config.signerTitleRole}`,
-                `Signing Reason: ${config.signingReason}`,
-                `Signing Location: ${config.signingLocation}`,
-                `Execution Timestamp (UTC): ${stampedMeta.signingTimestampIso}`,
-                'Processing Mode: 100% Browser-Local (Layout-Preserving PDF Overlay)',
-                'Note: Local client-side visual signature & SHA-256 integrity seal (not a CA-issued PKCS#7 certificate).',
-            ];
-            let cy = 730;
-            rows.forEach((line, i) => {
-                certPage.drawText(toWinAnsiSafe(line), {
-                    x: 42,
-                    y: cy,
-                    size: i === 0 ? 13 : 9.5,
-                    font: i === 0 ? fontBold : fontReg,
-                    color: i === 0 ? rgb(0.08, 0.22, 0.48) : rgb(0.15, 0.18, 0.24),
-                });
-                cy -= i === 0 ? 28 : 20;
-            });
-        }
-
-        if (config.scrubDocumentInfoMetadata) {
-            pdfDoc.setTitle('');
-            pdfDoc.setAuthor('');
-            pdfDoc.setSubject('');
-            pdfDoc.setCreator('');
-            pdfDoc.setKeywords([]);
-            pdfDoc.setProducer('KivaroTools Client-Side PDF Signer & Bates Studio');
-        }
-
-        const rawSaved = await pdfDoc.save({ useObjectStreams: false });
-        const sealed = appendIncrementalSigSealToPdf(rawSaved, config);
-        return sealed.sealedBytes;
-    } catch {
-        return null;
-    }
-}
-
 export default function PdfSignerBatesStudio() {
     // Clean 0 initial state on page load / refresh
     const [activePresetId, setActivePresetId] = useState<PdfPresetScenarioId | null>(null);
@@ -715,7 +283,16 @@ export default function PdfSignerBatesStudio() {
     const [errorNotice, setErrorNotice] = useState<string | null>(null);
     const [isDragActive, setIsDragActive] = useState<boolean>(false);
     const [isExporting, setIsExporting] = useState<boolean>(false);
+    const [isParsingUpload, setIsParsingUpload] = useState<boolean>(false);
+    const [exportProgressLabel, setExportProgressLabel] = useState<string | null>(null);
+    const [realPreviewDataUri, setRealPreviewDataUri] = useState<string | null>(null);
+    const [realPreviewMode, setRealPreviewMode] = useState<'idle' | 'rendering' | 'pdfjs' | 'schematic'>('idle');
     const [padInkColor, setPadInkColor] = useState<'#1e3a8a' | '#0f172a' | '#991b1b'>('#1e3a8a');
+    const exportCacheRef = useRef<{
+        cacheKey: string;
+        syncedReport: ComprehensivePdfStudioReport;
+        failedFiles: { fileName: string; errorMessage: string }[];
+    } | null>(null);
     const [undoStack, setUndoStack] = useState<PdfStudioConfig[]>([]);
     const [redoStack, setRedoStack] = useState<PdfStudioConfig[]>([]);
     const [hasSavedProfile, setHasSavedProfile] = useState<boolean>(false);
@@ -1054,28 +631,44 @@ export default function PdfSignerBatesStudio() {
 
     const handlePdfFilesSelected = async (fileList: FileList | null) => {
         if (!fileList || fileList.length === 0) return;
+        setIsParsingUpload(true);
         const loaded: PdfInputFileItem[] = [];
         const errors: string[] = [];
+        const warnings: string[] = [];
         let runningPages = files.reduce((sum, item) => sum + item.pageCount, 0);
-        for (let i = 0; i < fileList.length; i++) {
-            const f = fileList[i];
-            try {
-                const ab = await f.arrayBuffer();
-                const parsed = parseSinglePdfBytes(new Uint8Array(ab), f.name, `${Date.now()}_${i}`);
-                if (runningPages + parsed.pageCount > MAX_PDF_PAGES_PER_FILE) {
+        try {
+            for (let i = 0; i < fileList.length; i++) {
+                const f = fileList[i];
+                if (f.size > MAX_SINGLE_PDF_BYTES) {
                     errors.push(
-                        `Skipped "${f.name}" (${parsed.pageCount} pages): total batch would exceed the ${MAX_PDF_PAGES_PER_FILE}-page browser safety limit.`
+                        `File "${f.name}" is ${(f.size / (1024 * 1024)).toFixed(1)} MB, which exceeds the 50 MB client-side browser memory limit.`
                     );
                     continue;
                 }
-                runningPages += parsed.pageCount;
-                loaded.push(parsed);
-            } catch (err) {
-                errors.push(err instanceof Error ? err.message : `Could not parse "${f.name}" as a valid PDF.`);
+                try {
+                    const ab = await f.arrayBuffer();
+                    const parsed = await parseSinglePdfBytesWithPdfLib(new Uint8Array(ab), f.name, `${Date.now()}_${i}`);
+                    if (runningPages + parsed.pageCount > MAX_PDF_PAGES_PER_FILE) {
+                        errors.push(
+                            `Skipped "${f.name}" (${parsed.pageCount} pages): total batch would exceed the ${MAX_PDF_PAGES_PER_FILE}-page browser batch safety limit.`
+                        );
+                        continue;
+                    }
+                    if (parsed.parserWarning) {
+                        warnings.push(parsed.parserWarning);
+                    }
+                    runningPages += parsed.pageCount;
+                    loaded.push(parsed);
+                } catch (err) {
+                    errors.push(err instanceof Error ? err.message : `Could not parse "${f.name}" as a valid PDF.`);
+                }
             }
+        } finally {
+            setIsParsingUpload(false);
         }
-        if (errors.length > 0) {
-            setErrorNotice(errors.join(' • '));
+        const combinedErrors = [...errors, ...warnings];
+        if (combinedErrors.length > 0) {
+            setErrorNotice(combinedErrors.join(' • '));
         } else {
             setErrorNotice(null);
         }
@@ -1152,27 +745,116 @@ export default function PdfSignerBatesStudio() {
         setTimeout(() => URL.revokeObjectURL(url), 10000);
     };
 
-    const buildUnifiedStampedFile = async (sf: StampedPdfOutputItem): Promise<StampedPdfOutputItem> => {
-        const origFile = files.find((f) => f.id === sf.id);
-        if (!origFile) return sf;
-        const preservedBytes = await stampOriginalPdfPreservingLayout(
-            origFile,
-            sf,
-            report.pageBatesIndex,
-            config
-        );
-        if (preservedBytes && preservedBytes.length > 0) {
-            const verified = verifySignedPdfIntegrity(preservedBytes);
-            return {
-                ...sf,
-                stampedPdfBytes: preservedBytes,
-                stampedByteLength: preservedBytes.length,
-                stampedSha256Hex: computeSha256Hex(preservedBytes),
-                byteRangeArray: verified.byteRange || sf.byteRangeArray,
-            };
+    // F3: Validate all active PDF text fields against WinAnsi (CP1252) without silent stripping
+    const winAnsiIssues = useMemo(() => validateConfigWinAnsi(config), [config]);
+
+    // Sync padInkColor whenever config.signatureColor changes (Undo/Redo/Preset/Pro dropdown)
+    useEffect(() => {
+        if (config.signatureColor === 'NAVY_BLUE') setPadInkColor('#1e3a8a');
+        else if (config.signatureColor === 'JET_BLACK') setPadInkColor('#0f172a');
+        else if (config.signatureColor === 'CRIMSON_RED') setPadInkColor('#991b1b');
+    }, [config.signatureColor]);
+
+    // V2: Deterministic batch export cache key covering files + config + padInkColor.
+    // Any change to file order/content, config, or ink color invalidates the cache immediately.
+    const exportCacheKey = useMemo(() => {
+        const fileSig = files.map((f) => `${f.id}:${f.originalSha256Hex}:${f.pageCount}`).join('|');
+        return `${fileSig}::${padInkColor}::${JSON.stringify(config)}`;
+    }, [files, config, padInkColor]);
+
+    // F5: Debounced real single-page preview via pdf-lib + lazy pdfjs-dist (local worker, zero CDN, fallback to schematic)
+    useEffect(() => {
+        if (files.length === 0 || winAnsiIssues.length > 0) {
+            setRealPreviewDataUri(null);
+            setRealPreviewMode('idle');
+            return;
         }
-        return sf;
-    };
+        const reqIdx = Math.max(0, Math.min(report.pageBatesIndex.length - 1, debouncedConfig.previewPageIndex || 0));
+        const pageRec = report.pageBatesIndex[reqIdx];
+        const origFile = pageRec ? files.find((f) => f.id === pageRec.fileId) : files[0];
+        const stampedMeta = pageRec ? report.stampedFiles.find((sf) => sf.id === pageRec.fileId) : report.stampedFiles[0];
+        if (!origFile || !stampedMeta) {
+            setRealPreviewDataUri(null);
+            setRealPreviewMode('schematic');
+            return;
+        }
+
+        let cancelled = false;
+        const timer = setTimeout(() => {
+            setRealPreviewMode('rendering');
+            void (async () => {
+                try {
+                    const targetPageZeroIdx = Math.max(0, (pageRec?.pageNumberInFile || 1) - 1);
+                    const stampPromise = stampOriginalPdfPreservingLayout({
+                        inputFile: origFile,
+                        stampedMeta,
+                        pageRecords: report.pageBatesIndex,
+                        config: debouncedConfig,
+                        padInkHex: padInkColor,
+                        onlyPageIndex: targetPageZeroIdx,
+                    });
+
+                    const renderTask = async (): Promise<string | null> => {
+                        const stampedRes = await stampPromise;
+                        if (!stampedRes.ok || cancelled) return null;
+                        const pdfjsLib = await import('pdfjs-dist');
+                        if (pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+                            try {
+                                pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+                                    'pdfjs-dist/build/pdf.worker.min.mjs',
+                                    import.meta.url
+                                ).toString();
+                            } catch {
+                                // Worker bundling unavailable; fall back below if getDocument fails
+                            }
+                        }
+                        const loadingTask = pdfjsLib.getDocument({
+                            data: new Uint8Array(stampedRes.sealedBytes),
+                            useWorkerFetch: false,
+                        });
+                        try {
+                            const pdf = await loadingTask.promise;
+                            const page = await pdf.getPage(1);
+                            const baseVp = page.getViewport({ scale: 1 });
+                            const targetW = 420;
+                            const scale = Math.min(2, targetW / Math.max(1, baseVp.width));
+                            const vp = page.getViewport({ scale });
+                            const canvas = document.createElement('canvas');
+                            canvas.width = Math.max(1, Math.round(vp.width));
+                            canvas.height = Math.max(1, Math.round(vp.height));
+                            const ctx = canvas.getContext('2d');
+                            if (!ctx) return null;
+                            await page.render({ canvasContext: ctx, viewport: vp, canvas } as Parameters<typeof page.render>[0]).promise;
+                            return canvas.toDataURL('image/png');
+                        } finally {
+                            await loadingTask.destroy().catch(() => {});
+                        }
+                    };
+
+                    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500));
+                    const renderedUri = await Promise.race([renderTask(), timeoutPromise]);
+                    if (cancelled) return;
+                    if (renderedUri) {
+                        setRealPreviewDataUri(renderedUri);
+                        setRealPreviewMode('pdfjs');
+                    } else {
+                        setRealPreviewDataUri(null);
+                        setRealPreviewMode('schematic');
+                    }
+                } catch {
+                    if (!cancelled) {
+                        setRealPreviewDataUri(null);
+                        setRealPreviewMode('schematic');
+                    }
+                }
+            })();
+        }, 350);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [files, debouncedConfig, report.pageBatesIndex, report.stampedFiles, padInkColor, winAnsiIssues.length]);
 
     const missingSignatureRequirement = useMemo(() => {
         if (!config.enableDigitalSignature) return null;
@@ -1180,7 +862,6 @@ export default function PdfSignerBatesStudio() {
             return 'Enter your name in Step 2 to sign this PDF';
         }
         if (
-            uiMode === 'simple' &&
             !activePresetId &&
             config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' &&
             config.drawnSignaturePoints.length === 0
@@ -1200,135 +881,281 @@ export default function PdfSignerBatesStudio() {
         config.signatureStyle,
         config.drawnSignaturePoints.length,
         config.uploadedSignatureDataUri,
-        uiMode,
         activePresetId,
     ]);
 
+    const exportBlockedReason = useMemo(() => {
+        if (missingSignatureRequirement) return missingSignatureRequirement;
+        if (winAnsiIssues.length > 0) return winAnsiIssues[0].message;
+        return null;
+    }, [missingSignatureRequirement, winAnsiIssues]);
+
+    /**
+     * F2 + V2: Materializes and caches the exact stamped PDF batch once per `(files, config, padInkColor)`.
+     * Never silently falls back to synthetic PDFs for real user uploads.
+     */
+    const getOrBuildExportBatch = async (): Promise<{
+        syncedReport: ComprehensivePdfStudioReport;
+        failedFiles: { fileName: string; errorMessage: string }[];
+    }> => {
+        if (exportCacheRef.current && exportCacheRef.current.cacheKey === exportCacheKey) {
+            return {
+                syncedReport: exportCacheRef.current.syncedReport,
+                failedFiles: exportCacheRef.current.failedFiles,
+            };
+        }
+
+        const batchTimestampIso = config.signingTimestampOverrideIso || new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+        const upgradedFiles: StampedPdfOutputItem[] = [];
+        const failedFiles: { fileName: string; errorMessage: string }[] = [];
+
+        for (let idx = 0; idx < report.stampedFiles.length; idx++) {
+            const sf = report.stampedFiles[idx];
+            const origFile = files.find((f) => f.id === sf.id);
+            if (!origFile) {
+                failedFiles.push({ fileName: sf.originalFileName, errorMessage: 'Source file no longer in workspace.' });
+                continue;
+            }
+
+            // Built-in synthetic sample documents may use the compiled synthetic PDF directly
+            if (origFile.isSyntheticSample && sf.stampedPdfBytes.length > 0) {
+                upgradedFiles.push(sf);
+                continue;
+            }
+
+            setExportProgressLabel(`Stamping ${origFile.fileName} (${idx + 1}/${report.stampedFiles.length})…`);
+            const res = await stampOriginalPdfPreservingLayout({
+                inputFile: origFile,
+                stampedMeta: sf,
+                pageRecords: report.pageBatesIndex,
+                config,
+                signingTimestampIso: batchTimestampIso,
+                padInkHex: padInkColor,
+                onPageProgress: (done, total) => {
+                    setExportProgressLabel(`Stamping ${origFile.fileName}: page ${done}/${total}…`);
+                },
+            });
+
+            if (!res.ok) {
+                failedFiles.push({ fileName: res.fileName, errorMessage: res.errorMessage });
+                continue;
+            }
+
+            upgradedFiles.push({
+                ...sf,
+                stampedPdfBytes: res.sealedBytes,
+                stampedByteLength: res.stampedByteLength,
+                stampedSha256Hex: res.stampedSha256Hex,
+                outputPageCount: res.outputPageCount,
+                byteRangeArray: res.byteRangeArray,
+                pkcs7DetachedSignatureHex: res.pkcs7DetachedSignatureHex,
+                signingTimestampIso: res.signingTimestampIso,
+            });
+        }
+
+        setExportProgressLabel(null);
+        const primaryVerification =
+            upgradedFiles.length > 0
+                ? verifySignedPdfIntegrity(upgradedFiles[0].stampedPdfBytes)
+                : report.signatureVerification;
+
+        const syncedReport: ComprehensivePdfStudioReport = {
+            ...report,
+            stampedFiles: upgradedFiles,
+            signatureVerification: primaryVerification,
+        };
+
+        if (failedFiles.length === 0) {
+            exportCacheRef.current = { cacheKey: exportCacheKey, syncedReport, failedFiles };
+        }
+        return { syncedReport, failedFiles };
+    };
+
     const handleDownloadPrimaryPdf = async () => {
         if (report.stampedFiles.length === 0 || isExporting) return;
-        if (missingSignatureRequirement) {
-            setErrorNotice(missingSignatureRequirement);
+        if (exportBlockedReason) {
+            setErrorNotice(exportBlockedReason);
             return;
         }
         setIsExporting(true);
         try {
-            const unified = await buildUnifiedStampedFile(report.stampedFiles[0]);
+            const { syncedReport, failedFiles } = await getOrBuildExportBatch();
+            if (failedFiles.length > 0 || syncedReport.stampedFiles.length === 0) {
+                setErrorNotice(
+                    `Export aborted — ${failedFiles.map((f) => `${f.fileName}: ${f.errorMessage}`).join(' • ')}`
+                );
+                return;
+            }
+            const unified = syncedReport.stampedFiles[0];
             triggerBinaryDownload(unified.stampedPdfBytes, unified.outputFileName, 'application/pdf');
+            setErrorNotice(null);
             setStatusNotice(`Downloaded "${unified.outputFileName}" (SHA-256: ${unified.stampedSha256Hex.slice(0, 16)}…).`);
         } finally {
             setIsExporting(false);
+            setExportProgressLabel(null);
         }
     };
 
     const handleDownloadBatchZip = async () => {
         if (report.stampedFiles.length === 0 || isExporting) return;
-        if (missingSignatureRequirement) {
-            setErrorNotice(missingSignatureRequirement);
+        if (exportBlockedReason) {
+            setErrorNotice(exportBlockedReason);
             return;
         }
         setIsExporting(true);
         try {
-            const upgradedFiles = await Promise.all(
-                report.stampedFiles.map((sf) => buildUnifiedStampedFile(sf))
-            );
-            const primaryVerification =
-                upgradedFiles.length > 0
-                    ? verifySignedPdfIntegrity(upgradedFiles[0].stampedPdfBytes)
-                    : report.signatureVerification;
-            const zipBytes = exportBatchSignedZipArchive({
-                ...report,
-                stampedFiles: upgradedFiles,
-                signatureVerification: primaryVerification,
-            });
+            const { syncedReport, failedFiles } = await getOrBuildExportBatch();
+            if (syncedReport.stampedFiles.length === 0) {
+                setErrorNotice(
+                    `Batch ZIP aborted — all files failed: ${failedFiles.map((f) => `${f.fileName}: ${f.errorMessage}`).join(' • ')}`
+                );
+                return;
+            }
+            const zipBytes = exportBatchSignedZipArchive(syncedReport);
             triggerBinaryDownload(zipBytes, 'kivarotools-signed-bates-production-batch.zip', 'application/zip');
-            setStatusNotice(`Downloaded batch ZIP (${upgradedFiles.length} PDFs + synchronized CSV & JSON audit hashes).`);
+            if (failedFiles.length > 0) {
+                setErrorNotice(
+                    `Skipped ${failedFiles.length} failed file(s) from ZIP: ${failedFiles.map((f) => `${f.fileName} (${f.errorMessage})`).join(' • ')}`
+                );
+            } else {
+                setErrorNotice(null);
+            }
+            setStatusNotice(
+                `Downloaded batch ZIP (${syncedReport.stampedFiles.length} PDFs + synchronized CSV & JSON audit hashes).`
+            );
         } finally {
             setIsExporting(false);
+            setExportProgressLabel(null);
         }
-    };
-
-    const buildSynchronizedReport = async () => {
-        const upgradedFiles = await Promise.all(
-            report.stampedFiles.map((sf) => buildUnifiedStampedFile(sf))
-        );
-        const primaryVerification =
-            upgradedFiles.length > 0
-                ? verifySignedPdfIntegrity(upgradedFiles[0].stampedPdfBytes)
-                : report.signatureVerification;
-        return {
-            ...report,
-            stampedFiles: upgradedFiles,
-            signatureVerification: primaryVerification,
-        };
     };
 
     const handleDownloadXlsx = async () => {
         if (report.stampedFiles.length === 0 || isExporting) return;
+        if (exportBlockedReason) {
+            setErrorNotice(exportBlockedReason);
+            return;
+        }
         setIsExporting(true);
         try {
-            const synced = await buildSynchronizedReport();
-            const xlsxBytes = exportBatesProductionXlsx(synced);
+            const { syncedReport, failedFiles } = await getOrBuildExportBatch();
+            if (failedFiles.length > 0) {
+                setErrorNotice(
+                    `Log export aborted — stamping failed for: ${failedFiles.map((f) => `${f.fileName} (${f.errorMessage})`).join(' • ')}`
+                );
+                return;
+            }
+            const xlsxBytes = exportBatesProductionXlsx(syncedReport);
             triggerBinaryDownload(
                 xlsxBytes,
                 'kivarotools-ediscovery-bates-production-log.xlsx',
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             );
+            setErrorNotice(null);
             setStatusNotice('Exported CWE-1236 safe .XLSX Bates log with exact synchronized PDF SHA-256 hashes.');
         } finally {
             setIsExporting(false);
+            setExportProgressLabel(null);
         }
     };
 
     const handleDownloadCsv = async () => {
         if (report.stampedFiles.length === 0 || isExporting) return;
+        if (exportBlockedReason) {
+            setErrorNotice(exportBlockedReason);
+            return;
+        }
         setIsExporting(true);
         try {
-            const synced = await buildSynchronizedReport();
-            const csv = exportBatesProductionCsv(synced);
+            const { syncedReport, failedFiles } = await getOrBuildExportBatch();
+            if (failedFiles.length > 0) {
+                setErrorNotice(
+                    `CSV export aborted — stamping failed for: ${failedFiles.map((f) => `${f.fileName} (${f.errorMessage})`).join(' • ')}`
+                );
+                return;
+            }
+            const csv = exportBatesProductionCsv(syncedReport);
             triggerBinaryDownload(
                 new TextEncoder().encode(csv),
                 'kivarotools-ediscovery-bates-production-log.csv',
                 'text/csv;charset=utf-8'
             );
+            setErrorNotice(null);
             setStatusNotice('Exported UTF-8 BOM .CSV Bates log with exact synchronized PDF SHA-256 hashes.');
         } finally {
             setIsExporting(false);
+            setExportProgressLabel(null);
         }
     };
 
     const handleDownloadConcordanceDat = async () => {
         if (report.stampedFiles.length === 0 || isExporting) return;
+        if (exportBlockedReason) {
+            setErrorNotice(exportBlockedReason);
+            return;
+        }
         setIsExporting(true);
         try {
-            const synced = await buildSynchronizedReport();
-            const dat = exportBatesProductionConcordanceDat(synced);
+            const { syncedReport, failedFiles } = await getOrBuildExportBatch();
+            if (failedFiles.length > 0) {
+                setErrorNotice(
+                    `DAT export aborted — stamping failed for: ${failedFiles.map((f) => `${f.fileName} (${f.errorMessage})`).join(' • ')}`
+                );
+                return;
+            }
+            const dat = exportBatesProductionConcordanceDat(syncedReport);
             triggerBinaryDownload(
                 new TextEncoder().encode(dat),
                 'kivarotools-relativity-concordance-bates.dat',
                 'text/plain;charset=utf-8'
             );
+            setErrorNotice(null);
             setStatusNotice('Exported Relativity/Concordance .DAT load file with exact synchronized PDF SHA-256 hashes.');
         } finally {
             setIsExporting(false);
+            setExportProgressLabel(null);
         }
     };
 
     const handleDownloadAuditJson = async () => {
         if (report.stampedFiles.length === 0 || isExporting) return;
+        if (exportBlockedReason) {
+            setErrorNotice(exportBlockedReason);
+            return;
+        }
         setIsExporting(true);
         try {
-            const unifiedPrimary = await buildUnifiedStampedFile(report.stampedFiles[0]);
-            const syncedVerification = verifySignedPdfIntegrity(unifiedPrimary.stampedPdfBytes);
+            const { syncedReport, failedFiles } = await getOrBuildExportBatch();
+            if (failedFiles.length > 0 || syncedReport.stampedFiles.length === 0) {
+                setErrorNotice(
+                    `Audit JSON export aborted — stamping failed for: ${failedFiles.map((f) => `${f.fileName} (${f.errorMessage})`).join(' • ')}`
+                );
+                return;
+            }
+            const unifiedPrimary = syncedReport.stampedFiles[0];
             const json = JSON.stringify(
                 {
-                    engineVersion: report.engineVersion,
-                    globalBatesRange: `${report.globalFirstBatesId} .. ${report.globalLastBatesId}`,
-                    complianceScore: report.complianceScore,
-                    complianceGrade: report.complianceGrade,
+                    engineVersion: syncedReport.engineVersion,
+                    globalBatesRange: `${syncedReport.globalFirstBatesId} .. ${syncedReport.globalLastBatesId}`,
+                    complianceScore: syncedReport.complianceScore,
+                    complianceGrade: syncedReport.complianceGrade,
                     primaryOutputFileName: unifiedPrimary.outputFileName,
                     primaryOutputSha256Hex: unifiedPrimary.stampedSha256Hex,
-                    signatureVerification: syncedVerification,
-                    pageBatesIndex: report.pageBatesIndex,
+                    primaryOutputByteLength: unifiedPrimary.stampedByteLength,
+                    files: syncedReport.stampedFiles.map((f) => ({
+                        originalFileName: f.originalFileName,
+                        outputFileName: f.outputFileName,
+                        originalPageCount: f.originalPageCount,
+                        outputPageCount: f.outputPageCount,
+                        firstBatesNumber: f.firstBatesNumber,
+                        lastBatesNumber: f.lastBatesNumber,
+                        originalSha256Hex: f.originalSha256Hex,
+                        stampedSha256Hex: f.stampedSha256Hex,
+                        stampedByteLength: f.stampedByteLength,
+                        byteRangeArray: f.byteRangeArray,
+                        signingTimestampIso: f.signingTimestampIso,
+                    })),
+                    signatureVerification: syncedReport.signatureVerification,
+                    pageBatesIndex: syncedReport.pageBatesIndex,
                 },
                 null,
                 2
@@ -1338,8 +1165,11 @@ export default function PdfSignerBatesStudio() {
                 'kivarotools-pdf-cryptographic-audit-certificate.json',
                 'application/json;charset=utf-8'
             );
+            setErrorNotice(null);
+            setStatusNotice(`Exported Audit .JSON for all ${syncedReport.stampedFiles.length} file(s) with synchronized SHA-256 hashes.`);
         } finally {
             setIsExporting(false);
+            setExportProgressLabel(null);
         }
     };
 
@@ -1364,8 +1194,15 @@ export default function PdfSignerBatesStudio() {
             ctx.lineWidth = 2.4;
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
+            ctx.fillStyle = strokeColor;
             for (const stroke of strokes) {
                 if (stroke.length === 0) continue;
+                if (stroke.length === 1) {
+                    ctx.beginPath();
+                    ctx.arc(stroke[0].x, stroke[0].y, 1.4, 0, Math.PI * 2);
+                    ctx.fill();
+                    continue;
+                }
                 ctx.beginPath();
                 ctx.moveTo(stroke[0].x, stroke[0].y);
                 for (let i = 1; i < stroke.length; i++) {
@@ -1843,7 +1680,7 @@ export default function PdfSignerBatesStudio() {
                                 Drop your PDF here, or click to browse
                             </div>
                             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
-                                Supports single or multi-PDF batches up to 50 MB / 500 pages per file. Zero uploads — everything runs in your browser.
+                                Supports single or multi-PDF batches up to 50 MB per file / 500 pages per batch. Zero uploads — everything runs in your browser.
                             </p>
                         </>
                     ) : (
@@ -2284,7 +2121,7 @@ export default function PdfSignerBatesStudio() {
                         {isLoaded && report.stampedFiles.length > 1 && (
                             <button
                                 type="button"
-                                disabled={isExporting}
+                                disabled={isExporting || Boolean(exportBlockedReason)}
                                 onClick={() => void handleDownloadBatchZip()}
                                 className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition motion-reduce:transition-none shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             >
@@ -2463,12 +2300,19 @@ export default function PdfSignerBatesStudio() {
                                     </div>
                                 )}
 
-                                <div className="flex justify-center bg-slate-200/70 dark:bg-slate-900 rounded-xl p-3 border border-slate-300/80 dark:border-slate-800">
+                                <div className="flex flex-col items-center gap-1.5 bg-slate-200/70 dark:bg-slate-900 rounded-xl p-3 border border-slate-300/80 dark:border-slate-800">
                                     <img
-                                        src={report.activePreviewPngDataUri}
+                                        src={realPreviewDataUri || report.activePreviewPngDataUri}
                                         alt="Live Stamped PDF Page Preview"
-                                        className="w-48 sm:w-52 h-auto rounded shadow-md border border-slate-300 dark:border-slate-700"
+                                        className="w-52 sm:w-56 h-auto rounded shadow-md border border-slate-300 dark:border-slate-700 bg-white"
                                     />
+                                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                        {realPreviewMode === 'pdfjs'
+                                            ? 'Rendered from actual stamped PDF page'
+                                            : realPreviewMode === 'rendering'
+                                                ? 'Updating real page preview…'
+                                                : 'Layout-synced schematic preview'}
+                                    </span>
                                 </div>
 
                                 {/* Live Stamp Telemetry Badges on Preview */}
@@ -2692,7 +2536,7 @@ export default function PdfSignerBatesStudio() {
                                                                                 ? 'CORPORATE_ROUND_SEAL'
                                                                                 : 'TYPOGRAPHIC_EXECUTIVE',
                                                                     }));
-                                                                } else if (mode.id === 'upload' && config.uploadedSignatureDataUri) {
+                                                                } else if (mode.id === 'upload') {
                                                                     updateConfigWithHistory((p) => ({ ...p, signatureStyle: 'UPLOADED_WET_INK_PNG' }));
                                                                 }
                                                             }}
@@ -2768,7 +2612,7 @@ export default function PdfSignerBatesStudio() {
                                                         onPointerMove={handlePadPointerMove}
                                                         onPointerUp={handlePadPointerUp}
                                                         onPointerCancel={handlePadPointerUp}
-                                                        className="w-full h-28 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-800 bg-white cursor-crosshair touch-none"
+                                                        className="w-full max-w-[340px] aspect-[340/110] h-auto rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-800 bg-white cursor-crosshair touch-none"
                                                     />
                                                     <p className="text-[11px] text-slate-500">
                                                         Sign inside the box with your mouse, trackpad, or finger.
@@ -2971,7 +2815,6 @@ export default function PdfSignerBatesStudio() {
                                                                 updateConfigWithHistory((p) => ({
                                                                     ...p,
                                                                     signatureColor: col,
-                                                                    batesColor: col,
                                                                 }));
                                                             }}
                                                             className="w-2/3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
@@ -3113,7 +2956,7 @@ export default function PdfSignerBatesStudio() {
                                                     }
                                                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                 >
-                                                    <option value="TILED_DIAGONAL_GRID">Tiled 3×4 Grid</option>
+                                                    <option value="TILED_DIAGONAL_GRID">Repeating Diagonal Grid</option>
                                                     <option value="SINGLE_CENTER">Single Diagonal</option>
                                                     <option value="SINGLE_TOP_BANNER">Top Header Banner</option>
                                                 </select>
@@ -3189,6 +3032,54 @@ export default function PdfSignerBatesStudio() {
                                                 </div>
                                             </div>
                                         </div>
+
+                                        {uiMode === 'pro' && (
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                <div>
+                                                    <label htmlFor="kivaro-wm-fontsize" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                        Watermark Font Size ({config.watermarkFontSizePt} pt)
+                                                    </label>
+                                                    <input
+                                                        id="kivaro-wm-fontsize"
+                                                        type="range"
+                                                        min={10}
+                                                        max={72}
+                                                        value={config.watermarkFontSizePt}
+                                                        onChange={(e) =>
+                                                            updateConfigWithHistory((p) => ({
+                                                                ...p,
+                                                                watermarkFontSizePt: Math.max(10, Math.min(72, Number(e.target.value) || 24)),
+                                                            }))
+                                                        }
+                                                        aria-label="Watermark font size in points"
+                                                        className="w-full accent-violet-600 cursor-pointer"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label htmlFor="kivaro-wm-color" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                        Watermark Color
+                                                    </label>
+                                                    <select
+                                                        id="kivaro-wm-color"
+                                                        aria-label="Watermark color"
+                                                        value={config.watermarkColor}
+                                                        onChange={(e) =>
+                                                            updateConfigWithHistory((p) => ({
+                                                                ...p,
+                                                                watermarkColor: e.target.value as StampColorPreset,
+                                                            }))
+                                                        }
+                                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                    >
+                                                        {STAMP_COLORS.map((sc) => (
+                                                            <option key={sc.id} value={sc.id}>
+                                                                {sc.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -3413,8 +3304,90 @@ export default function PdfSignerBatesStudio() {
                                                 </div>
                                             </div>
                                         )}
+
+                                        {uiMode === 'pro' && (
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                <div>
+                                                    <label htmlFor="kivaro-bates-fontsize" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                        Bates Font Size ({config.batesFontSizePt} pt)
+                                                    </label>
+                                                    <input
+                                                        id="kivaro-bates-fontsize"
+                                                        type="range"
+                                                        min={7}
+                                                        max={16}
+                                                        value={config.batesFontSizePt}
+                                                        onChange={(e) =>
+                                                            updateConfigWithHistory((p) => ({
+                                                                ...p,
+                                                                batesFontSizePt: Math.max(7, Math.min(16, Number(e.target.value) || 10)),
+                                                            }))
+                                                        }
+                                                        aria-label="Bates font size in points"
+                                                        className="w-full accent-indigo-600 cursor-pointer"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label htmlFor="kivaro-bates-color" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                        Bates Stamp Color
+                                                    </label>
+                                                    <select
+                                                        id="kivaro-bates-color"
+                                                        aria-label="Bates stamp color"
+                                                        value={config.batesColor}
+                                                        onChange={(e) =>
+                                                            updateConfigWithHistory((p) => ({
+                                                                ...p,
+                                                                batesColor: e.target.value as StampColorPreset,
+                                                            }))
+                                                        }
+                                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                    >
+                                                        {STAMP_COLORS.map((sc) => (
+                                                            <option key={sc.id} value={sc.id}>
+                                                                {sc.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
+                            </div>
+                        )}
+
+                        {/* F3: Inline WinAnsi Character Warnings + Explicit Opt-In Transliteration */}
+                        {winAnsiIssues.length > 0 && (
+                            <div
+                                role="alert"
+                                className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3.5 text-xs space-y-2"
+                            >
+                                <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
+                                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                                    <span>Unsupported PDF Font Characters Detected — Export Paused</span>
+                                </div>
+                                <ul className="space-y-1.5 text-[11px] text-amber-900 dark:text-amber-100">
+                                    {winAnsiIssues.map((issue) => (
+                                        <li key={issue.field} className="flex flex-wrap items-center justify-between gap-2">
+                                            <span>{issue.message}</span>
+                                            {issue.suggestedTransliteration && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        updateConfigWithHistory((p) => ({
+                                                            ...p,
+                                                            [issue.field]: issue.suggestedTransliteration as string,
+                                                        }))
+                                                    }
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer shrink-0"
+                                                >
+                                                    Replace &quot;{issue.originalValue}&quot; → &quot;{issue.suggestedTransliteration}&quot;
+                                                </button>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
                             </div>
                         )}
 
@@ -3725,7 +3698,7 @@ export default function PdfSignerBatesStudio() {
                                     onPointerMove={handlePadPointerMove}
                                     onPointerUp={handlePadPointerUp}
                                     onPointerCancel={handlePadPointerUp}
-                                    className="w-full h-28 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-800 bg-white cursor-crosshair touch-none"
+                                    className="w-full max-w-[340px] aspect-[340/110] h-auto rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-800 bg-white cursor-crosshair touch-none"
                                 />
                                 <p className="text-[11px] text-slate-500">
                                     Draw your signature above or choose a typographic executive script / corporate round seal style.
@@ -4057,7 +4030,7 @@ export default function PdfSignerBatesStudio() {
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadPrimaryPdf()}
-                                disabled={!isLoaded || isExporting || Boolean(missingSignatureRequirement)}
+                                disabled={!isLoaded || isExporting || Boolean(exportBlockedReason)}
                                 className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 p-4 text-left hover:border-indigo-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-indigo-900 dark:text-indigo-200">
@@ -4072,7 +4045,7 @@ export default function PdfSignerBatesStudio() {
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadBatchZip()}
-                                disabled={!isLoaded || isExporting || Boolean(missingSignatureRequirement)}
+                                disabled={!isLoaded || isExporting || Boolean(exportBlockedReason)}
                                 className="rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/70 dark:bg-purple-950/40 p-4 text-left hover:border-purple-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-purple-900 dark:text-purple-200">
@@ -4087,7 +4060,7 @@ export default function PdfSignerBatesStudio() {
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadXlsx()}
-                                disabled={!isLoaded || isExporting}
+                                disabled={!isLoaded || isExporting || Boolean(exportBlockedReason)}
                                 className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 p-4 text-left hover:border-emerald-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
@@ -4102,7 +4075,7 @@ export default function PdfSignerBatesStudio() {
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadCsv()}
-                                disabled={!isLoaded || isExporting}
+                                disabled={!isLoaded || isExporting || Boolean(exportBlockedReason)}
                                 className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/40 p-4 text-left hover:border-sky-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-sky-900 dark:text-sky-200">
@@ -4117,7 +4090,7 @@ export default function PdfSignerBatesStudio() {
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadConcordanceDat()}
-                                disabled={!isLoaded || isExporting}
+                                disabled={!isLoaded || isExporting || Boolean(exportBlockedReason)}
                                 className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/40 p-4 text-left hover:border-amber-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
@@ -4132,7 +4105,7 @@ export default function PdfSignerBatesStudio() {
                             <button
                                 type="button"
                                 onClick={() => void handleDownloadAuditJson()}
-                                disabled={!isLoaded || isExporting}
+                                disabled={!isLoaded || isExporting || Boolean(exportBlockedReason)}
                                 className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 text-left hover:border-slate-500 disabled:opacity-40 transition motion-reduce:transition-none cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
                             >
                                 <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-slate-200">
@@ -4152,6 +4125,51 @@ export default function PdfSignerBatesStudio() {
             )}
 
             {/* ============================================================================
+          F7: ALWAYS-VISIBLE PRE-EXPORT SAFETY SUMMARY & TOGGLES (SIMPLE & PRO MODES)
+          ============================================================================ */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 px-4 py-2.5 text-[11px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="text-slate-700 dark:text-slate-300 font-medium">
+                    <span className="font-bold text-slate-900 dark:text-white">Pre-export check: </span>
+                    {config.flattenFormFieldsAndAnnotations
+                        ? 'Forms will be flattened. '
+                        : 'Interactive form fields will stay editable. '}
+                    {config.scrubDocumentInfoMetadata
+                        ? 'Document properties will be cleared.'
+                        : 'Document properties will be preserved.'}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 shrink-0">
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={config.flattenFormFieldsAndAnnotations}
+                            onChange={(e) =>
+                                updateConfigWithHistory((p) => ({
+                                    ...p,
+                                    flattenFormFieldsAndAnnotations: e.target.checked,
+                                }))
+                            }
+                            className="rounded accent-emerald-600"
+                        />
+                        <span>Flatten forms</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={config.scrubDocumentInfoMetadata}
+                            onChange={(e) =>
+                                updateConfigWithHistory((p) => ({
+                                    ...p,
+                                    scrubDocumentInfoMetadata: e.target.checked,
+                                }))
+                            }
+                            className="rounded accent-emerald-600"
+                        />
+                        <span>Clear document properties</span>
+                    </label>
+                </div>
+            </div>
+
+            {/* ============================================================================
           STICKY BOTTOM DOWNLOAD BAR (ALWAYS ACCESSIBLE IN SIMPLE & PRO MODES)
           ============================================================================ */}
             <div
@@ -4161,12 +4179,12 @@ export default function PdfSignerBatesStudio() {
             >
                 <div className="min-w-0 space-y-0.5">
                     <div className="text-xs font-bold text-slate-900 dark:text-white break-words">
-                        {uiMode === 'pro' ? proDetailSummary : willAddSummary}
+                        {exportProgressLabel || (isParsingUpload ? 'Inspecting uploaded PDF pages…' : uiMode === 'pro' ? proDetailSummary : willAddSummary)}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        {isLoaded && missingSignatureRequirement ? (
+                        {isLoaded && exportBlockedReason ? (
                             <span className="text-amber-700 dark:text-amber-400 font-semibold">
-                                {missingSignatureRequirement}
+                                {exportBlockedReason}
                             </span>
                         ) : (
                             <span>
@@ -4184,7 +4202,7 @@ export default function PdfSignerBatesStudio() {
                     {isLoaded && report.stampedFiles.length > 1 && (
                         <button
                             type="button"
-                            disabled={isExporting || Boolean(missingSignatureRequirement)}
+                            disabled={isExporting || isParsingUpload || Boolean(exportBlockedReason)}
                             onClick={() => void handleDownloadBatchZip()}
                             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                         >
@@ -4194,7 +4212,7 @@ export default function PdfSignerBatesStudio() {
                     )}
                     <button
                         type="button"
-                        disabled={!isLoaded || isExporting || willAddItems.length === 0 || Boolean(missingSignatureRequirement)}
+                        disabled={!isLoaded || isExporting || isParsingUpload || willAddItems.length === 0 || Boolean(exportBlockedReason)}
                         onClick={() => void handleDownloadPrimaryPdf()}
                         className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[40px] px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white shadow-sm transition motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                     >
