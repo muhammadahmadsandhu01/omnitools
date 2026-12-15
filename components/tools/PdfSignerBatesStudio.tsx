@@ -48,6 +48,8 @@ import {
     parseSinglePdfBytesWithPdfLib,
     stampOriginalPdfPreservingLayout,
     validateConfigWinAnsi,
+    computeSignatureBlockLayout,
+    computeWatermarkPlacements,
     analyzeAndCompilePdfStudio,
     autoFixPdfSigningIssues,
     verifySignedPdfIntegrity,
@@ -621,6 +623,8 @@ export default function PdfSignerBatesStudio() {
     const handleResetToZero = () => {
         setActivePresetId(null);
         setActiveGoal('sign');
+        setActivePlacementTool('none');
+        setDragTransient(null);
         setErrorNotice(null);
         setShowNoticeTechDetails(false);
         setFiles([]);
@@ -1317,6 +1321,312 @@ export default function PdfSignerBatesStudio() {
         ] || report.pageBatesIndex[0];
 
     const isLoaded = !report.isIdleEmpty;
+
+    // Interactive Custom Placement Overlay State (transient during drag; commits 1 undo entry on pointer-up)
+    const [activePlacementTool, setActivePlacementTool] = useState<'none' | 'signature' | 'watermark'>('none');
+    const [dragTransient, setDragTransient] = useState<{
+        target: 'signature' | 'watermark';
+        mode: 'move' | 'resize';
+        xRatio: number;
+        yRatio: number;
+        scale: number;
+        fontSizePt: number;
+    } | null>(null);
+    const previewSurfaceRef = useRef<HTMLDivElement | null>(null);
+    const dragSessionRef = useRef<{
+        target: 'signature' | 'watermark';
+        mode: 'move' | 'resize';
+        pointerId: number;
+        startClientX: number;
+        startClientY: number;
+        startXRatio: number;
+        startYRatio: number;
+        startScale: number;
+        startFontSizePt: number;
+        startDistPx: number;
+        rectLeft: number;
+        rectTop: number;
+        rectWidth: number;
+        rectHeight: number;
+        moved: boolean;
+    } | null>(null);
+
+    const activePreviewPageW = Math.max(200, activePreviewPageRec?.pageWidthPt || files[0]?.pageWidthPt || 612);
+    const activePreviewPageH = Math.max(200, activePreviewPageRec?.pageHeightPt || files[0]?.pageHeightPt || 792);
+    const activeFileMaxPages = useMemo(() => {
+        if (files.length === 0) return 1;
+        const activeFile = activePreviewPageRec?.fileId
+            ? files.find((f) => f.id === activePreviewPageRec.fileId)
+            : files[0];
+        return Math.max(1, activeFile?.pageCount || files[0]?.pageCount || 1);
+    }, [files, activePreviewPageRec]);
+
+    const overlaySigRect = useMemo(() => {
+        if (!config.enableDigitalSignature) return null;
+        const isDraggingSig = dragTransient?.target === 'signature';
+        return computeSignatureBlockLayout({
+            visualWidth: activePreviewPageW,
+            visualHeight: activePreviewPageH,
+            positionMode: isDraggingSig ? 'CUSTOM' : config.signaturePositionMode,
+            customXRatio: isDraggingSig ? dragTransient.xRatio : config.signatureCustomXRatio,
+            customYRatio: isDraggingSig ? dragTransient.yRatio : config.signatureCustomYRatio,
+            customScale: isDraggingSig ? dragTransient.scale : config.signatureCustomScale,
+        });
+    }, [
+        config.enableDigitalSignature,
+        config.signaturePositionMode,
+        config.signatureCustomXRatio,
+        config.signatureCustomYRatio,
+        config.signatureCustomScale,
+        dragTransient,
+        activePreviewPageW,
+        activePreviewPageH,
+    ]);
+
+    const overlayWmRect = useMemo(() => {
+        if (!config.enableWatermark || !config.watermarkText.trim()) return null;
+        const isDraggingWm = dragTransient?.target === 'watermark';
+        const sampleWmText =
+            activePreviewPageRec?.resolvedWatermarkText && activePreviewPageRec.resolvedWatermarkText !== '—'
+                ? activePreviewPageRec.resolvedWatermarkText
+                : config.watermarkText.trim();
+        const wmLayout = computeWatermarkPlacements({
+            visualWidth: activePreviewPageW,
+            visualHeight: activePreviewPageH,
+            text: sampleWmText,
+            layout: config.watermarkLayout,
+            fontSizePt: isDraggingWm ? dragTransient.fontSizePt : config.watermarkFontSizePt,
+            opacityPercent: config.watermarkOpacityPercent,
+            rotationDeg: config.watermarkRotationDeg,
+            batesAtTop: config.enableBatesStamping && config.batesPosition.startsWith('TOP_'),
+            batesFontSizePt: config.batesFontSizePt,
+            positionMode: isDraggingWm ? 'CUSTOM' : config.watermarkPositionMode,
+            customXRatio: isDraggingWm ? dragTransient.xRatio : config.watermarkCustomXRatio,
+            customYRatio: isDraggingWm ? dragTransient.yRatio : config.watermarkCustomYRatio,
+        });
+        return wmLayout.tiles[0]?.bounds || null;
+    }, [
+        config.enableWatermark,
+        config.watermarkText,
+        config.watermarkLayout,
+        config.watermarkFontSizePt,
+        config.watermarkOpacityPercent,
+        config.watermarkRotationDeg,
+        config.enableBatesStamping,
+        config.batesPosition,
+        config.batesFontSizePt,
+        config.watermarkPositionMode,
+        config.watermarkCustomXRatio,
+        config.watermarkCustomYRatio,
+        dragTransient,
+        activePreviewPageRec,
+        activePreviewPageW,
+        activePreviewPageH,
+    ]);
+
+    const visualRectToCssPct = (rect: { x: number; y: number; width: number; height: number }) => ({
+        left: `${Math.max(0, Math.min(100, (rect.x / activePreviewPageW) * 100)).toFixed(3)}%`,
+        top: `${Math.max(0, Math.min(100, ((activePreviewPageH - (rect.y + rect.height)) / activePreviewPageH) * 100)).toFixed(3)}%`,
+        width: `${Math.max(2, Math.min(100, (rect.width / activePreviewPageW) * 100)).toFixed(3)}%`,
+        height: `${Math.max(2, Math.min(100, (rect.height / activePreviewPageH) * 100)).toFixed(3)}%`,
+    });
+
+    const handlePreviewSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+        if (activePlacementTool === 'none' || dragSessionRef.current?.moved) return;
+        const surface = previewSurfaceRef.current;
+        if (!surface) return;
+        const rect = surface.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const xRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const yRatio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        const roundedX = Number(xRatio.toFixed(4));
+        const roundedY = Number(yRatio.toFixed(4));
+
+        if (activePlacementTool === 'signature' && config.enableDigitalSignature) {
+            updateConfigWithHistory((p) => ({
+                ...p,
+                signaturePositionMode: 'CUSTOM',
+                signatureCustomXRatio: roundedX,
+                signatureCustomYRatio: roundedY,
+                signatureCustomScale: p.signatureCustomScale ?? 1.0,
+            }));
+        } else if (activePlacementTool === 'watermark' && config.enableWatermark) {
+            updateConfigWithHistory((p) => ({
+                ...p,
+                watermarkPositionMode: 'CUSTOM',
+                watermarkCustomXRatio: roundedX,
+                watermarkCustomYRatio: roundedY,
+            }));
+        }
+    };
+
+    const handleOverlayPointerDown = (
+        e: React.PointerEvent<HTMLElement>,
+        target: 'signature' | 'watermark',
+        mode: 'move' | 'resize'
+    ) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const surface = previewSurfaceRef.current;
+        if (!surface) return;
+        const rect = surface.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        const targetRect = target === 'signature' ? overlaySigRect : overlayWmRect;
+        if (!targetRect) return;
+
+        const curCenterXRatio = (targetRect.x + targetRect.width / 2) / activePreviewPageW;
+        const curCenterYRatio = 1 - (targetRect.y + targetRect.height / 2) / activePreviewPageH;
+        const centerClientX = rect.left + curCenterXRatio * rect.width;
+        const centerClientY = rect.top + curCenterYRatio * rect.height;
+        const startDistPx = Math.max(12, Math.hypot(e.clientX - centerClientX, e.clientY - centerClientY));
+        const startScale = config.signatureCustomScale ?? 1.0;
+        const startFontSizePt = config.watermarkFontSizePt || 24;
+
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+            // Pointer capture may fail on synthetic test events
+        }
+
+        dragSessionRef.current = {
+            target,
+            mode,
+            pointerId: e.pointerId,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startXRatio: curCenterXRatio,
+            startYRatio: curCenterYRatio,
+            startScale,
+            startFontSizePt,
+            startDistPx,
+            rectLeft: rect.left,
+            rectTop: rect.top,
+            rectWidth: rect.width,
+            rectHeight: rect.height,
+            moved: false,
+        };
+        setActivePlacementTool(target);
+        setDragTransient({
+            target,
+            mode,
+            xRatio: curCenterXRatio,
+            yRatio: curCenterYRatio,
+            scale: startScale,
+            fontSizePt: startFontSizePt,
+        });
+    };
+
+    const handleOverlayPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+        const s = dragSessionRef.current;
+        if (!s || e.pointerId !== s.pointerId) return;
+        e.stopPropagation();
+        e.preventDefault();
+
+        const dxPx = e.clientX - s.startClientX;
+        const dyPx = e.clientY - s.startClientY;
+        if (Math.hypot(dxPx, dyPx) > 2) s.moved = true;
+
+        if (s.mode === 'move') {
+            const nextX = Math.max(0, Math.min(1, s.startXRatio + dxPx / s.rectWidth));
+            const nextY = Math.max(0, Math.min(1, s.startYRatio + dyPx / s.rectHeight));
+            setDragTransient({
+                target: s.target,
+                mode: 'move',
+                xRatio: nextX,
+                yRatio: nextY,
+                scale: s.startScale,
+                fontSizePt: s.startFontSizePt,
+            });
+        } else {
+            const centerClientX = s.rectLeft + s.startXRatio * s.rectWidth;
+            const centerClientY = s.rectTop + s.startYRatio * s.rectHeight;
+            const curDist = Math.max(8, Math.hypot(e.clientX - centerClientX, e.clientY - centerClientY));
+            const factor = curDist / s.startDistPx;
+            if (s.target === 'signature') {
+                const nextScale = Math.max(0.6, Math.min(1.6, Number((s.startScale * factor).toFixed(2))));
+                setDragTransient({
+                    target: 'signature',
+                    mode: 'resize',
+                    xRatio: s.startXRatio,
+                    yRatio: s.startYRatio,
+                    scale: nextScale,
+                    fontSizePt: s.startFontSizePt,
+                });
+            } else {
+                const nextFont = Math.max(10, Math.min(72, Math.round(s.startFontSizePt * factor)));
+                setDragTransient({
+                    target: 'watermark',
+                    mode: 'resize',
+                    xRatio: s.startXRatio,
+                    yRatio: s.startYRatio,
+                    scale: s.startScale,
+                    fontSizePt: nextFont,
+                });
+            }
+        }
+    };
+
+    const handleOverlayPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+        const s = dragSessionRef.current;
+        if (!s || e.pointerId !== s.pointerId) return;
+        e.stopPropagation();
+        try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+        } catch {
+            // Ignore release errors
+        }
+
+        const finalTransient = dragTransient;
+        const didMove = s.moved;
+        dragSessionRef.current = null;
+        setDragTransient(null);
+
+        if (didMove && finalTransient) {
+            const rx = Number(finalTransient.xRatio.toFixed(4));
+            const ry = Number(finalTransient.yRatio.toFixed(4));
+            if (finalTransient.target === 'signature') {
+                updateConfigWithHistory((p) => ({
+                    ...p,
+                    signaturePositionMode: 'CUSTOM',
+                    signatureCustomXRatio: rx,
+                    signatureCustomYRatio: ry,
+                    signatureCustomScale: Number(finalTransient.scale.toFixed(2)),
+                }));
+            } else {
+                updateConfigWithHistory((p) => ({
+                    ...p,
+                    watermarkPositionMode: 'CUSTOM',
+                    watermarkCustomXRatio: rx,
+                    watermarkCustomYRatio: ry,
+                    watermarkFontSizePt: finalTransient.fontSizePt,
+                }));
+            }
+        }
+    };
+
+    const handleResetSignaturePlacement = () => {
+        setActivePlacementTool((cur) => (cur === 'signature' ? 'none' : cur));
+        updateConfigWithHistory((p) => ({
+            ...p,
+            signaturePositionMode: 'AUTO',
+            signatureCustomXRatio: undefined,
+            signatureCustomYRatio: undefined,
+            signatureCustomScale: undefined,
+        }));
+    };
+
+    const handleResetWatermarkPlacement = () => {
+        setActivePlacementTool((cur) => (cur === 'watermark' ? 'none' : cur));
+        updateConfigWithHistory((p) => ({
+            ...p,
+            watermarkPositionMode: 'PRESET',
+            watermarkCustomXRatio: undefined,
+            watermarkCustomYRatio: undefined,
+        }));
+    };
 
     const willAddItems = useMemo(() => {
         const items: string[] = [];
@@ -2300,18 +2610,182 @@ export default function PdfSignerBatesStudio() {
                                     </div>
                                 )}
 
+                                {(config.enableDigitalSignature || config.enableWatermark) && (
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px]">
+                                        <span className="font-bold text-slate-600 dark:text-slate-300">
+                                            Interactive Placement:
+                                        </span>
+                                        <div className="flex flex-wrap items-center gap-1">
+                                            {config.enableDigitalSignature && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setActivePlacementTool((cur) =>
+                                                            cur === 'signature' ? 'none' : 'signature'
+                                                        )
+                                                    }
+                                                    className={`px-2 py-1 rounded-md font-bold transition cursor-pointer ${
+                                                        activePlacementTool === 'signature'
+                                                            ? 'bg-emerald-600 text-white shadow-xs'
+                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
+                                                    }`}
+                                                >
+                                                    {activePlacementTool === 'signature' ? 'Placing Signature ✓' : 'Place Signature'}
+                                                </button>
+                                            )}
+                                            {config.enableWatermark && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setActivePlacementTool((cur) =>
+                                                            cur === 'watermark' ? 'none' : 'watermark'
+                                                        )
+                                                    }
+                                                    className={`px-2 py-1 rounded-md font-bold transition cursor-pointer ${
+                                                        activePlacementTool === 'watermark'
+                                                            ? 'bg-violet-600 text-white shadow-xs'
+                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-violet-50 dark:hover:bg-violet-950/50'
+                                                    }`}
+                                                >
+                                                    {activePlacementTool === 'watermark' ? 'Placing Watermark ✓' : 'Place Watermark'}
+                                                </button>
+                                            )}
+                                            {activePlacementTool !== 'none' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setActivePlacementTool('none')}
+                                                    className="px-2 py-1 rounded-md font-semibold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                                >
+                                                    Done
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
                                 <div className="flex flex-col items-center gap-1.5 bg-slate-200/70 dark:bg-slate-900 rounded-xl p-3 border border-slate-300/80 dark:border-slate-800">
-                                    <img
-                                        src={realPreviewDataUri || report.activePreviewPngDataUri}
-                                        alt="Live Stamped PDF Page Preview"
-                                        className="w-52 sm:w-56 h-auto rounded shadow-md border border-slate-300 dark:border-slate-700 bg-white"
-                                    />
-                                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                        {realPreviewMode === 'pdfjs'
-                                            ? 'Rendered from actual stamped PDF page'
-                                            : realPreviewMode === 'rendering'
-                                                ? 'Updating real page preview…'
-                                                : 'Layout-synced schematic preview'}
+                                    <div
+                                        ref={previewSurfaceRef}
+                                        onClick={handlePreviewSurfaceClick}
+                                        className={`relative inline-block select-none ${
+                                            activePlacementTool !== 'none' ? 'cursor-crosshair touch-none' : ''
+                                        }`}
+                                    >
+                                        <img
+                                            src={realPreviewDataUri || report.activePreviewPngDataUri}
+                                            alt="Live Stamped PDF Page Preview"
+                                            draggable={false}
+                                            className="block w-52 sm:w-56 h-auto rounded shadow-md border border-slate-300 dark:border-slate-700 bg-white pointer-events-none select-none"
+                                        />
+
+                                        {/* Draggable & Resizable Signature Selection Overlay */}
+                                        {config.enableDigitalSignature &&
+                                            overlaySigRect &&
+                                            (activePlacementTool === 'signature' || config.signaturePositionMode === 'CUSTOM') && (
+                                                <div
+                                                    role="button"
+                                                    tabIndex={0}
+                                                    aria-label="Drag to reposition signature block"
+                                                    style={visualRectToCssPct(overlaySigRect)}
+                                                    onPointerDown={(e) => handleOverlayPointerDown(e, 'signature', 'move')}
+                                                    onPointerMove={handleOverlayPointerMove}
+                                                    onPointerUp={handleOverlayPointerUp}
+                                                    onPointerCancel={handleOverlayPointerUp}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    className={`absolute rounded border-2 transition-colors touch-none cursor-grab active:cursor-grabbing ${
+                                                        activePlacementTool === 'signature'
+                                                            ? 'border-emerald-600 bg-emerald-500/15 ring-2 ring-emerald-400/50 z-20'
+                                                            : 'border-emerald-500/70 border-dashed bg-emerald-500/5 hover:bg-emerald-500/15 z-10'
+                                                    }`}
+                                                >
+                                                    <span className="absolute -top-4 left-0 px-1 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold whitespace-nowrap pointer-events-none shadow-xs">
+                                                        Sig {Math.round(((dragTransient?.target === 'signature' ? dragTransient.scale : config.signatureCustomScale) ?? 1) * 100)}%
+                                                    </span>
+                                                    {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                                                        <span
+                                                            key={corner}
+                                                            role="slider"
+                                                            aria-label={`Resize signature from ${corner} corner`}
+                                                            aria-valuemin={60}
+                                                            aria-valuemax={160}
+                                                            aria-valuenow={Math.round(((dragTransient?.target === 'signature' ? dragTransient.scale : config.signatureCustomScale) ?? 1) * 100)}
+                                                            onPointerDown={(e) => handleOverlayPointerDown(e, 'signature', 'resize')}
+                                                            onPointerMove={handleOverlayPointerMove}
+                                                            onPointerUp={handleOverlayPointerUp}
+                                                            onPointerCancel={handleOverlayPointerUp}
+                                                            onClick={(e) => e.stopPropagation()}
+                                                            className={`absolute w-3 h-3 rounded-full bg-white border-2 border-emerald-600 shadow touch-none ${
+                                                                corner === 'nw'
+                                                                    ? '-top-1.5 -left-1.5 cursor-nwse-resize'
+                                                                    : corner === 'ne'
+                                                                        ? '-top-1.5 -right-1.5 cursor-nesw-resize'
+                                                                        : corner === 'sw'
+                                                                            ? '-bottom-1.5 -left-1.5 cursor-nesw-resize'
+                                                                            : '-bottom-1.5 -right-1.5 cursor-nwse-resize'
+                                                            }`}
+                                                        />
+                                                    ))}
+                                                </div>
+                                            )}
+
+                                        {/* Draggable & Resizable Watermark Selection Overlay */}
+                                        {config.enableWatermark &&
+                                            overlayWmRect &&
+                                            (activePlacementTool === 'watermark' || config.watermarkPositionMode === 'CUSTOM') && (
+                                                <div
+                                                    role="button"
+                                                    tabIndex={0}
+                                                    aria-label="Drag to reposition watermark"
+                                                    style={visualRectToCssPct(overlayWmRect)}
+                                                    onPointerDown={(e) => handleOverlayPointerDown(e, 'watermark', 'move')}
+                                                    onPointerMove={handleOverlayPointerMove}
+                                                    onPointerUp={handleOverlayPointerUp}
+                                                    onPointerCancel={handleOverlayPointerUp}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    className={`absolute rounded border-2 transition-colors touch-none cursor-grab active:cursor-grabbing ${
+                                                        activePlacementTool === 'watermark'
+                                                            ? 'border-violet-600 bg-violet-500/15 ring-2 ring-violet-400/50 z-20'
+                                                            : 'border-violet-500/70 border-dashed bg-violet-500/5 hover:bg-violet-500/15 z-10'
+                                                    }`}
+                                                >
+                                                    <span className="absolute -top-4 left-0 px-1 py-0.5 rounded bg-violet-600 text-white text-[9px] font-bold whitespace-nowrap pointer-events-none shadow-xs">
+                                                        WM {dragTransient?.target === 'watermark' ? dragTransient.fontSizePt : config.watermarkFontSizePt}pt
+                                                    </span>
+                                                    {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                                                        <span
+                                                            key={corner}
+                                                            role="slider"
+                                                            aria-label={`Resize watermark from ${corner} corner`}
+                                                            aria-valuemin={10}
+                                                            aria-valuemax={72}
+                                                            aria-valuenow={dragTransient?.target === 'watermark' ? dragTransient.fontSizePt : config.watermarkFontSizePt}
+                                                            onPointerDown={(e) => handleOverlayPointerDown(e, 'watermark', 'resize')}
+                                                            onPointerMove={handleOverlayPointerMove}
+                                                            onPointerUp={handleOverlayPointerUp}
+                                                            onPointerCancel={handleOverlayPointerUp}
+                                                            onClick={(e) => e.stopPropagation()}
+                                                            className={`absolute w-3 h-3 rounded-full bg-white border-2 border-violet-600 shadow touch-none ${
+                                                                corner === 'nw'
+                                                                    ? '-top-1.5 -left-1.5 cursor-nwse-resize'
+                                                                    : corner === 'ne'
+                                                                        ? '-top-1.5 -right-1.5 cursor-nesw-resize'
+                                                                        : corner === 'sw'
+                                                                            ? '-bottom-1.5 -left-1.5 cursor-nesw-resize'
+                                                                            : '-bottom-1.5 -right-1.5 cursor-nwse-resize'
+                                                            }`}
+                                                        />
+                                                    ))}
+                                                </div>
+                                            )}
+                                    </div>
+                                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 text-center">
+                                        {activePlacementTool !== 'none'
+                                            ? `Click anywhere on page to place ${activePlacementTool}, drag box to move, or drag corners to resize.`
+                                            : realPreviewMode === 'pdfjs'
+                                                ? 'Rendered from actual stamped PDF page'
+                                                : realPreviewMode === 'rendering'
+                                                    ? 'Updating real page preview…'
+                                                    : 'Layout-synced schematic preview'}
                                     </span>
                                 </div>
 
@@ -2441,6 +2915,10 @@ export default function PdfSignerBatesStudio() {
                                                             updateConfigWithHistory((p) => ({
                                                                 ...p,
                                                                 signaturePlacement: e.target.value as SignaturePagePlacement,
+                                                                signatureSpecificPageNumber:
+                                                                    e.target.value === 'SPECIFIC_PAGE'
+                                                                        ? Math.max(1, p.signatureSpecificPageNumber || (activePreviewPageRec?.pageNumberInFile || 1))
+                                                                        : p.signatureSpecificPageNumber,
                                                             }))
                                                         }
                                                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
@@ -2448,6 +2926,7 @@ export default function PdfSignerBatesStudio() {
                                                         <option value="LAST_PAGE_ONLY">Last Page Only</option>
                                                         <option value="FIRST_PAGE_ONLY">First Page Only</option>
                                                         <option value="ALL_PAGES">Every Page</option>
+                                                        <option value="SPECIFIC_PAGE">Specific Page (Per PDF)</option>
                                                     </select>
                                                 </div>
                                             )}
@@ -2755,6 +3234,147 @@ export default function PdfSignerBatesStudio() {
                                             </span>
                                         </div>
 
+                                        {/* Custom Signature Position & Specific Page Controls (Simple + Pro) */}
+                                        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2.5 space-y-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="font-bold text-slate-700 dark:text-slate-300">
+                                                    Signature Position on Page
+                                                </span>
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleResetSignaturePlacement}
+                                                        className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                                                            (config.signaturePositionMode || 'AUTO') === 'AUTO'
+                                                                ? 'bg-emerald-600 text-white'
+                                                                : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                                        }`}
+                                                    >
+                                                        Auto (Bottom-Right)
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setActivePlacementTool('signature');
+                                                            if (config.signaturePositionMode !== 'CUSTOM') {
+                                                                updateConfigWithHistory((p) => ({
+                                                                    ...p,
+                                                                    signaturePositionMode: 'CUSTOM',
+                                                                    signatureCustomXRatio: p.signatureCustomXRatio ?? 0.78,
+                                                                    signatureCustomYRatio: p.signatureCustomYRatio ?? 0.88,
+                                                                    signatureCustomScale: p.signatureCustomScale ?? 1.0,
+                                                                }));
+                                                            }
+                                                        }}
+                                                        className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                                                            config.signaturePositionMode === 'CUSTOM'
+                                                                ? 'bg-emerald-600 text-white'
+                                                                : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                                        }`}
+                                                    >
+                                                        Custom (Click / Drag)
+                                                    </button>
+                                                    {config.signaturePositionMode === 'CUSTOM' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleResetSignaturePlacement}
+                                                            className="px-2 py-1 rounded-md font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                                                        >
+                                                            Reset
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            {config.signaturePlacement === 'SPECIFIC_PAGE' && (
+                                                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                                    <label htmlFor="kivaro-sig-specific-page" className="font-semibold text-slate-600 dark:text-slate-400">
+                                                        Sign Page # (1–{activeFileMaxPages}, per PDF):
+                                                    </label>
+                                                    <input
+                                                        id="kivaro-sig-specific-page"
+                                                        type="number"
+                                                        min={1}
+                                                        max={Math.max(1, activeFileMaxPages)}
+                                                        value={config.signatureSpecificPageNumber || 1}
+                                                        onChange={(e) => {
+                                                            const val = Math.max(1, Math.min(Math.max(1, activeFileMaxPages), Math.round(Number(e.target.value) || 1)));
+                                                            updateConfigWithHistory((p) => ({
+                                                                ...p,
+                                                                signatureSpecificPageNumber: val,
+                                                            }));
+                                                        }}
+                                                        className="w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-base sm:text-xs min-h-[40px] sm:min-h-[30px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                                    />
+                                                </div>
+                                            )}
+
+                                            {config.signaturePositionMode === 'CUSTOM' && uiMode === 'pro' && (
+                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                                                    <div>
+                                                        <label htmlFor="kivaro-sig-x" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                            X Position ({Math.round((config.signatureCustomXRatio ?? 0.78) * 100)}%)
+                                                        </label>
+                                                        <input
+                                                            id="kivaro-sig-x"
+                                                            type="range"
+                                                            min={0}
+                                                            max={100}
+                                                            value={Math.round((config.signatureCustomXRatio ?? 0.78) * 100)}
+                                                            onChange={(e) =>
+                                                                updateConfigWithHistory((p) => ({
+                                                                    ...p,
+                                                                    signaturePositionMode: 'CUSTOM',
+                                                                    signatureCustomXRatio: Number((Number(e.target.value) / 100).toFixed(4)),
+                                                                }), 400)
+                                                            }
+                                                            className="w-full accent-emerald-600 cursor-pointer"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label htmlFor="kivaro-sig-y" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                            Y Position ({Math.round((config.signatureCustomYRatio ?? 0.88) * 100)}%)
+                                                        </label>
+                                                        <input
+                                                            id="kivaro-sig-y"
+                                                            type="range"
+                                                            min={0}
+                                                            max={100}
+                                                            value={Math.round((config.signatureCustomYRatio ?? 0.88) * 100)}
+                                                            onChange={(e) =>
+                                                                updateConfigWithHistory((p) => ({
+                                                                    ...p,
+                                                                    signaturePositionMode: 'CUSTOM',
+                                                                    signatureCustomYRatio: Number((Number(e.target.value) / 100).toFixed(4)),
+                                                                }), 400)
+                                                            }
+                                                            className="w-full accent-emerald-600 cursor-pointer"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label htmlFor="kivaro-sig-scale" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                            Size ({Math.round((config.signatureCustomScale ?? 1) * 100)}%)
+                                                        </label>
+                                                        <input
+                                                            id="kivaro-sig-scale"
+                                                            type="range"
+                                                            min={60}
+                                                            max={160}
+                                                            value={Math.round((config.signatureCustomScale ?? 1) * 100)}
+                                                            onChange={(e) =>
+                                                                updateConfigWithHistory((p) => ({
+                                                                    ...p,
+                                                                    signaturePositionMode: 'CUSTOM',
+                                                                    signatureCustomScale: Number((Number(e.target.value) / 100).toFixed(2)),
+                                                                }), 400)
+                                                            }
+                                                            className="w-full accent-emerald-600 cursor-pointer"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+
                                         {/* Pro-only Signature Fine-Tuning Row */}
                                         {uiMode === 'pro' && (
                                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -2791,6 +3411,10 @@ export default function PdfSignerBatesStudio() {
                                                             updateConfigWithHistory((p) => ({
                                                                 ...p,
                                                                 signaturePlacement: e.target.value as SignaturePagePlacement,
+                                                                signatureSpecificPageNumber:
+                                                                    e.target.value === 'SPECIFIC_PAGE'
+                                                                        ? Math.max(1, p.signatureSpecificPageNumber || (activePreviewPageRec?.pageNumberInFile || 1))
+                                                                        : p.signatureSpecificPageNumber,
                                                             }))
                                                         }
                                                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
@@ -2798,6 +3422,7 @@ export default function PdfSignerBatesStudio() {
                                                         <option value="LAST_PAGE_ONLY">Last Page Only</option>
                                                         <option value="FIRST_PAGE_ONLY">First Page Only</option>
                                                         <option value="ALL_PAGES">Every Page</option>
+                                                        <option value="SPECIFIC_PAGE">Specific Page (Per PDF)</option>
                                                     </select>
                                                 </div>
 
@@ -2952,6 +3577,7 @@ export default function PdfSignerBatesStudio() {
                                                         updateConfigWithHistory((p) => ({
                                                             ...p,
                                                             watermarkLayout: e.target.value as WatermarkLayoutMode,
+                                                            watermarkPositionMode: 'PRESET',
                                                         }))
                                                     }
                                                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
@@ -3031,6 +3657,102 @@ export default function PdfSignerBatesStudio() {
                                                     />
                                                 </div>
                                             </div>
+                                        </div>
+
+                                        {/* Custom Watermark Position (Simple + Pro; preserves all preset layouts) */}
+                                        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2.5 space-y-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="font-bold text-slate-700 dark:text-slate-300">
+                                                    Watermark Position
+                                                </span>
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleResetWatermarkPlacement}
+                                                        className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                                                            (config.watermarkPositionMode || 'PRESET') === 'PRESET'
+                                                                ? 'bg-violet-600 text-white'
+                                                                : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                                        }`}
+                                                    >
+                                                        Preset Layout
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setActivePlacementTool('watermark');
+                                                            if (config.watermarkPositionMode !== 'CUSTOM') {
+                                                                updateConfigWithHistory((p) => ({
+                                                                    ...p,
+                                                                    watermarkPositionMode: 'CUSTOM',
+                                                                    watermarkCustomXRatio: p.watermarkCustomXRatio ?? 0.5,
+                                                                    watermarkCustomYRatio: p.watermarkCustomYRatio ?? 0.5,
+                                                                }));
+                                                            }
+                                                        }}
+                                                        className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                                                            config.watermarkPositionMode === 'CUSTOM'
+                                                                ? 'bg-violet-600 text-white'
+                                                                : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                                        }`}
+                                                    >
+                                                        Custom Point (Click / Drag)
+                                                    </button>
+                                                    {config.watermarkPositionMode === 'CUSTOM' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleResetWatermarkPlacement}
+                                                            className="px-2 py-1 rounded-md font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                                                        >
+                                                            Reset
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            {config.watermarkPositionMode === 'CUSTOM' && uiMode === 'pro' && (
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                                    <div>
+                                                        <label htmlFor="kivaro-wm-x" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                            Watermark X ({Math.round((config.watermarkCustomXRatio ?? 0.5) * 100)}%)
+                                                        </label>
+                                                        <input
+                                                            id="kivaro-wm-x"
+                                                            type="range"
+                                                            min={0}
+                                                            max={100}
+                                                            value={Math.round((config.watermarkCustomXRatio ?? 0.5) * 100)}
+                                                            onChange={(e) =>
+                                                                updateConfigWithHistory((p) => ({
+                                                                    ...p,
+                                                                    watermarkPositionMode: 'CUSTOM',
+                                                                    watermarkCustomXRatio: Number((Number(e.target.value) / 100).toFixed(4)),
+                                                                }), 400)
+                                                            }
+                                                            className="w-full accent-violet-600 cursor-pointer"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label htmlFor="kivaro-wm-y" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                            Watermark Y ({Math.round((config.watermarkCustomYRatio ?? 0.5) * 100)}%)
+                                                        </label>
+                                                        <input
+                                                            id="kivaro-wm-y"
+                                                            type="range"
+                                                            min={0}
+                                                            max={100}
+                                                            value={Math.round((config.watermarkCustomYRatio ?? 0.5) * 100)}
+                                                            onChange={(e) =>
+                                                                updateConfigWithHistory((p) => ({
+                                                                    ...p,
+                                                                    watermarkPositionMode: 'CUSTOM',
+                                                                    watermarkCustomYRatio: Number((Number(e.target.value) / 100).toFixed(4)),
+                                                                }), 400)
+                                                            }
+                                                            className="w-full accent-violet-600 cursor-pointer"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
 
                                         {uiMode === 'pro' && (

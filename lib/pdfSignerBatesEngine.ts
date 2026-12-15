@@ -48,7 +48,11 @@ export type SignatureVisualStyle =
     | 'CORPORATE_ROUND_SEAL'
     | 'UPLOADED_WET_INK_PNG';
 
-export type SignaturePagePlacement = 'LAST_PAGE_ONLY' | 'FIRST_PAGE_ONLY' | 'ALL_PAGES';
+export type SignaturePagePlacement = 'LAST_PAGE_ONLY' | 'FIRST_PAGE_ONLY' | 'ALL_PAGES' | 'SPECIFIC_PAGE';
+
+export type SignaturePositionMode = 'AUTO' | 'CUSTOM';
+
+export type WatermarkPositionMode = 'PRESET' | 'CUSTOM';
 
 export type StampColorPreset = 'NAVY_BLUE' | 'CRIMSON_RED' | 'SLATE_GRAY' | 'EMERALD_GREEN' | 'JET_BLACK';
 
@@ -109,6 +113,9 @@ export interface PdfStudioConfig {
     watermarkRotationDeg: number; // -90..+90 (default -35)
     watermarkFontSizePt: number;
     watermarkColor: StampColorPreset;
+    watermarkPositionMode?: WatermarkPositionMode; // Default 'PRESET'
+    watermarkCustomXRatio?: number; // 0..1 normalized center X on visual page (left-to-right)
+    watermarkCustomYRatio?: number; // 0..1 normalized center Y on visual page (top-to-bottom)
 
     // Digital Signature & Cryptographic Seal Settings
     signerFullName: string;
@@ -119,6 +126,11 @@ export interface PdfStudioConfig {
     signatureStyle: SignatureVisualStyle;
     signatureColor: StampColorPreset;
     signaturePlacement: SignaturePagePlacement;
+    signatureSpecificPageNumber?: number; // 1-based per-PDF page number when signaturePlacement === 'SPECIFIC_PAGE'
+    signaturePositionMode?: SignaturePositionMode; // Default 'AUTO' (bottom-right)
+    signatureCustomXRatio?: number; // 0..1 normalized center X on visual page (left-to-right)
+    signatureCustomYRatio?: number; // 0..1 normalized center Y on visual page (top-to-bottom)
+    signatureCustomScale?: number; // 0.6..1.6 aspect-preserving scale factor (default 1.0)
     initialAllPages: boolean;
     signerInitials: string;
     flattenFormFieldsAndAnnotations: boolean;
@@ -943,11 +955,7 @@ export function compileStampedPdfBatch(
                     })
                     : '';
 
-                const shouldApplyFullSig =
-                    config.enableDigitalSignature &&
-                    (config.signaturePlacement === 'ALL_PAGES' ||
-                        (config.signaturePlacement === 'FIRST_PAGE_ONLY' && pageNum1Based === 1) ||
-                        (config.signaturePlacement === 'LAST_PAGE_ONLY' && pageNum1Based === totalPagesInFile));
+                const shouldApplyFullSig = shouldApplySignatureOnPage(pageNum1Based, totalPagesInFile, config);
                 const shouldApplyInitials =
                     config.enableDigitalSignature &&
                     config.initialAllPages &&
@@ -1050,11 +1058,7 @@ export function compileStampedPdfBatch(
                 })
                 : '';
 
-            const shouldApplyFullSig =
-                config.enableDigitalSignature &&
-                (config.signaturePlacement === 'ALL_PAGES' ||
-                    (config.signaturePlacement === 'FIRST_PAGE_ONLY' && pageNum1Based === 1) ||
-                    (config.signaturePlacement === 'LAST_PAGE_ONLY' && pageNum1Based === totalPagesInFile));
+            const shouldApplyFullSig = shouldApplySignatureOnPage(pageNum1Based, totalPagesInFile, config);
 
             const shouldApplyInitials =
                 config.enableDigitalSignature && config.initialAllPages && !shouldApplyFullSig;
@@ -1682,6 +1686,9 @@ export function renderPagePreviewDataUri(
             rotationDeg: config.watermarkRotationDeg,
             batesAtTop: config.enableBatesStamping && sampleBatesId !== '—' && config.batesPosition.startsWith('TOP_'),
             batesFontSizePt: config.batesFontSizePt,
+            positionMode: config.watermarkPositionMode,
+            customXRatio: config.watermarkCustomXRatio,
+            customYRatio: config.watermarkCustomYRatio,
         });
         const barThickness = Math.max(2, Math.min(10, Math.round(wmLayout.effectiveFontSizePt * scaleY * 0.55)));
         const estTextW = estimateHelveticaWidthPt(resolvedWatermark, wmLayout.effectiveFontSizePt, true);
@@ -1742,18 +1749,26 @@ export function renderPagePreviewDataUri(
     // 4B. Full Digital Signature & Corporate Round Seal Box (shared layout calculator + 1:1 drawn strokes)
     if (showFullSigOnPreview) {
         const [sr, sg, sb] = getExactSignatureInkRgb0to1(config.signatureColor).map((c) => Math.round(c * 255));
-        const sigRect = computeSignatureBlockLayout({ visualWidth: pW, visualHeight: pH });
+        const sigRect = computeSignatureBlockLayout({
+            visualWidth: pW,
+            visualHeight: pH,
+            positionMode: config.signaturePositionMode,
+            customXRatio: config.signatureCustomXRatio,
+            customYRatio: config.signatureCustomYRatio,
+            customScale: config.signatureCustomScale,
+        });
         const sx = toPxX(sigRect.x);
         const sy = toPxY(sigRect.y + sigRect.height);
         const sw = Math.max(40, sigRect.width * scaleX);
         const sh = Math.max(22, sigRect.height * scaleY);
         fillRect(sx, sy, sw, sh, 239, 246, 255, 0.96);
         if (config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' && config.drawnSignaturePoints && config.drawnSignaturePoints.length > 0) {
+            const sc = sigRect.height / 78;
             const fitted = fitDrawnSignatureStrokes(config.drawnSignaturePoints, {
-                x: sigRect.x + 10,
-                y: sigRect.y + 38,
-                width: sigRect.width - 20,
-                height: 34,
+                x: sigRect.x + 10 * sc,
+                y: sigRect.y + 38 * sc,
+                width: Math.max(12, sigRect.width - 20 * sc),
+                height: Math.max(12, 34 * sc),
             });
             for (const stroke of fitted) {
                 for (let k = 0; k < stroke.points.length; k++) {
@@ -2137,18 +2152,26 @@ export function analyzeAndCompilePdfStudio(
         });
     }
 
-    // Preflight Warning (F9): Signature block is placed at fixed bottom-right
+    // Preflight Warning (F9): Signature placement content-overlap verification
     if (config.enableDigitalSignature) {
+        const isCustomPos = config.signaturePositionMode === 'CUSTOM';
+        const cxPct = Math.round(Math.max(0, Math.min(1, config.signatureCustomXRatio ?? 0.78)) * 100);
+        const cyPct = Math.round(Math.max(0, Math.min(1, config.signatureCustomYRatio ?? 0.88)) * 100);
+        const scalePct = Math.round(Math.max(0.6, Math.min(1.6, config.signatureCustomScale ?? 1)) * 100);
         lintFindings.push({
             ruleId: 'PDF-SIG-013_BOTTOM_RIGHT_PLACEMENT_CHECK',
             ruleNumber: 13,
-            title: 'Verify Bottom-Right Signature Placement Against Page Content',
+            title: isCustomPos
+                ? 'Verify Custom Signature Placement Against Page Content'
+                : 'Verify Bottom-Right Signature Placement Against Page Content',
             severity: 'OPTIMIZATION',
             category: 'CRYPTO_SIGNATURE',
-            evidence:
-                'Signature block is placed at the bottom-right corner (34 pt above the bottom edge) and may cover text or tables in that corner.',
-            remediation:
-                'Inspect the live page preview before exporting; enable 94% Shrink-to-Fit if content sits near the bottom margin.',
+            evidence: isCustomPos
+                ? `Signature block is placed at custom position (${cxPct}% X, ${cyPct}% Y, ${scalePct}% scale). Automated text-collision detection is not run on arbitrary PDF content streams.`
+                : 'Signature block is placed at the bottom-right corner (34 pt above the bottom edge) and may cover text or tables in that corner.',
+            remediation: isCustomPos
+                ? 'Inspect the live page preview on every signed page to confirm your custom signature box does not cover existing text, tables, or stamps.'
+                : 'Inspect the live page preview before exporting; drag the signature to a custom blank spot or enable 94% Shrink-to-Fit if content sits near the bottom margin.',
             autoFixAvailable: false,
         });
     }
@@ -3425,6 +3448,7 @@ export interface WatermarkTilePlacement {
     fontSizePt: number;
     rotationDeg: number;
     opacity: number;
+    bounds?: VisualRect;
 }
 
 export interface WatermarkLayoutResult {
@@ -3458,8 +3482,12 @@ export function computeWatermarkPlacements(params: {
     batesAtTop: boolean;
     batesFontSizePt: number;
     measuredTextWidthPt?: number;
+    positionMode?: WatermarkPositionMode;
+    customXRatio?: number;
+    customYRatio?: number;
 }): WatermarkLayoutResult {
     const { visualWidth, visualHeight, layout, batesAtTop, batesFontSizePt } = params;
+    const isCustomMode = params.positionMode === 'CUSTOM';
     const effectiveOpacity =
         Math.max(WATERMARK_MIN_OPACITY_PCT, Math.min(WATERMARK_MAX_OPACITY_PCT, params.opacityPercent || 22)) / 100;
     const clampedFontSize = Math.max(
@@ -3467,9 +3495,9 @@ export function computeWatermarkPlacements(params: {
         Math.min(WATERMARK_MAX_FONT_PT, params.fontSizePt || 24)
     );
     const effectiveFontSizePt =
-        layout === 'SINGLE_TOP_BANNER' ? Math.min(18, clampedFontSize) : clampedFontSize;
+        !isCustomMode && layout === 'SINGLE_TOP_BANNER' ? Math.min(18, clampedFontSize) : clampedFontSize;
     const effectiveRotationDeg =
-        layout === 'SINGLE_TOP_BANNER'
+        !isCustomMode && layout === 'SINGLE_TOP_BANNER'
             ? 0
             : Math.max(-90, Math.min(90, Number.isFinite(params.rotationDeg) ? params.rotationDeg : -35));
 
@@ -3479,7 +3507,7 @@ export function computeWatermarkPlacements(params: {
             : estimateHelveticaWidthPt(params.text, effectiveFontSizePt, true);
     const textH = effectiveFontSizePt;
 
-    if (layout === 'SINGLE_TOP_BANNER') {
+    if (!isCustomMode && layout === 'SINGLE_TOP_BANNER') {
         const margin = 18;
         const y = visualHeight - (batesAtTop ? Math.max(7, Math.min(16, batesFontSizePt)) + 24 : 20);
         const x = Math.max(margin, (visualWidth - textW) / 2);
@@ -3493,6 +3521,7 @@ export function computeWatermarkPlacements(params: {
                     fontSizePt: effectiveFontSizePt,
                     rotationDeg: 0,
                     opacity: effectiveOpacity,
+                    bounds: { x, y, width: textW, height: textH },
                 },
             ],
             cols: 1,
@@ -3518,11 +3547,39 @@ export function computeWatermarkPlacements(params: {
         fontSizePt: effectiveFontSizePt,
         rotationDeg: effectiveRotationDeg,
         opacity: effectiveOpacity,
+        bounds: {
+            x: cx - halfW,
+            y: cy - halfH,
+            width: Math.max(12, halfW * 2),
+            height: Math.max(12, halfH * 2),
+        },
     });
 
-    const edgeMargin = 20;
+    const edgeMargin = 16;
     const exceedsPageBounds =
         halfW * 2 > visualWidth - edgeMargin * 2 || halfH * 2 > visualHeight - edgeMargin * 2;
+
+    if (isCustomMode) {
+        const minCx = Math.min(visualWidth / 2, edgeMargin + halfW);
+        const maxCx = Math.max(visualWidth / 2, visualWidth - edgeMargin - halfW);
+        const minCy = Math.min(visualHeight / 2, edgeMargin + halfH);
+        const maxCy = Math.max(visualHeight / 2, visualHeight - edgeMargin - halfH);
+        const rawXRatio = Number.isFinite(params.customXRatio) ? (params.customXRatio as number) : 0.5;
+        const rawYRatio = Number.isFinite(params.customYRatio) ? (params.customYRatio as number) : 0.5;
+        const targetCx = Math.max(0, Math.min(1, rawXRatio)) * visualWidth;
+        const targetCy = (1 - Math.max(0, Math.min(1, rawYRatio))) * visualHeight;
+        const clampedCx = Math.max(minCx, Math.min(maxCx, targetCx));
+        const clampedCy = Math.max(minCy, Math.min(maxCy, targetCy));
+        return {
+            tiles: [placeCentered(clampedCx, clampedCy)],
+            cols: 1,
+            rows: 1,
+            effectiveFontSizePt,
+            effectiveOpacity,
+            effectiveRotationDeg,
+            exceedsPageBounds,
+        };
+    }
 
     if (layout === 'SINGLE_CENTER') {
         return {
@@ -3729,18 +3786,68 @@ export function computeExhibitStickerLayout(params: {
     };
 }
 
+/**
+ * Determines whether a 1-based per-PDF page should receive the full visible signature block.
+ * For SPECIFIC_PAGE in multi-PDF batches, applies per-PDF (each PDF's own 1-based page N).
+ */
+export function shouldApplySignatureOnPage(
+    pageNumberInFile: number,
+    totalPagesInFile: number,
+    config: Pick<PdfStudioConfig, 'enableDigitalSignature' | 'signaturePlacement' | 'signatureSpecificPageNumber'>
+): boolean {
+    if (!config.enableDigitalSignature) return false;
+    if (config.signaturePlacement === 'ALL_PAGES') return true;
+    if (config.signaturePlacement === 'FIRST_PAGE_ONLY') return pageNumberInFile === 1;
+    if (config.signaturePlacement === 'LAST_PAGE_ONLY') return pageNumberInFile === totalPagesInFile;
+    if (config.signaturePlacement === 'SPECIFIC_PAGE') {
+        const target = Math.max(1, Math.round(config.signatureSpecificPageNumber || 1));
+        return pageNumberInFile === target;
+    }
+    return false;
+}
+
 export function computeSignatureBlockLayout(params: {
     visualWidth: number;
     visualHeight: number;
+    positionMode?: SignaturePositionMode;
+    customXRatio?: number;
+    customYRatio?: number;
+    customScale?: number;
 }): VisualRect {
-    const sigW = Math.min(228, Math.max(160, params.visualWidth - 36));
-    const sigH = 78;
+    const baseW = Math.min(228, Math.max(160, params.visualWidth - 36));
+    const baseH = 78;
+    const margin = 12;
+
+    if (params.positionMode === 'CUSTOM') {
+        const reqScale = Number.isFinite(params.customScale)
+            ? Math.max(0.6, Math.min(1.6, params.customScale as number))
+            : 1.0;
+        const maxScaleW = Math.max(0.3, (params.visualWidth - margin * 2) / baseW);
+        const maxScaleH = Math.max(0.3, (params.visualHeight - margin * 2) / baseH);
+        const effScale = Math.min(reqScale, maxScaleW, maxScaleH);
+        const sigW = baseW * effScale;
+        const sigH = baseH * effScale;
+
+        const xRatio = Number.isFinite(params.customXRatio)
+            ? Math.max(0, Math.min(1, params.customXRatio as number))
+            : 0.78;
+        const yRatio = Number.isFinite(params.customYRatio)
+            ? Math.max(0, Math.min(1, params.customYRatio as number))
+            : 0.88;
+
+        const centerVx = xRatio * params.visualWidth;
+        const centerVy = (1 - yRatio) * params.visualHeight;
+        const x = Math.max(margin, Math.min(params.visualWidth - margin - sigW, centerVx - sigW / 2));
+        const y = Math.max(margin, Math.min(params.visualHeight - margin - sigH, centerVy - sigH / 2));
+        return { x, y, width: sigW, height: sigH };
+    }
+
     const marginX = 18;
     return {
-        x: Math.max(marginX, params.visualWidth - sigW - marginX),
+        x: Math.max(marginX, params.visualWidth - baseW - marginX),
         y: 34,
-        width: sigW,
-        height: sigH,
+        width: baseW,
+        height: baseH,
     };
 }
 
@@ -4306,7 +4413,7 @@ export async function stampOriginalPdfPreservingLayout(params: {
                 );
 
                 const prelimFontSz =
-                    config.watermarkLayout === 'SINGLE_TOP_BANNER'
+                    config.watermarkPositionMode !== 'CUSTOM' && config.watermarkLayout === 'SINGLE_TOP_BANNER'
                         ? Math.min(18, Math.max(10, Math.min(72, config.watermarkFontSizePt || 24)))
                         : Math.max(10, Math.min(72, config.watermarkFontSizePt || 24));
                 const measuredW = fontBold.widthOfTextAtSize(wmText, prelimFontSz);
@@ -4322,6 +4429,9 @@ export async function stampOriginalPdfPreservingLayout(params: {
                     batesAtTop: batesAppliedOnPage && config.batesPosition.startsWith('TOP_'),
                     batesFontSizePt: config.batesFontSizePt,
                     measuredTextWidthPt: measuredW,
+                    positionMode: config.watermarkPositionMode,
+                    customXRatio: config.watermarkCustomXRatio,
+                    customYRatio: config.watermarkCustomYRatio,
                 });
 
                 if (wmLayout.exceedsPageBounds && loopIdx === 0) {
@@ -4456,15 +4566,20 @@ export async function stampOriginalPdfPreservingLayout(params: {
                 }
             }
 
-            // 4. Signature Block (F4 / F6 / F10) & Per-Page Initials (F8)
-            const placeSig =
-                config.enableDigitalSignature &&
-                (config.signaturePlacement === 'ALL_PAGES' ||
-                    (config.signaturePlacement === 'FIRST_PAGE_ONLY' && isFirst) ||
-                    (config.signaturePlacement === 'LAST_PAGE_ONLY' && isLast));
+            // 4. Signature Block (F4 / F6 / F10 + Custom Placement & Aspect-Preserving Scaling) & Per-Page Initials (F8)
+            const placeSig = shouldApplySignatureOnPage(origIdx + 1, originalPageCount, config);
 
             if (placeSig) {
-                const sigRect = computeSignatureBlockLayout({ visualWidth, visualHeight });
+                const sigRect = computeSignatureBlockLayout({
+                    visualWidth,
+                    visualHeight,
+                    positionMode: config.signaturePositionMode,
+                    customXRatio: config.signatureCustomXRatio,
+                    customYRatio: config.signatureCustomYRatio,
+                    customScale: config.signatureCustomScale,
+                });
+                const sc = sigRect.height / 78;
+                const padX = 10 * sc;
                 drawVisualRect(page, geom, {
                     vx: sigRect.x,
                     vy: sigRect.y,
@@ -4472,13 +4587,13 @@ export async function stampOriginalPdfPreservingLayout(params: {
                     height: sigRect.height,
                     color: rgb(0.98, 0.99, 1),
                     borderColor: rgb(sR, sG, sB),
-                    borderWidth: 1,
+                    borderWidth: Math.max(0.75, 1 * sc),
                     opacity: 0.95,
                 });
 
                 if (config.signatureStyle === 'UPLOADED_WET_INK_PNG' && uploadedSigImg) {
-                    const scaled = uploadedSigImg.scaleToFit(sigRect.width - 20, 32);
-                    const rawImgPt = visualPointToRaw(geom, sigRect.x + 10, sigRect.y + 38);
+                    const scaled = uploadedSigImg.scaleToFit(Math.max(16, sigRect.width - padX * 2), Math.max(12, 32 * sc));
+                    const rawImgPt = visualPointToRaw(geom, sigRect.x + padX, sigRect.y + 38 * sc);
                     const rawAngle = visualAngleToRaw(geom, 0);
                     page.drawImage(uploadedSigImg, {
                         x: rawImgPt.x,
@@ -4494,12 +4609,12 @@ export async function stampOriginalPdfPreservingLayout(params: {
                 ) {
                     // F6: Aspect-ratio-preserving bounding-box fit, round caps/joins, 1-pt dots, exact ink color
                     const fittedStrokes = fitDrawnSignatureStrokes(config.drawnSignaturePoints, {
-                        x: sigRect.x + 10,
-                        y: sigRect.y + 38,
-                        width: sigRect.width - 20,
-                        height: 34,
+                        x: sigRect.x + padX,
+                        y: sigRect.y + 38 * sc,
+                        width: Math.max(16, sigRect.width - padX * 2),
+                        height: Math.max(14, 34 * sc),
                     });
-                    const strokeThickness = 1.5;
+                    const strokeThickness = Math.max(1, 1.5 * sc);
                     for (const stroke of fittedStrokes) {
                         if (stroke.points.length === 1) {
                             const dotRaw = visualPointToRaw(geom, stroke.points[0].x, stroke.points[0].y);
@@ -4524,20 +4639,20 @@ export async function stampOriginalPdfPreservingLayout(params: {
                         }
                     }
                 } else if (config.signatureStyle === 'CORPORATE_ROUND_SEAL') {
-                    const cRaw = visualPointToRaw(geom, sigRect.x + 34, sigRect.y + 54);
+                    const cRaw = visualPointToRaw(geom, sigRect.x + 34 * sc, sigRect.y + 54 * sc);
                     page.drawCircle({
                         x: cRaw.x,
                         y: cRaw.y,
-                        size: 20,
+                        size: 20 * sc,
                         borderColor: rgb(sR, sG, sB),
-                        borderWidth: 1.8,
+                        borderWidth: 1.8 * sc,
                     });
                     page.drawCircle({
                         x: cRaw.x,
                         y: cRaw.y,
-                        size: 15,
+                        size: 15 * sc,
                         borderColor: rgb(sR, sG, sB),
-                        borderWidth: 0.8,
+                        borderWidth: 0.8 * sc,
                     });
                     const sealInitials = toWinAnsiSafe(
                         (config.signerInitials.trim() || config.signerFullName.trim().slice(0, 2) || 'OK')
@@ -4545,9 +4660,9 @@ export async function stampOriginalPdfPreservingLayout(params: {
                             .slice(0, 4)
                     );
                     drawVisualText(page, geom, sealInitials, {
-                        vx: sigRect.x + 34 - Math.min(12, sealInitials.length * 3.2),
-                        vy: sigRect.y + 50.5,
-                        size: 9,
+                        vx: sigRect.x + (34 - Math.min(12, sealInitials.length * 3.2)) * sc,
+                        vy: sigRect.y + 50.5 * sc,
+                        size: Math.max(5.5, 9 * sc),
                         font: fontBold,
                         color: rgb(sR, sG, sB),
                     });
@@ -4556,18 +4671,18 @@ export async function stampOriginalPdfPreservingLayout(params: {
                         geom,
                         toWinAnsiSafe(config.signerFullName.trim() || 'OFFICIAL SEAL'),
                         {
-                            vx: sigRect.x + 60,
-                            vy: sigRect.y + 50,
-                            size: 10.5,
+                            vx: sigRect.x + 60 * sc,
+                            vy: sigRect.y + 50 * sc,
+                            size: Math.max(6, 10.5 * sc),
                             font: fontBold,
                             color: rgb(sR, sG, sB),
                         }
                     );
                 } else {
                     drawVisualText(page, geom, toWinAnsiSafe(config.signerFullName.trim()), {
-                        vx: sigRect.x + 10,
-                        vy: sigRect.y + 46,
-                        size: 14,
+                        vx: sigRect.x + padX,
+                        vy: sigRect.y + 46 * sc,
+                        size: Math.max(8, 14 * sc),
                         font: fontItalic,
                         color: rgb(sR, sG, sB),
                     });
@@ -4576,9 +4691,9 @@ export async function stampOriginalPdfPreservingLayout(params: {
                 // F10: Omit empty fields (no trailing " |")
                 if (config.signerFullName.trim()) {
                     drawVisualText(page, geom, toWinAnsiSafe(`Signed by: ${config.signerFullName.trim()}`), {
-                        vx: sigRect.x + 10,
-                        vy: sigRect.y + 26,
-                        size: 7.5,
+                        vx: sigRect.x + padX,
+                        vy: sigRect.y + 26 * sc,
+                        size: Math.max(5, 7.5 * sc),
                         font: fontBold,
                         color: rgb(0.15, 0.18, 0.24),
                     });
@@ -4588,16 +4703,16 @@ export async function stampOriginalPdfPreservingLayout(params: {
                     ? `UTC: ${effectiveTimes.isoTimestamp} | ${locTrim}`
                     : `UTC: ${effectiveTimes.isoTimestamp}`;
                 drawVisualText(page, geom, toWinAnsiSafe(utcLine), {
-                    vx: sigRect.x + 10,
-                    vy: sigRect.y + 15,
-                    size: 6.5,
+                    vx: sigRect.x + padX,
+                    vy: sigRect.y + 15 * sc,
+                    size: Math.max(4.5, 6.5 * sc),
                     font: fontReg,
                     color: rgb(0.35, 0.4, 0.48),
                 });
                 drawVisualText(page, geom, `SHA-256: ${inputFile.originalSha256Hex.slice(0, 24)}...`, {
-                    vx: sigRect.x + 10,
-                    vy: sigRect.y + 6,
-                    size: 6.5,
+                    vx: sigRect.x + padX,
+                    vy: sigRect.y + 6 * sc,
+                    size: Math.max(4.5, 6.5 * sc),
                     font: fontReg,
                     color: rgb(0.35, 0.4, 0.48),
                 });
