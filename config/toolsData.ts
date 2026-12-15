@@ -66,7 +66,7 @@ export const categories: ToolCategory[] = [
     icon: Calculator,
     color: 'text-blue-500',
     description:
-      'Enterprise-grade financial calculators for loans, mortgages, compound interest, mutual fund SIPs, global statutory salary take-home pay, multi-currency FX & crypto conversions, precious metals melt values, and print-ready PDF invoices.',
+      'Browser-local financial calculators for loans, mortgages, compound interest, mutual fund SIPs, global statutory salary take-home pay, multi-currency FX & crypto conversions, precious metals melt values, and print-ready PDF invoices.',
     seoTitle: "Financial Calculators — Loan, Tax, SIP & Gold",
     seoDescription:
       "Free online financial calculators for mortgages (PITI & PMI), loan EMIs, compound interest, step-up SIPs, live scrap gold melt value, and 22 country taxes.",
@@ -757,7 +757,7 @@ export const tools: Tool[] = [
     slug: 'sa-provisional-tax-calculator',
     categoryId: 'finance',
     description:
-      'Enterprise-grade South Africa 2026/27 & 2025/26 SARS Provisional Tax (IRP6) calculator for Individuals, Small Business Corporations (SBC Sec 12E), and 27% Companies. Models 1st, 2nd, and voluntary 3rd top-up payments, Section 11F RA caps (R430,000), Section 6A/6B medical credits, Section 10(1)(i) interest, CGT inclusion, Paragraph 20(2B) penalties, and Section 89quat interest locally in your browser.',
+      'Comprehensive South Africa 2026/27 & 2025/26 SARS Provisional Tax (IRP6) calculator for Individuals, Small Business Corporations (SBC Sec 12E), and 27% Companies. Models 1st, 2nd, and voluntary 3rd top-up payments, Section 11F RA caps (R430,000), Section 6A/6B medical credits, Section 10(1)(i) interest, CGT inclusion, Paragraph 20(2B) penalties, and Section 89quat interest locally in your browser.',
     isPopular: true,
     status: 'published', // Live karte waqt 'published' kar dein
     seoTitle: 'SA Provisional Tax Calculator (IRP6) 2026/27',

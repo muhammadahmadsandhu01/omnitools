@@ -888,7 +888,7 @@ function BotsTab({
               </select>
             </div>
 
-            <div className="mt-4 max-h-96 space-y-2 overflow-y-auto pr-1">
+            <div tabIndex={0} className="mt-4 max-h-96 space-y-2 overflow-y-auto pr-1">
               {filteredBots.map((bot) => (
                 <div
                   key={bot.id}
@@ -912,9 +912,9 @@ function BotsTab({
                         className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
                           bot.permission === perm
                             ? perm === 'ALLOW'
-                              ? 'bg-emerald-600 text-white'
+                              ? 'bg-emerald-700 text-white'
                               : perm === 'BLOCK'
-                                ? 'bg-rose-600 text-white'
+                                ? 'bg-rose-700 text-white'
                                 : 'bg-blue-600 text-white'
                             : 'bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-slate-800 dark:text-slate-300'
                         }`}

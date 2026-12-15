@@ -2759,7 +2759,7 @@ export default function LlmsTxtGenerator() {
       )}
 
       {/* B3: One-line browser storage notice */}
-      <p className="text-center text-[11px] text-gray-500 dark:text-slate-500">
+      <p className="text-center text-[11px] text-gray-600 dark:text-slate-300">
         Your draft is saved automatically in this browser. Open <strong>Workspace menu → Clear saved data</strong> to erase it.
       </p>
 
