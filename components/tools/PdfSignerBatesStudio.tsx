@@ -1451,8 +1451,16 @@ export default function PdfSignerBatesStudio() {
         const roundedY = Number(yRatio.toFixed(4));
 
         if (activePlacementTool === 'signature' && config.enableDigitalSignature) {
+            const pageIsCurrentlySigned = Boolean(activePreviewPageRec?.hasFullSignatureBox);
+            const targetPgNum = Math.max(1, activePreviewPageRec?.pageNumberInFile || 1);
             updateConfigWithHistory((p) => ({
                 ...p,
+                ...(pageIsCurrentlySigned
+                    ? {}
+                    : {
+                          signaturePlacement: 'SPECIFIC_PAGE' as SignaturePagePlacement,
+                          signatureSpecificPageNumber: targetPgNum,
+                      }),
                 signaturePositionMode: 'CUSTOM',
                 signatureCustomXRatio: roundedX,
                 signatureCustomYRatio: roundedY,
@@ -2683,6 +2691,53 @@ export default function PdfSignerBatesStudio() {
                                     </div>
                                 )}
 
+                                {config.enableDigitalSignature &&
+                                    activePreviewPageRec &&
+                                    !activePreviewPageRec.hasFullSignatureBox && (
+                                        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-800/70 text-[11px] text-amber-900 dark:text-amber-200">
+                                            <span className="font-semibold">
+                                                Pg {activePreviewPageRec.pageNumberInFile} is not signed (
+                                                {config.signaturePlacement === 'LAST_PAGE_ONLY'
+                                                    ? 'Last Page Only'
+                                                    : config.signaturePlacement === 'FIRST_PAGE_ONLY'
+                                                        ? 'First Page Only'
+                                                        : `Page ${config.signatureSpecificPageNumber || 1} Only`}
+                                                ).
+                                            </span>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {(() => {
+                                                    const signedIdx = report.pageBatesIndex.findIndex((r) => r.hasFullSignatureBox);
+                                                    if (signedIdx < 0) return null;
+                                                    return (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setConfig((p) => ({ ...p, previewPageIndex: signedIdx }))
+                                                            }
+                                                            className="px-2 py-0.5 rounded bg-amber-600 text-white font-bold hover:bg-amber-700 cursor-pointer"
+                                                        >
+                                                            Go to Signed Pg {report.pageBatesIndex[signedIdx].pageNumberInFile}
+                                                        </button>
+                                                    );
+                                                })()}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const pgNum = Math.max(1, activePreviewPageRec.pageNumberInFile || 1);
+                                                        updateConfigWithHistory((p) => ({
+                                                            ...p,
+                                                            signaturePlacement: 'SPECIFIC_PAGE',
+                                                            signatureSpecificPageNumber: pgNum,
+                                                        }));
+                                                    }}
+                                                    className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-100 font-bold hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer"
+                                                >
+                                                    Sign Pg {activePreviewPageRec.pageNumberInFile} Instead
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
                                 <div className="flex flex-col items-center gap-1.5 bg-slate-200/70 dark:bg-slate-900 rounded-xl p-3 border border-slate-300/80 dark:border-slate-800">
                                     <div
                                         ref={previewSurfaceRef}
@@ -2698,8 +2753,9 @@ export default function PdfSignerBatesStudio() {
                                             className="block w-52 sm:w-56 h-auto rounded shadow-md border border-slate-300 dark:border-slate-700 bg-white pointer-events-none select-none"
                                         />
 
-                                        {/* Draggable & Resizable Signature Selection Overlay */}
+                                        {/* Draggable & Resizable Signature Selection Overlay (shown only on signed pages) */}
                                         {config.enableDigitalSignature &&
+                                            Boolean(activePreviewPageRec?.hasFullSignatureBox) &&
                                             overlaySigRect &&
                                             (activePlacementTool === 'signature' || config.signaturePositionMode === 'CUSTOM') && (
                                                 <div
