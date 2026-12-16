@@ -14,14 +14,14 @@ import {
 } from 'lucide-react';
 
 /**
- * On-page content for /document/pdf-signer-bates-stamper
+- On-page content for /document/pdf-signer-bates-stamper
  *
- * Every statement below was checked against pdfSignerBatesEngine.ts v5.5.0 and
- * PdfSignerBatesStudio.tsx on LAST_REVIEWED. Do NOT add a claim that is not in the code.
+- Every statement below was checked against pdfSignerBatesEngine.ts v5.5.0 and
+- PdfSignerBatesStudio.tsx on LAST_REVIEWED. Do NOT add a claim that is not in the code.
  *
- * Re-verified on December 16, 2026 against pdfSignerBatesEngine_1.ts / PdfSignerBatesStudio_1.tsx
- * (rule count comes from PDF_LINT_RULE_COUNT = 15; keep this page in sync if it changes).
- * Statements tied to behaviour that still needs a real-PDF test are marked "RECHECK".
+- Re-verified on December 16, 2026 against pdfSignerBatesEngine.ts / PdfSignerBatesStudio.tsx
+- (rule count comes from PDF_LINT_RULE_COUNT = 15; keep this page in sync if it changes).
+- Statements tied to behaviour that still needs a real-PDF test are marked "RECHECK".
  */
 const LAST_REVIEWED = 'December 16, 2026';
 
@@ -49,7 +49,7 @@ export const PDF_SIGNER_BATES_FAQS: PdfSignerBatesFaqItem[] = [
     {
         question: 'What is the optional Seal Secret?',
         answer:
-            'It is a passphrase you choose in the signature panel. When it is filled in, the tool adds an HMAC-SHA256 tag next to the SHA-256 digest, and the Verify tab asks for the same passphrase to check it. Leave it blank for the standard seal. If you leave the field empty when verifying, only the SHA-256 digest is checked and the HMAC tag is not. The passphrase is never saved to your browser or written into the exported logs.',
+            'It is a passphrase you choose in the signature panel. When it is filled in, the tool adds an HMAC-SHA256 tag next to the SHA-256 digest, and the Verify tab asks for the same passphrase to check it. Leave it blank for the standard seal. If you leave the field empty when verifying, only the SHA-256 digest is checked and the HMAC tag is not, and the result tells you so. The passphrase is never saved to your browser or written into the exported logs.',
     },
     {
         question: 'Is an electronic signature made with this tool legally binding?',
@@ -330,9 +330,9 @@ export default function PdfSignerBatesStudioSeo() {
                         </div>
                         <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white">Watermark with macros</h3>
                         <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            A tiled diagonal grid, a single centered mark or a top banner, placed behind your text or on
-                            top of it. Opacity runs from 5% to 95% and font size from 10 to 72 pt. Nine macros fill in
-                            page, Bates number, date and recipient on every page.
+                            A tiled diagonal grid, a single centered mark, a top banner or a custom click/drag position,
+                            placed behind your text or on top of it. Opacity runs from 5% to 95% and font size from 10 to
+                            72 pt. Nine macros fill in page, Bates number, date and recipient on every page.
                         </p>
                     </div>
                     <div className={miniCard}>
@@ -456,8 +456,8 @@ export default function PdfSignerBatesStudioSeo() {
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white">Sign a services agreement</h3>
                         <p className="mt-1.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                             Drop the file in, leave Simple Mode as it opens, draw a signature, keep Last Page Only and
-                            download. The last page gets the signature with signer, UTC time and a short file hash. No
-                            other stamp is applied.
+                            download. The last page gets your clean signature (or turn on Show Box &amp; Timestamp/Hash to
+                            include signer name, UTC time and a short file hash). No other stamp is applied.
                         </p>
                     </div>
                     <div className={miniCard}>
@@ -650,8 +650,8 @@ export default function PdfSignerBatesStudioSeo() {
                         <h3 className="font-bold text-slate-900 dark:text-white">How the work is done</h3>
                         <p className="mt-1.5">
                             Your PDF is opened with the open-source pdf-lib library in your browser and your marks are
-                            drawn on top of the existing pages, so original fonts and images stay in place. Hashing uses
-                            a SHA-256 implementation written in TypeScript. The preflight rules are plain TypeScript, so
+                            drawn on top of the existing pages, so original fonts and images stay in place. Hashing uses the
+                            browser’s Web Crypto API (crypto.subtle) with a pure TypeScript SHA-256 fallback. The preflight rules are plain TypeScript, so
                             the same input gives the same result. The on-screen preview renders the selected page
                             with your stamps applied using the open-source pdf.js library, and falls back to a schematic
                             drawing if that render does not finish in time. The export is made from your actual pages.
@@ -671,12 +671,12 @@ export default function PdfSignerBatesStudioSeo() {
                         <strong className="text-slate-900 dark:text-white">Maintained by Muhammad Ahmad (KivaroTools).</strong>{' '}
                         Last reviewed: {LAST_REVIEWED}.
                     </div>
-                    <a
+                    <Link
                         href="/contact"
                         className="font-semibold text-indigo-600 underline hover:text-indigo-700 dark:text-indigo-400"
                     >
                         Found a bug? Tell us →
-                    </a>
+                    </Link>
                 </div>
             </section>
         </article>
