@@ -44,7 +44,12 @@ export const PDF_SIGNER_BATES_FAQS: PdfSignerBatesFaqItem[] = [
     {
         question: 'What does the integrity seal prove, and what does it not prove?',
         answer:
-            'After stamping, the tool appends a signature-style record with the file’s byte ranges and a SHA-256 digest of those bytes. If the file is changed or extended afterwards, the Verify tab reports it as modified. The digest sits inside the same file and needs no secret, so anyone who can run a hash tool could rewrite both the content and the digest. Treat the seal as evidence against accidental or casual edits, not as proof of identity and not as protection against a determined forger. It also cannot detect changes made before the seal was applied.',
+            'After stamping, the tool appends a signature-style record with the file’s byte ranges and a SHA-256 digest of those bytes. If the file is changed or extended afterwards, the Verify tab reports it as modified. By default the digest sits inside the same file and needs no secret, so anyone who can run a hash tool could rewrite both the content and the digest. If you enter an optional Seal Secret before exporting, the tool also appends an HMAC-SHA256 tag, and the Verify tab can only confirm that tag when you type the same secret. That makes quiet rewriting much harder, but it depends on how strong your secret is and on you keeping it private; the tool does not store it. Either way the seal is not proof of identity, and it cannot detect changes made before the seal was applied.',
+    },
+    {
+        question: 'What is the optional Seal Secret?',
+        answer:
+            'It is a passphrase you choose in the signature panel. When it is filled in, the tool adds an HMAC-SHA256 tag next to the SHA-256 digest, and the Verify tab asks for the same passphrase to check it. Leave it blank for the standard seal. If you leave the field empty when verifying, only the SHA-256 digest is checked and the HMAC tag is not. The passphrase is never saved to your browser or written into the exported logs.',
     },
     {
         question: 'Is an electronic signature made with this tool legally binding?',
@@ -402,8 +407,9 @@ export default function PdfSignerBatesStudioSeo() {
                             What it cannot show
                         </h3>
                         <p className="mt-1.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Who signed. The digest lives inside the same file and needs no secret, so a person who can
-                            run a hash tool can rewrite content and digest together. It is not a certificate, it is not
+                            Who signed. Without the optional Seal Secret, the digest lives inside the same file and needs
+                            nothing else, so a person who can run a hash tool can rewrite content and digest together.
+                            A secret makes that much harder, but only as long as it stays private and is not easy to guess. It is not a certificate, it is not
                             listed as a valid signature by PDF readers, and it cannot detect changes made before the
                             seal was applied. Use a certificate authority’s signing service when identity matters.
                         </p>

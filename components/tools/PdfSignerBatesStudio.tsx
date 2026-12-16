@@ -4901,6 +4901,11 @@ export default function PdfSignerBatesStudio() {
                                         >
                                             {activeVerification.verificationSummary}
                                         </span>
+                                        {activeVerification.hmacTagPresentButUnchecked && (
+                                            <p className="mt-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                                Note: This file also carries an HMAC tag that was NOT checked because no secret was entered.
+                                            </p>
+                                        )}
                                     </div>
                                     <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
                                         <span className="text-slate-500 block">SubFilter &amp; Exact ByteRange Array</span>
@@ -4999,6 +5004,11 @@ export default function PdfSignerBatesStudio() {
                                         >
                                             {externalVerifyResult.verificationSummary}
                                         </div>
+                                        {externalVerifyResult.hmacTagPresentButUnchecked && (
+                                            <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                                Note: This file also carries an HMAC tag that was NOT checked because no secret was entered. Enter the seal secret above to check it.
+                                            </p>
+                                        )}
                                         <div className="font-mono text-[11px] text-slate-500 break-all">
                                             Signer: {externalVerifyResult.signerName} • SHA-256: {externalVerifyResult.computedByteRangeSha256Hex}
                                         </div>

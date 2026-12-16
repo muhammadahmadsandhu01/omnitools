@@ -694,6 +694,50 @@ await runTest('G5', 'UI exposes optional Seal Secret in Signature panel and Veri
     assert.match(studioSource, /verifySignedPdfIntegrity\(pdfBytes,\s*externalVerifySecret\)/, 'External verifier must pass externalVerifySecret');
 });
 
+// ============================================================================
+// H1: Unchecked HMAC tag note when verifying HMAC-sealed PDF without secret
+// ============================================================================
+await runTest('H1', 'verifySignedPdfIntegrity flags unchecked HMAC tag when no secret is supplied and UI renders the note', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]).drawText('HMAC Unchecked Note Test', { x: 72, y: 700, size: 12 });
+    const baseBytes = await doc.save({ useObjectStreams: false });
+    const cfgWithSecret = {
+        ...getDefaultPdfStudioConfig(),
+        enableDigitalSignature: true,
+        signerFullName: 'Elena Vance',
+        signingSecretPassphrase: 'shared-audit-secret',
+    };
+    const sealed = appendIncrementalSigSealToPdf(baseBytes, cfgWithSecret);
+    assert.equal(sealed.pkcs7DetachedSignatureHex.length, 128);
+
+    // Verify WITHOUT entering secret: SHA-256 stays intact, but summary warns HMAC was NOT checked
+    const resNoSecret = verifySignedPdfIntegrity(sealed.sealedBytes);
+    assert.equal(resNoSecret.isByteRangeIntactAndTamperFree, true);
+    assert.equal(resNoSecret.hmacTagPresentButUnchecked, true);
+    assert.match(resNoSecret.verificationSummary, /SHA-256 digest verified/i);
+    assert.match(resNoSecret.verificationSummary, /HMAC tag that was NOT checked because no secret was entered/i);
+    assert.equal(resNoSecret.verificationSummary.includes('Bytes unchanged since export'), false);
+
+    // Verify WITH correct secret: hmacTagPresentButUnchecked must be false
+    const resWithSecret = verifySignedPdfIntegrity(sealed.sealedBytes, 'shared-audit-secret');
+    assert.equal(resWithSecret.isByteRangeIntactAndTamperFree, true);
+    assert.equal(resWithSecret.hmacTagPresentButUnchecked, false);
+
+    if (studioSource) {
+        assert.equal(studioSource.includes('activeVerification.hmacTagPresentButUnchecked'), true);
+        assert.equal(studioSource.includes('externalVerifyResult.hmacTagPresentButUnchecked'), true);
+    }
+});
+
+// ============================================================================
+// H2: Confirm worker import uses pdfjs-dist/build/pdf.worker.min.mjs
+// ============================================================================
+await runTest('H2', 'Studio configures pdfjs worker from pdfjs-dist/build/pdf.worker.min.mjs', () => {
+    if (studioSource) {
+        assert.equal(studioSource.includes("'pdfjs-dist/build/pdf.worker.min.mjs'"), true);
+    }
+});
+
 const failed = outcomes.filter((o) => !o.passed);
 console.log(`\nSummary: ${outcomes.length - failed.length}/${outcomes.length} tests passed.`);
 if (failed.length > 0) {

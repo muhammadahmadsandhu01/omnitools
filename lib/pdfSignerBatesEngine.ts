@@ -201,6 +201,7 @@ export interface SignatureVerificationResult {
     signatureHexPreview: string;
     isByteRangeIntactAndTamperFree: boolean;
     verificationStatus?: 'VERIFIED' | 'PENDING' | 'UNSIGNED' | 'TAMPERED';
+    hmacTagPresentButUnchecked?: boolean;
     verificationSummary: string;
 }
 
@@ -1682,6 +1683,7 @@ export function verifySignedPdfIntegrity(
 
     let computedByteRangeSha256Hex = computeSha256Hex(pdfBytes);
     let isIntact = false;
+    let hmacTagPresentButUnchecked = false;
     let verificationSummary =
         '⚠️ Integrity Seal Invalid: /ByteRange does not exactly bracket the /Contents <hex> value or was modified after export.';
 
@@ -1745,6 +1747,13 @@ export function verifySignedPdfIntegrity(
                                     '🚨 HMAC MISMATCH: Secret passphrase does not match the embedded seal HMAC.';
                             }
                         }
+                    } else if (sigHex.length >= 128) {
+                        // H1: SHA-256 digest matched, but an embedded HMAC tag was not checked because no secret was supplied
+                        isIntact = true;
+                        hmacTagPresentButUnchecked = true;
+                        verificationSummary = `✓ SHA-256 digest verified (${
+                            subM ? '/' + subM[1] : '/Kivaro.SHA256.IntegritySeal'
+                        }). This file also carries an HMAC tag that was NOT checked because no secret was entered. Integrity check only; does not prove signer identity.`;
                     } else {
                         isIntact = true;
                         verificationSummary = `✓ Bytes unchanged since export — /ByteRange SHA-256 digest verified (${
@@ -1774,6 +1783,7 @@ export function verifySignedPdfIntegrity(
         signatureHexPreview: sigHex ? `${sigHex.slice(0, 32)}…` : '—',
         isByteRangeIntactAndTamperFree: isIntact,
         verificationStatus: isIntact ? 'VERIFIED' : 'TAMPERED',
+        hmacTagPresentButUnchecked,
         verificationSummary,
     };
 }

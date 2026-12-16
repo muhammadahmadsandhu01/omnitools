@@ -2200,7 +2200,7 @@ export const tools: Tool[] = [
       'Runs in your browser: no upload and no account for signing, watermarking, Bates numbering and export',
       'Signature styles: drawn, typed, corporate round seal or uploaded handwritten photo with automatic white-background removal',
       'Signature on first, last, every or a specific page, automatic or custom position, optional initials on every page',
-      'SHA-256 integrity seal (PDF /Sig dictionary with /ByteRange, not a certificate-based signature) with a built-in Verify tab',
+      'SHA-256 integrity seal with an optional HMAC-SHA256 secret (PDF /Sig dictionary with /ByteRange, not a certificate-based signature) and a built-in Verify tab',
       'Optional audit certificate page with signer details, original file SHA-256 and UTC timestamp',
       'Tiled diagonal, single center or top banner watermark, behind or over page text, opacity 5-95%, 9 per-page macros',
       'Continuous Bates numbering across multiple PDFs (50 MB per file, 500 pages per batch) with prefix, suffix, padding and six positions',
