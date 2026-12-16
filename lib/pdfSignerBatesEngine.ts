@@ -200,6 +200,7 @@ export interface SignatureVerificationResult {
     computedByteRangeSha256Hex: string;
     signatureHexPreview: string;
     isByteRangeIntactAndTamperFree: boolean;
+    verificationStatus?: 'VERIFIED' | 'PENDING' | 'UNSIGNED' | 'TAMPERED';
     verificationSummary: string;
 }
 
@@ -222,8 +223,43 @@ export interface ComprehensivePdfStudioReport {
     activePreviewPngDataUri: string;
 }
 
-export const DEFAULT_SIGNING_ISO_DATE = '2026-05-14';
-export const DEFAULT_SIGNING_PDF_DATE = "D:20260514120000+00'00'";
+export const PDF_LINT_RULE_COUNT = 15;
+
+export function isWebCryptoSealAvailable(): boolean {
+    return (
+        typeof globalThis !== 'undefined' &&
+        typeof globalThis.crypto !== 'undefined' &&
+        typeof globalThis.crypto.getRandomValues === 'function'
+    );
+}
+
+/**
+ * F3: Memory-safe full-file scanner for existing /Type /Sig dictionaries across arbitrarily large PDFs.
+ * Scans in 1 MiB overlapping chunks so a signature dictionary near the start or middle of a 50 MB file
+ * is never missed (unlike a 64 KB tail-only scan).
+ */
+export function countExistingPdfSignatures(rawBytes: Uint8Array): number {
+    if (!rawBytes || rawBytes.length === 0) return 0;
+    const CHUNK_SIZE = 1024 * 1024;
+    const OVERLAP = 64;
+    let total = 0;
+    let offset = 0;
+    while (offset < rawBytes.length) {
+        const end = Math.min(rawBytes.length, offset + CHUNK_SIZE);
+        const slice = rawBytes.subarray(offset, end);
+        const chunkStr = bytesToLatin1(slice);
+        const re = /\/Type\s*\/Sig\b/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(chunkStr)) !== null) {
+            // Avoid double-counting matches that fall strictly inside the leading overlap region
+            if (offset > 0 && m.index < OVERLAP) continue;
+            total++;
+        }
+        if (end >= rawBytes.length) break;
+        offset = end - OVERLAP;
+    }
+    return total;
+}
 
 // ============================================================================
 // SECTION 1: PURE-TS SHA-256, HMAC-SHA256, CRC-32 & ZLIB STORED PNG ENCODER
@@ -864,8 +900,7 @@ export function parseSinglePdfBytes(
 
     const hasUnflattenedAcroForm =
         /\/NeedAppearances\s+true/i.test(rawStr) || /EditableDraftField/i.test(rawStr);
-    const sigMatches = rawStr.match(/\/Type\s*\/Sig\b/g);
-    const existingSignatureCount = sigMatches ? sigMatches.length : 0;
+    const existingSignatureCount = countExistingPdfSignatures(rawBytes);
 
     const authorM = /\/Author\s*\(([^)]*)\)/.exec(rawStr);
     const exposedAuthorMetadata = authorM ? authorM[1].trim() : '';
@@ -891,7 +926,8 @@ export function parseSinglePdfBytes(
 
 export function compileStampedPdfBatch(
     files: PdfInputFileItem[],
-    config: PdfStudioConfig
+    config: PdfStudioConfig,
+    options?: { skipByteCompilation?: boolean }
 ): {
     stampedFiles: StampedPdfOutputItem[];
     pageBatesIndex: StampedPageBatesRecord[];
@@ -918,9 +954,9 @@ export function compileStampedPdfBatch(
         const totalPagesInFile = file.pageCount;
         const sha256Short = file.originalSha256Hex.slice(0, 8).toUpperCase();
 
-        // F2/F12: For real user-uploaded PDFs, skip building synthetic PDF bytes and pure-JS SHA-256 on every keystroke.
-        // Only build the page Bates index and lightweight metadata; actual bytes are stamped by pdf-lib on export/preview.
-        if (!file.isSyntheticSample) {
+        // F8: Skip heavy PDF byte compilation & pure-TS SHA-256 during live preview/lint (for both real uploads and samples).
+        // Real bytes & crypto.subtle hashes are generated only at export time (or when skipByteCompilation is false).
+        if (!file.isSyntheticSample || options?.skipByteCompilation) {
             let fileFirstBates = '—';
             let fileLastBates = '—';
             for (let pIdx = 0; pIdx < totalPagesInFile; pIdx++) {
@@ -1385,7 +1421,8 @@ export function compileStampedPdfBatch(
 
         // ISO 32000-1 /Type /Sig Dictionary with Exact Two-Pass /ByteRange & Real Byte-Slice SHA-256 Digest
         const BR_PLACEHOLDER = '[0000000000 0000000000 0000000000 0000000000]';
-        const CONTENTS_PLACEHOLDER = '0'.repeat(128);
+        const userSealSecret = (config.signingSecretPassphrase || '').trim();
+            const CONTENTS_PLACEHOLDER = '0'.repeat(userSealSecret ? 128 : 64);
         let byteRangeArray: [number, number, number, number] = [0, 0, 0, 0];
         let pkcs7DetachedSignatureHex = CONTENTS_PLACEHOLDER;
 
@@ -1483,11 +1520,15 @@ export function compileStampedPdfBatch(
                 combinedSignedBytes.set(postBytes, preBytes.length);
 
                 const byteRangeDigestHex = computeSha256Hex(combinedSignedBytes).toUpperCase();
-                const sealMacHex = computeHmacSha256Hex(
-                    utf8ToBytes(config.signingSecretPassphrase || 'KIVARO-INTEGRITY-SEAL'),
-                    utf8ToBytes(byteRangeDigestHex)
-                ).toUpperCase();
-                pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`;
+                if (userSealSecret) {
+                    const sealMacHex = computeHmacSha256Hex(
+                        utf8ToBytes(userSealSecret),
+                        utf8ToBytes(byteRangeDigestHex)
+                    ).toUpperCase();
+                    pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`;
+                } else {
+                    pkcs7DetachedSignatureHex = byteRangeDigestHex;
+                }
                 stampedPdfBytes.set(utf8ToBytes(`<${pkcs7DetachedSignatureHex}>`), openAngleOffset);
             }
         }
@@ -1520,7 +1561,72 @@ export function compileStampedPdfBatch(
 // SECTION 5: BUILT-IN /SIG & /BYTERANGE TAMPER-EVIDENT VERIFIER
 // ============================================================================
 
-export function verifySignedPdfIntegrity(pdfBytes: Uint8Array): SignatureVerificationResult {
+/**
+ * Extracts the complete balanced `<< ... >>` PDF dictionary enclosing `anchorOffset`,
+ * properly handling nested sub-dictionaries (e.g., `/Prop_Build << ... >>`) and PDF string literals `(...)`.
+ */
+function extractBalancedPdfDictAround(str: string, anchorOffset: number): { dictStart: number; dictEnd: number; slice: string } {
+    // Walk backward to find the enclosing opening `<<`
+    let dictStart = -1;
+    let backDepth = 0;
+    for (let i = anchorOffset; i >= 1; i--) {
+        if (str[i] === '>' && str[i - 1] === '>') {
+            backDepth++;
+            i--;
+        } else if (str[i] === '<' && str[i - 1] === '<') {
+            if (backDepth === 0) {
+                dictStart = i - 1;
+                break;
+            }
+            backDepth--;
+            i--;
+        }
+    }
+    if (dictStart < 0) {
+        dictStart = anchorOffset;
+    }
+
+    // Walk forward from dictStart tracking balanced `<<` / `>>` while skipping (...) string literals
+    let depth = 0;
+    let inParen = 0;
+    let dictEnd = str.length;
+    for (let i = dictStart; i < str.length; i++) {
+        const ch = str[i];
+        if (inParen > 0) {
+            if (ch === '\\') {
+                i++; // skip escaped char
+                continue;
+            }
+            if (ch === '(') inParen++;
+            else if (ch === ')') inParen--;
+            continue;
+        }
+        if (ch === '(') {
+            inParen = 1;
+            continue;
+        }
+        if (ch === '<' && i + 1 < str.length && str[i + 1] === '<') {
+            depth++;
+            i++;
+            continue;
+        }
+        if (ch === '>' && i + 1 < str.length && str[i + 1] === '>') {
+            depth--;
+            i++;
+            if (depth <= 0) {
+                dictEnd = i + 1;
+                break;
+            }
+            continue;
+        }
+    }
+    return { dictStart, dictEnd, slice: str.slice(dictStart, dictEnd) };
+}
+
+export function verifySignedPdfIntegrity(
+    pdfBytes: Uint8Array,
+    secretPassphrase?: string
+): SignatureVerificationResult {
     const str = bytesToLatin1(pdfBytes);
     const allSigMatches = [...str.matchAll(/\/Type\s*\/Sig\b/g)];
     if (allSigMatches.length === 0) {
@@ -1535,13 +1641,13 @@ export function verifySignedPdfIntegrity(pdfBytes: Uint8Array): SignatureVerific
             computedByteRangeSha256Hex: computeSha256Hex(pdfBytes),
             signatureHexPreview: '—',
             isByteRangeIntactAndTamperFree: false,
+            verificationStatus: 'UNSIGNED',
             verificationSummary: 'Unsigned PDF (No ISO 32000-1 /Type /Sig dictionary found).',
         };
     }
 
     const lastSigOffset = allSigMatches[allSigMatches.length - 1].index ?? 0;
-    const dictEndIdx = str.indexOf('>>', lastSigOffset);
-    const sigSlice = dictEndIdx >= 0 ? str.slice(lastSigOffset, dictEndIdx + 2) : str.slice(lastSigOffset);
+    const { dictStart, slice: sigSlice } = extractBalancedPdfDictAround(str, lastSigOffset);
     const unescPdfStr = (s: string) => s.replace(/\\([()\\])/g, '$1');
     const subM = /\/SubFilter\s*\/([a-zA-Z0-9._-]+)/.exec(sigSlice);
     const nameM = /\/Name\s*\(((?:[^)\\]|\\.)*)\)/.exec(sigSlice);
@@ -1549,37 +1655,98 @@ export function verifySignedPdfIntegrity(pdfBytes: Uint8Array): SignatureVerific
     const locM = /\/Location\s*\(((?:[^)\\]|\\.)*)\)/.exec(sigSlice);
     const timeM = /\/M\s*\(((?:[^)\\]|\\.)*)\)/.exec(sigSlice);
     const brM = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(sigSlice);
-    const contentsM = /\/Contents\s*<([0-9A-Fa-f]+)>/.exec(sigSlice);
+    const contentsM = /\/Contents\s*(<([0-9A-Fa-f]+)>)/.exec(sigSlice);
 
     const byteRange: [number, number, number, number] | null = brM
         ? [Number(brM[1]), Number(brM[2]), Number(brM[3]), Number(brM[4])]
         : null;
 
-    const sigHex = contentsM ? contentsM[1].toUpperCase() : '';
+    const sigHex = contentsM ? contentsM[2].toUpperCase() : '';
+    const contentsValueStart =
+        contentsM && typeof contentsM.index === 'number'
+            ? dictStart + contentsM.index + contentsM[0].indexOf('<')
+            : -1;
+    const contentsValueEnd =
+        contentsM && contentsValueStart >= 0 ? contentsValueStart + contentsM[1].length : -1;
+
     let computedByteRangeSha256Hex = computeSha256Hex(pdfBytes);
     let isIntact = false;
-    let verificationSummary = '⚠️ Signature ByteRange Invalid or Modified After Signing';
+    let verificationSummary =
+        '⚠️ Integrity Seal Invalid: /ByteRange does not exactly bracket the /Contents <hex> value or was modified after export.';
 
     if (byteRange && sigHex.length >= 64) {
         const [b0, len0, b1, len1] = byteRange;
-        if (b0 === 0 && b0 + len0 <= b1 && b1 + len1 === pdfBytes.length) {
-            const slice0 = pdfBytes.subarray(b0, b0 + len0);
-            const slice1 = pdfBytes.subarray(b1, b1 + len1);
-            const joined = new Uint8Array(slice0.length + slice1.length);
-            joined.set(slice0, 0);
-            joined.set(slice1, slice0.length);
-            computedByteRangeSha256Hex = computeSha256Hex(joined);
-            const embeddedDigestHex = sigHex.slice(0, 64).toLowerCase();
-            if (computedByteRangeSha256Hex.toLowerCase() === embeddedDigestHex) {
-                isIntact = true;
-                verificationSummary = `✓ ISO 32000-1 /Sig & /ByteRange Digest Verified Intact (${subM ? '/' + subM[1] : '/adbe.pkcs7.detached'
-                    })`;
-            } else {
-                isIntact = false;
-                verificationSummary = `🚨 TAMPER DETECTED: Document bytes outside /Contents were modified after signing (Expected ${embeddedDigestHex.slice(
-                    0,
-                    12
-                )}…, Found ${computedByteRangeSha256Hex.slice(0, 12)}…)`;
+        const exactBracketValid =
+            b0 === 0 &&
+            len0 > 0 &&
+            b1 > b0 + len0 &&
+            len1 > 0 &&
+            b1 + len1 === pdfBytes.length &&
+            pdfBytes[b0 + len0] === 0x3c && // '<'
+            pdfBytes[b1 - 1] === 0x3e && // '>'
+            contentsValueStart === b0 + len0 &&
+            contentsValueEnd === b1;
+
+        if (exactBracketValid) {
+            // Confirm every byte strictly between '<' and '>' is ASCII hex
+            let allHex = true;
+            for (let k = b0 + len0 + 1; k < b1 - 1; k++) {
+                const c = pdfBytes[k];
+                const isHexChar =
+                    (c >= 0x30 && c <= 0x39) ||
+                    (c >= 0x41 && c <= 0x46) ||
+                    (c >= 0x61 && c <= 0x66);
+                if (!isHexChar) {
+                    allHex = false;
+                    break;
+                }
+            }
+
+            if (allHex) {
+                const slice0 = pdfBytes.subarray(b0, b0 + len0);
+                const slice1 = pdfBytes.subarray(b1, b1 + len1);
+                const joined = new Uint8Array(slice0.length + slice1.length);
+                joined.set(slice0, 0);
+                joined.set(slice1, slice0.length);
+                computedByteRangeSha256Hex = computeSha256Hex(joined);
+                const embeddedDigestHex = sigHex.slice(0, 64).toLowerCase();
+                if (computedByteRangeSha256Hex.toLowerCase() === embeddedDigestHex) {
+                    const trimmedSecret = (secretPassphrase || '').trim();
+                    if (trimmedSecret) {
+                        if (sigHex.length < 128) {
+                            isIntact = false;
+                            verificationSummary =
+                                '⚠️ HMAC verification failed: PDF was sealed without a user secret, so no HMAC tag is present.';
+                        } else {
+                            const expectedMac = computeHmacSha256Hex(
+                                utf8ToBytes(trimmedSecret),
+                                utf8ToBytes(computedByteRangeSha256Hex.toUpperCase())
+                            ).toUpperCase();
+                            const embeddedMac = sigHex.slice(64, 128).toUpperCase();
+                            if (expectedMac === embeddedMac) {
+                                isIntact = true;
+                                verificationSummary = `✓ Bytes unchanged since export — /ByteRange SHA-256 + user HMAC verified (${
+                                    subM ? '/' + subM[1] : '/Kivaro.SHA256.IntegritySeal'
+                                }). Does not prove signer identity.`;
+                            } else {
+                                isIntact = false;
+                                verificationSummary =
+                                    '🚨 HMAC MISMATCH: Secret passphrase does not match the embedded seal HMAC.';
+                            }
+                        }
+                    } else {
+                        isIntact = true;
+                        verificationSummary = `✓ Bytes unchanged since export — /ByteRange SHA-256 digest verified (${
+                            subM ? '/' + subM[1] : '/Kivaro.SHA256.IntegritySeal'
+                        }). Integrity check only; does not prove signer identity.`;
+                    }
+                } else {
+                    isIntact = false;
+                    verificationSummary = `🚨 MODIFICATION DETECTED: Document bytes outside /Contents changed after export (Expected ${embeddedDigestHex.slice(
+                        0,
+                        12
+                    )}…, Found ${computedByteRangeSha256Hex.slice(0, 12)}…)`;
+                }
             }
         }
     }
@@ -1587,14 +1754,15 @@ export function verifySignedPdfIntegrity(pdfBytes: Uint8Array): SignatureVerific
     return {
         hasEmbeddedSigDictionary: true,
         subFilter: subM ? `/${subM[1]}` : '/adbe.pkcs7.detached',
-        signerName: nameM ? unescPdfStr(nameM[1]) : 'Authorized Signatory',
-        signingReason: reasonM ? unescPdfStr(reasonM[1]) : 'Document Approved',
-        signingLocation: locM ? unescPdfStr(locM[1]) : 'Verified Browser Session',
-        signingTimePdfString: timeM ? unescPdfStr(timeM[1]) : DEFAULT_SIGNING_PDF_DATE,
+        signerName: nameM ? unescPdfStr(nameM[1]) : '—',
+        signingReason: reasonM ? unescPdfStr(reasonM[1]) : '—',
+        signingLocation: locM ? unescPdfStr(locM[1]) : '—',
+        signingTimePdfString: timeM ? unescPdfStr(timeM[1]) : '—',
         byteRange,
         computedByteRangeSha256Hex,
         signatureHexPreview: sigHex ? `${sigHex.slice(0, 32)}…` : '—',
         isByteRangeIntactAndTamperFree: isIntact,
+        verificationStatus: isIntact ? 'VERIFIED' : 'TAMPERED',
         verificationSummary,
     };
 }
@@ -1923,13 +2091,14 @@ export function analyzeAndCompilePdfStudio(
                 computedByteRangeSha256Hex: '0',
                 signatureHexPreview: '—',
                 isByteRangeIntactAndTamperFree: false,
+                verificationStatus: 'UNSIGNED',
                 verificationSummary: '0 Documents Loaded — Select a 1-Click Scenario Preset or Upload a PDF',
             },
             activePreviewPngDataUri: '',
         };
     }
 
-    const { stampedFiles, pageBatesIndex } = compileStampedPdfBatch(files, config);
+    const { stampedFiles, pageBatesIndex } = compileStampedPdfBatch(files, config, { skipByteCompilation: true });
     const totalInputPagesCount = files.reduce((s, f) => s + f.pageCount, 0);
     const totalOutputPagesCount = stampedFiles.reduce((s, f) => s + f.outputPageCount, 0);
 
@@ -1939,23 +2108,24 @@ export function analyzeAndCompilePdfStudio(
         batesAssigned.length > 0 ? batesAssigned[batesAssigned.length - 1].assignedBatesId : '—';
 
     const firstStamped = stampedFiles[0];
-    const signatureVerification =
+    const signatureVerification: SignatureVerificationResult =
         firstStamped && firstStamped.stampedPdfBytes.length > 0
-            ? verifySignedPdfIntegrity(firstStamped.stampedPdfBytes)
+            ? verifySignedPdfIntegrity(firstStamped.stampedPdfBytes, config.signingSecretPassphrase)
             : firstStamped && config.enableDigitalSignature
                 ? {
-                    hasEmbeddedSigDictionary: true,
-                    subFilter: '/Kivaro.SHA256.IntegritySeal',
-                    signerName: config.signerFullName || 'Authorized Signatory',
-                    signingReason: config.signingReason || 'Document Approved',
-                    signingLocation: config.signingLocation || 'Local Browser Session',
-                    signingTimePdfString: DEFAULT_SIGNING_PDF_DATE,
+                    hasEmbeddedSigDictionary: false,
+                    subFilter: 'PENDING',
+                    signerName: config.signerFullName.trim() || '—',
+                    signingReason: config.signingReason.trim() || '—',
+                    signingLocation: config.signingLocation.trim() || '—',
+                    signingTimePdfString: '—',
                     byteRange: null,
                     computedByteRangeSha256Hex: firstStamped.originalSha256Hex,
-                    signatureHexPreview: 'Computed on export',
-                    isByteRangeIntactAndTamperFree: true,
+                    signatureHexPreview: 'Pending export',
+                    isByteRangeIntactAndTamperFree: false,
+                    verificationStatus: 'PENDING',
                     verificationSummary:
-                        'Ready to seal: ISO 32000-1 /Sig & /ByteRange SHA-256 integrity seal will be computed and self-verified on export.',
+                        'Pending export — SHA-256 integrity seal will be generated and verified when you export (integrity check only; does not prove signer identity).',
                 }
                 : {
                     hasEmbeddedSigDictionary: false,
@@ -1968,7 +2138,8 @@ export function analyzeAndCompilePdfStudio(
                     computedByteRangeSha256Hex: firstStamped ? firstStamped.originalSha256Hex : '—',
                     signatureHexPreview: '—',
                     isByteRangeIntactAndTamperFree: false,
-                    verificationSummary: 'Unsigned PDF (Digital Signature toggle is disabled).',
+                    verificationStatus: 'UNSIGNED',
+                    verificationSummary: 'Unsigned PDF (Integrity Seal toggle is disabled).',
                 };
 
     // ==========================================================================
@@ -2192,6 +2363,28 @@ export function analyzeAndCompilePdfStudio(
             evidence: `${fallbackFiles.map((f) => f.fileName).join(', ')} could not be inspected by pdf-lib at upload time.`,
             remediation:
                 'Verify the detected page count before exporting; compressed object-stream PDFs require pdf-lib inspection.',
+            autoFixAvailable: false,
+        });
+    }
+
+    // Rule 15 (F3): Existing signatures in input PDF(s) will be invalidated on re-save
+    const filesWithExistingSigs = files.filter((f) => (f.existingSignatureCount || 0) > 0);
+    if (filesWithExistingSigs.length > 0) {
+        const totalExistingSigs = filesWithExistingSigs.reduce(
+            (sum, f) => sum + (f.existingSignatureCount || 0),
+            0
+        );
+        lintFindings.push({
+            ruleId: 'PDF-SIG-015_EXISTING_SIGNATURES_WILL_INVALIDATE',
+            ruleNumber: 15,
+            title: `Input already contains ${totalExistingSigs} signature(s). Re-saving will invalidate them.`,
+            severity: 'WARNING',
+            category: 'CRYPTO_SIGNATURE',
+            evidence: `${filesWithExistingSigs
+                .map((f) => `${f.fileName} (${f.existingSignatureCount})`)
+                .join(', ')}: Input already contains ${totalExistingSigs} signature(s). Re-saving will invalidate them.`,
+            remediation:
+                'Preserve an untouched archival copy of the originally signed PDF before stamping or re-saving.',
             autoFixAvailable: false,
         });
     }
@@ -2661,18 +2854,8 @@ export function exportBatesProductionXlsx(report: ComprehensivePdfStudioReport):
 // SECTION 9: DEFAULT ZERO STATE & 6 BUILT-IN LEGAL / ENTERPRISE PDF PRESETS
 // ============================================================================
 
-function generateSessionSealPassphrase(): string {
-    try {
-        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-            const bytes = new Uint8Array(16);
-            crypto.getRandomValues(bytes);
-            return `kivaro-session-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
-        }
-    } catch {
-        // Fallback when Web Crypto API is unavailable
-    }
-    return `kivaro-session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
+// F5/F11: Random per-session HMAC passphrase removed; sealing uses pure SHA-256 /ByteRange digest
+// by default, with optional user-supplied HMAC secret verification.
 
 export function getDefaultPdfStudioConfig(): PdfStudioConfig {
     return {
@@ -2717,7 +2900,7 @@ export function getDefaultPdfStudioConfig(): PdfStudioConfig {
         flattenFormFieldsAndAnnotations: true,
         scrubDocumentInfoMetadata: true,
         appendAuditCertificatePage: false,
-        signingSecretPassphrase: generateSessionSealPassphrase(),
+        signingSecretPassphrase: '',
         drawnSignaturePoints: [],
         uploadedSignatureDataUri: null,
     };
@@ -2739,7 +2922,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
         watermarkRecipientName: 'Opposing Counsel / Data Room',
         shrinkPageToFitSafeMargins: true,
         initialAllPages: true,
-        signingSecretPassphrase: generateSessionSealPassphrase(),
+        signingSecretPassphrase: '',
         signerFullName: 'Elena Vance, Chief Legal Officer',
         signerTitleRole: 'Chief Legal Officer & General Counsel',
         signerEmail: 'elena.vance@example.com',
@@ -2758,7 +2941,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
         const pages = Array.from({ length: pageCount }, (_, i) => ({
             heading: `${title} — Section ${i + 1} of ${pageCount}`,
             paragraphs: [
-                `This legally binding instrument ("Agreement") is entered into as of ${DEFAULT_SIGNING_ISO_DATE}.`,
+                `This legally binding instrument ("Agreement") is entered into as of ${new Date().toISOString().slice(0, 10)}.`,
                 `Clause ${i + 1}.1: All confidential discovery records and financial schedules remain strictly privileged.`,
                 `Clause ${i + 1}.2: Digital execution embeds an ISO 32000-1 /Sig dictionary and SHA-256 digest.`,
             ],
@@ -2921,11 +3104,20 @@ export function exportBatesProductionConcordanceDat(report: ComprehensivePdfStud
     ];
     const lines = [headers.map(wrap).join(SEP)];
     for (const sf of report.stampedFiles) {
+        const stampedBatesPages = report.pageBatesIndex.filter(
+            (r) =>
+                (r.fileId ? r.fileId === sf.id : r.fileName === sf.originalFileName) &&
+                r.assignedBatesId !== '—'
+        ).length;
+        const consistentPageCount =
+            sf.firstBatesNumber && sf.firstBatesNumber !== '—' && stampedBatesPages > 0
+                ? stampedBatesPages
+                : sf.originalPageCount;
         lines.push(
             [
                 sf.firstBatesNumber,
                 sf.lastBatesNumber,
-                String(sf.outputPageCount),
+                String(consistentPageCount),
                 sf.originalFileName,
                 sf.outputFileName,
                 sf.originalSha256Hex,
@@ -2988,8 +3180,9 @@ export function appendIncrementalSigSealToPdf(
     const sigObjNum = prevSize;
 
     const signingTimes = resolveSigningTimestamps(config.signingTimestampOverrideIso);
+    const userSecret = (config.signingSecretPassphrase || '').trim();
     const BR_PLACEHOLDER = '[0000000000 0000000000 0000000000 0000000000]';
-    const CONTENTS_PLACEHOLDER = '0'.repeat(128);
+    const CONTENTS_PLACEHOLDER = '0'.repeat(userSecret ? 128 : 64);
 
     const sigDictBody = `<< /Type /Sig /Filter /Kivaro.ClientSide /SubFilter /Kivaro.SHA256.IntegritySeal /Name (${escapePdfStringLiteral(
         config.signerFullName || 'Authorized Signatory'
@@ -3064,11 +3257,14 @@ export function appendIncrementalSigSealToPdf(
     combinedSignedBytes.set(postBytes, preBytes.length);
 
     const byteRangeDigestHex = computeSha256Hex(combinedSignedBytes).toUpperCase();
-    const sealMacHex = computeHmacSha256Hex(
-        utf8ToBytes(config.signingSecretPassphrase || 'KIVARO-INTEGRITY-SEAL'),
-        utf8ToBytes(byteRangeDigestHex)
-    ).toUpperCase();
-    const pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`;
+    let pkcs7DetachedSignatureHex = byteRangeDigestHex;
+    if (userSecret) {
+        const sealMacHex = computeHmacSha256Hex(
+            utf8ToBytes(userSecret),
+            utf8ToBytes(byteRangeDigestHex)
+        ).toUpperCase();
+        pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`;
+    }
     sealedBytes.set(utf8ToBytes(`<${pkcs7DetachedSignatureHex}>`), openAngleOffset);
 
     return {
@@ -3076,6 +3272,150 @@ export function appendIncrementalSigSealToPdf(
         byteRangeArray,
         pkcs7DetachedSignatureHex,
         stampedSha256Hex: computeSha256Hex(sealedBytes),
+        sealedIncremental: true,
+    };
+}
+
+/**
+ * F8: Async variant of `appendIncrementalSigSealToPdf` that prefers native Web Crypto `crypto.subtle`
+ * for SHA-256 hashing during export.
+ */
+export async function appendIncrementalSigSealToPdfAsync(
+    pdfBytes: Uint8Array,
+    config: PdfStudioConfig
+): Promise<{
+    sealedBytes: Uint8Array;
+    byteRangeArray: [number, number, number, number];
+    pkcs7DetachedSignatureHex: string;
+    stampedSha256Hex: string;
+    sealedIncremental: boolean;
+}> {
+    if (!config.enableDigitalSignature) {
+        return {
+            sealedBytes: pdfBytes,
+            byteRangeArray: [0, 0, 0, 0],
+            pkcs7DetachedSignatureHex: '',
+            stampedSha256Hex: await computeSha256HexAsync(pdfBytes),
+            sealedIncremental: false,
+        };
+    }
+
+    const tailSliceLen = Math.min(pdfBytes.length, 32768);
+    const tailStr = bytesToLatin1(pdfBytes.subarray(pdfBytes.length - tailSliceLen));
+    const startXrefMatches = [...tailStr.matchAll(/startxref\s+(\d+)/g)];
+    const sizeMatches = [...tailStr.matchAll(/\/Size\s+(\d+)/g)];
+    const rootMatches = [...tailStr.matchAll(/\/Root\s+(\d+)\s+0\s+R/g)];
+    const infoMatches = [...tailStr.matchAll(/\/Info\s+(\d+)\s+0\s+R/g)];
+
+    if (startXrefMatches.length === 0 || sizeMatches.length === 0 || rootMatches.length === 0) {
+        return {
+            sealedBytes: pdfBytes,
+            byteRangeArray: [0, 0, 0, 0],
+            pkcs7DetachedSignatureHex: '',
+            stampedSha256Hex: await computeSha256HexAsync(pdfBytes),
+            sealedIncremental: false,
+        };
+    }
+
+    const prevXref = Number(startXrefMatches[startXrefMatches.length - 1][1]);
+    const prevSize = Number(sizeMatches[sizeMatches.length - 1][1]);
+    const rootObjNum = Number(rootMatches[rootMatches.length - 1][1]);
+    const infoObjNum = infoMatches.length > 0 ? Number(infoMatches[infoMatches.length - 1][1]) : null;
+    const sigObjNum = prevSize;
+
+    const signingTimes = resolveSigningTimestamps(config.signingTimestampOverrideIso);
+    const userSecret = (config.signingSecretPassphrase || '').trim();
+    const BR_PLACEHOLDER = '[0000000000 0000000000 0000000000 0000000000]';
+    const CONTENTS_PLACEHOLDER = '0'.repeat(userSecret ? 128 : 64);
+
+    const sigDictBody = `<< /Type /Sig /Filter /Kivaro.ClientSide /SubFilter /Kivaro.SHA256.IntegritySeal /Name (${escapePdfStringLiteral(
+        config.signerFullName || 'Authorized Signatory'
+    )}) /Reason (${escapePdfStringLiteral(
+        config.signingReason || 'Document Approved'
+    )}) /Location (${escapePdfStringLiteral(
+        config.signingLocation || 'Verified Local Browser'
+    )}) /M (${signingTimes.pdfDate}) /ByteRange ${BR_PLACEHOLDER} /Contents <${CONTENTS_PLACEHOLDER}> >>`;
+
+    const prefixPad = utf8ToBytes('\n');
+    const sigObjOffset = pdfBytes.length + prefixPad.length;
+    const sigObjBytes = utf8ToBytes(`${sigObjNum} 0 obj\n${sigDictBody}\nendobj\n`);
+    const newXrefOffset = sigObjOffset + sigObjBytes.length;
+    const infoRef = infoObjNum !== null ? ` /Info ${infoObjNum} 0 R` : '';
+    const incXrefBytes = utf8ToBytes(
+        `xref\n${sigObjNum} 1\n${String(sigObjOffset).padStart(10, '0')} 00000 n \ntrailer\n<< /Size ${sigObjNum + 1
+        } /Root ${rootObjNum} 0 R${infoRef} /Prev ${prevXref} >>\nstartxref\n${newXrefOffset}\n%%EOF\n`
+    );
+
+    const sealedBytes = new Uint8Array(
+        pdfBytes.length + prefixPad.length + sigObjBytes.length + incXrefBytes.length
+    );
+    let pos = 0;
+    sealedBytes.set(pdfBytes, pos);
+    pos += pdfBytes.length;
+    sealedBytes.set(prefixPad, pos);
+    pos += prefixPad.length;
+    sealedBytes.set(sigObjBytes, pos);
+    pos += sigObjBytes.length;
+    sealedBytes.set(incXrefBytes, pos);
+
+    const findAsciiFrom = (haystack: Uint8Array, needleStr: string, startAt: number): number => {
+        const needle = utf8ToBytes(needleStr);
+        outer: for (let i = startAt; i <= haystack.length - needle.length; i++) {
+            for (let j = 0; j < needle.length; j++) {
+                if (haystack[i + j] !== needle[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
+    };
+
+    const brIdx = findAsciiFrom(sealedBytes, BR_PLACEHOLDER, sigObjOffset);
+    const contentsTag = `/Contents <${CONTENTS_PLACEHOLDER}>`;
+    const contentsIdx = findAsciiFrom(sealedBytes, contentsTag, sigObjOffset);
+
+    if (brIdx < 0 || contentsIdx < 0) {
+        return {
+            sealedBytes: pdfBytes,
+            byteRangeArray: [0, 0, 0, 0],
+            pkcs7DetachedSignatureHex: '',
+            stampedSha256Hex: await computeSha256HexAsync(pdfBytes),
+            sealedIncremental: false,
+        };
+    }
+
+    const openAngleOffset = contentsIdx + '/Contents '.length;
+    const closeAngleOffset = openAngleOffset + 1 + CONTENTS_PLACEHOLDER.length + 1;
+    const remainingLen = sealedBytes.length - closeAngleOffset;
+    const byteRangeArray: [number, number, number, number] = [0, openAngleOffset, closeAngleOffset, remainingLen];
+
+    const formattedBr = `[${String(0).padStart(10, '0')} ${String(openAngleOffset).padStart(
+        10,
+        '0'
+    )} ${String(closeAngleOffset).padStart(10, '0')} ${String(remainingLen).padStart(10, '0')}]`;
+    sealedBytes.set(utf8ToBytes(formattedBr), brIdx);
+
+    const preBytes = sealedBytes.subarray(0, openAngleOffset);
+    const postBytes = sealedBytes.subarray(closeAngleOffset);
+    const combinedSignedBytes = new Uint8Array(preBytes.length + postBytes.length);
+    combinedSignedBytes.set(preBytes, 0);
+    combinedSignedBytes.set(postBytes, preBytes.length);
+
+    const byteRangeDigestHex = (await computeSha256HexAsync(combinedSignedBytes)).toUpperCase();
+    let pkcs7DetachedSignatureHex = byteRangeDigestHex;
+    if (userSecret) {
+        const sealMacHex = computeHmacSha256Hex(
+            utf8ToBytes(userSecret),
+            utf8ToBytes(byteRangeDigestHex)
+        ).toUpperCase();
+        pkcs7DetachedSignatureHex = `${byteRangeDigestHex}${sealMacHex}`;
+    }
+    sealedBytes.set(utf8ToBytes(`<${pkcs7DetachedSignatureHex}>`), openAngleOffset);
+
+    return {
+        sealedBytes,
+        byteRangeArray,
+        pkcs7DetachedSignatureHex,
+        stampedSha256Hex: await computeSha256HexAsync(sealedBytes),
         sealedIncremental: true,
     };
 }
@@ -4052,8 +4392,7 @@ export async function parseSinglePdfBytesWithPdfLib(
             exposedAuthorMetadata = '';
         }
 
-        const sigMatches = tailChunk.match(/\/Type\s*\/Sig\b/g);
-        const existingSignatureCount = sigMatches ? sigMatches.length : 0;
+        const existingSignatureCount = countExistingPdfSignatures(rawBytes);
 
         const firstMeta = pageMetadata[0];
         return {
@@ -4194,6 +4533,7 @@ export async function stampOriginalPdfPreservingLayout(params: {
             degrees,
             LineCapStyle,
             PDFArray,
+            PDFDict,
             PDFName,
             PDFRef,
         } = pdfLib;
@@ -4389,20 +4729,9 @@ export async function stampOriginalPdfPreservingLayout(params: {
             const batesAppliedOnPage =
                 config.enableBatesStamping && Boolean(batesLabel) && !(config.skipFirstCoverPageForBates && isFirst);
 
-            // 1. Watermark (true underlay or foreground overlay) using shared layout calculator (F5)
+            // 1. Watermark (true underlay or foreground overlay) using shared layout calculator (F1 / F5)
             if (config.enableWatermark && config.watermarkText.trim()) {
                 const isUnderlay = config.watermarkLayer === 'UNDERLAY_BEHIND_TEXT';
-                let priorContentRefs: ReturnType<typeof PDFRef.of>[] | null = null;
-                if (isUnderlay) {
-                    try {
-                        priorContentRefs = resolveContentRefs(page);
-                        if (priorContentRefs !== null) {
-                            page.node.set(PDFName.of('Contents'), pdfDoc.context.obj([]));
-                        }
-                    } catch {
-                        priorContentRefs = null;
-                    }
-                }
 
                 const wmText = toWinAnsiSafe(
                     expandForensicMacros(config.watermarkText, {
@@ -4446,29 +4775,73 @@ export async function stampOriginalPdfPreservingLayout(params: {
                     );
                 }
 
-                for (const tile of wmLayout.tiles) {
-                    drawVisualText(page, geom, wmText, {
-                        vx: tile.x,
-                        vy: tile.y,
-                        size: tile.fontSizePt,
-                        font: fontBold,
-                        color: rgb(wR, wG, wB),
-                        opacity: tile.opacity,
-                        visualRotateDeg: tile.rotationDeg,
-                    });
+                let drewUnderlayViaXObject = false;
+                if (isUnderlay) {
+                    try {
+                        const priorContentRefs = resolveContentRefs(page);
+                        if (priorContentRefs && priorContentRefs.length > 0) {
+                            // F1: Render underlay watermark onto an isolated 1-page Form XObject and prepend its
+                            // invocation stream BEFORE priorContentRefs (which already holds any 94% shrink wrap).
+                            // Because we never call page.drawText() here, pdf-lib's lazy page.contentStream stays
+                            // uninitialized and is later appended AFTER priorContentRefs so Bates/signature/initials
+                            // always render strictly ON TOP of opaque page content.
+                            const wmDoc = await PDFDocument.create();
+                            const wmPage = wmDoc.addPage([effectiveBox.width, effectiveBox.height]);
+                            wmPage.setMediaBox(
+                                effectiveBox.x,
+                                effectiveBox.y,
+                                effectiveBox.width,
+                                effectiveBox.height
+                            );
+                            wmPage.setCropBox(
+                                effectiveBox.x,
+                                effectiveBox.y,
+                                effectiveBox.width,
+                                effectiveBox.height
+                            );
+                            wmPage.setRotation(page.getRotation());
+                            const wmFontBold = await wmDoc.embedFont(StandardFonts.HelveticaBold);
+                            for (const tile of wmLayout.tiles) {
+                                drawVisualText(wmPage, geom, wmText, {
+                                    vx: tile.x,
+                                    vy: tile.y,
+                                    size: tile.fontSizePt,
+                                    font: wmFontBold,
+                                    color: rgb(wR, wG, wB),
+                                    opacity: tile.opacity,
+                                    visualRotateDeg: tile.rotationDeg,
+                                });
+                            }
+                            const [embeddedWm] = await pdfDoc.embedPages([wmPage]);
+                            await embeddedWm.embed();
+                            const wmXObjName = page.node.newXObject('KivaroWmUnderlay', embeddedWm.ref);
+                            const wmOpStr = `q 1 0 0 1 ${effectiveBox.x.toFixed(3)} ${effectiveBox.y.toFixed(
+                                3
+                            )} cm ${wmXObjName.asString()} Do Q\n`;
+                            const wmStream = pdfDoc.context.flateStream(wmOpStr);
+                            const wmRef = pdfDoc.context.register(wmStream);
+                            page.node.set(
+                                PDFName.of('Contents'),
+                                pdfDoc.context.obj([wmRef, ...priorContentRefs])
+                            );
+                            drewUnderlayViaXObject = true;
+                        }
+                    } catch {
+                        warnings.push(`Page ${origIdx + 1}: watermark underlay stream prepending fell back to overlay.`);
+                    }
                 }
 
-                if (isUnderlay && priorContentRefs && priorContentRefs.length > 0) {
-                    try {
-                        const wmRefs = resolveContentRefs(page) || [];
-                        const fgStream = pdfDoc.context.flateStream('');
-                        const fgRef = pdfDoc.context.register(fgStream);
-                        page.node.set(
-                            PDFName.of('Contents'),
-                            pdfDoc.context.obj([...wmRefs, ...priorContentRefs, fgRef])
-                        );
-                    } catch {
-                        warnings.push(`Page ${origIdx + 1}: watermark underlay stream reordering fell back to overlay.`);
+                if (!drewUnderlayViaXObject) {
+                    for (const tile of wmLayout.tiles) {
+                        drawVisualText(page, geom, wmText, {
+                            vx: tile.x,
+                            vy: tile.y,
+                            size: tile.fontSizePt,
+                            font: fontBold,
+                            color: rgb(wR, wG, wB),
+                            opacity: tile.opacity,
+                            visualRotateDeg: tile.rotationDeg,
+                        });
                     }
                 }
             }
@@ -4800,26 +5173,128 @@ export async function stampOriginalPdfPreservingLayout(params: {
                 'Note: Local client-side visual signature & SHA-256 integrity seal (not a CA-issued PKCS#7 certificate).'
             );
 
+            const wrapAuditCertLines = (
+                rawText: string,
+                fontObj: typeof fontReg,
+                fontSize: number,
+                maxWidthPt: number
+            ): string[] => {
+                const safe = toWinAnsiSafe(rawText);
+                if (!safe) return [''];
+                const words = safe.split(/\s+/);
+                const wrapped: string[] = [];
+                let current = '';
+
+                const pushHardBroken = (token: string) => {
+                    let chunk = '';
+                    for (const ch of token) {
+                        const cand = chunk + ch;
+                        if (chunk && fontObj.widthOfTextAtSize(cand, fontSize) > maxWidthPt) {
+                            wrapped.push(chunk);
+                            chunk = ch;
+                        } else {
+                            chunk = cand;
+                        }
+                    }
+                    if (chunk) current = chunk;
+                };
+
+                for (const word of words) {
+                    const candidate = current ? `${current} ${word}` : word;
+                    if (fontObj.widthOfTextAtSize(candidate, fontSize) <= maxWidthPt) {
+                        current = candidate;
+                    } else {
+                        if (current) {
+                            wrapped.push(current);
+                            current = '';
+                        }
+                        if (fontObj.widthOfTextAtSize(word, fontSize) <= maxWidthPt) {
+                            current = word;
+                        } else {
+                            pushHardBroken(word);
+                        }
+                    }
+                }
+                if (current) wrapped.push(current);
+                return wrapped.length > 0 ? wrapped : [''];
+            };
+
+            const maxRowWidthPt = 612 - 84; // 42pt left + 42pt right margin
+            let activeCertPage = certPage;
             let cy = 730;
             rows.forEach((line, i) => {
-                certPage.drawText(toWinAnsiSafe(line), {
-                    x: 42,
-                    y: cy,
-                    size: i === 0 ? 13 : 9.5,
-                    font: i === 0 ? fontBold : fontReg,
-                    color: i === 0 ? rgb(0.08, 0.22, 0.48) : rgb(0.15, 0.18, 0.24),
-                });
-                cy -= i === 0 ? 28 : 20;
+                const fontSize = i === 0 ? 13 : 9.5;
+                const fontObj = i === 0 ? fontBold : fontReg;
+                const color = i === 0 ? rgb(0.08, 0.22, 0.48) : rgb(0.15, 0.18, 0.24);
+                const lineStep = i === 0 ? 18 : 14;
+                const wrappedLines = wrapAuditCertLines(line, fontObj, fontSize, maxRowWidthPt);
+                for (const subLine of wrappedLines) {
+                    if (cy < 54) {
+                        activeCertPage = pdfDoc.addPage([612, 792]);
+                        cy = 740;
+                    }
+                    activeCertPage.drawText(subLine, {
+                        x: 42,
+                        y: cy,
+                        size: fontSize,
+                        font: fontObj,
+                        color,
+                    });
+                    cy -= lineStep;
+                }
+                cy -= i === 0 ? 10 : 6;
             });
         }
 
         if (config.scrubDocumentInfoMetadata && typeof onlyPageIndex !== 'number') {
+            // F2: Full metadata scrub — standard /Info fields, custom /Info keys, neutral dates,
+            // catalog /Metadata (XMP), and catalog/page /PieceInfo.
+            const neutralEpoch = new Date(0);
             pdfDoc.setTitle('');
             pdfDoc.setAuthor('');
             pdfDoc.setSubject('');
             pdfDoc.setCreator('');
             pdfDoc.setKeywords([]);
             pdfDoc.setProducer('KivaroTools Client-Side PDF Signer & Bates Studio');
+            pdfDoc.setCreationDate(neutralEpoch);
+            pdfDoc.setModificationDate(neutralEpoch);
+
+            const purgeDictKey = (dict: typeof pdfDoc.catalog, keyName: string) => {
+                try {
+                    const key = PDFName.of(keyName);
+                    const val = dict.get(key);
+                    if (val instanceof PDFRef) {
+                        pdfDoc.context.delete(val);
+                    }
+                    dict.delete(key);
+                } catch {
+                    // Ignore if key absent
+                }
+            };
+            purgeDictKey(pdfDoc.catalog, 'Metadata');
+            purgeDictKey(pdfDoc.catalog, 'PieceInfo');
+            for (const p of pdfDoc.getPages()) {
+                purgeDictKey(p.node as unknown as typeof pdfDoc.catalog, 'PieceInfo');
+                purgeDictKey(p.node as unknown as typeof pdfDoc.catalog, 'Metadata');
+            }
+            try {
+                const infoRef = pdfDoc.context.trailerInfo.Info;
+                const infoDict = infoRef ? pdfDoc.context.lookup(infoRef) : undefined;
+                if (infoDict instanceof PDFDict) {
+                    const keepKeys = new Set(['Producer', 'CreationDate', 'ModDate']);
+                    for (const [key] of infoDict.entries()) {
+                        const keyName =
+                            typeof key.decodeText === 'function'
+                                ? key.decodeText()
+                                : String(key).replace(/^\//, '');
+                        if (!keepKeys.has(keyName)) {
+                            infoDict.delete(key);
+                        }
+                    }
+                }
+            } catch {
+                // Ignore if /Info lookup fails
+            }
         }
 
         const outputPageCount = pdfDoc.getPageCount();
@@ -4845,7 +5320,7 @@ export async function stampOriginalPdfPreservingLayout(params: {
             ...config,
             signingTimestampOverrideIso: effectiveTimes.isoTimestamp,
         };
-        const sealed = appendIncrementalSigSealToPdf(rawSaved, configWithTimestamp);
+        const sealed = await appendIncrementalSigSealToPdfAsync(rawSaved, configWithTimestamp);
 
         if (config.enableDigitalSignature && !sealed.sealedIncremental) {
             return {
@@ -4857,7 +5332,7 @@ export async function stampOriginalPdfPreservingLayout(params: {
         }
 
         // V2: Mandatory post-seal integrity self-check on the final bytes
-        const verification = verifySignedPdfIntegrity(sealed.sealedBytes);
+        const verification = verifySignedPdfIntegrity(sealed.sealedBytes, config.signingSecretPassphrase);
         if (config.enableDigitalSignature && !verification.isByteRangeIntactAndTamperFree) {
             return {
                 ok: false,

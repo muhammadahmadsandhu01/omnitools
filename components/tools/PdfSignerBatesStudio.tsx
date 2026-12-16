@@ -43,6 +43,8 @@ import {
 
 import {
     PDF_SIGNER_BATES_ENGINE_VERSION,
+    PDF_LINT_RULE_COUNT,
+    isWebCryptoSealAvailable,
     MAX_SINGLE_PDF_BYTES,
     MAX_PDF_PAGES_PER_FILE,
     parseSinglePdfBytesWithPdfLib,
@@ -206,7 +208,7 @@ const QUICK_PDF_PRESETS: {
             plainSubtitle: 'Loads a sample with common formatting issues so you can test 1-Click Auto-Fix.',
             badge: 'Test 1-Click Auto-Fix',
             plainBadge: '1-Click Fix Demo',
-            pipelineTag: '12-Rule Audit',
+            pipelineTag: `${PDF_LINT_RULE_COUNT}-Rule Audit`,
         },
         {
             id: 'executive_nda_signature_audit',
@@ -217,7 +219,7 @@ const QUICK_PDF_PRESETS: {
             plainSubtitle: 'Adds initials on pages 1–2, a signature on page 3, an edit-detection digest seal, and a verification summary page.',
             badge: '/ByteRange Sealed',
             plainBadge: 'Edit-Detection Seal',
-            pipelineTag: 'Digital Signer',
+            pipelineTag: 'Signer',
         },
         {
             id: 'ediscovery_bates_shrink_exhibit',
@@ -553,17 +555,31 @@ export default function PdfSignerBatesStudio() {
     };
 
     const report = useMemo(() => analyzeAndCompilePdfStudio(files, debouncedConfig), [files, debouncedConfig]);
+    const webCryptoSealAvailable = useMemo(() => isWebCryptoSealAvailable(), []);
+    const totalExistingSignatures = useMemo(
+        () => files.reduce((sum, f) => sum + (f.existingSignatureCount || 0), 0),
+        [files]
+    );
+    const [lastExportedVerificationBytes, setLastExportedVerificationBytes] = useState<Uint8Array | null>(null);
 
     const activeVerification = useMemo(() => {
-        if (!simulateTamperTest || report.stampedFiles.length === 0) {
-            return report.signatureVerification;
-        }
-        const tampered = new Uint8Array(report.stampedFiles[0].stampedPdfBytes);
-        if (tampered.length > 120) {
+        const sealedSource =
+            lastExportedVerificationBytes && lastExportedVerificationBytes.length > 0
+                ? lastExportedVerificationBytes
+                : report.stampedFiles[0]?.stampedPdfBytes && report.stampedFiles[0].stampedPdfBytes.length > 0
+                    ? report.stampedFiles[0].stampedPdfBytes
+                    : null;
+
+        if (simulateTamperTest && sealedSource && sealedSource.length > 120) {
+            const tampered = new Uint8Array(sealedSource);
             tampered[100] = (tampered[100] + 1) & 0xff;
+            return verifySignedPdfIntegrity(tampered, debouncedConfig.signingSecretPassphrase);
         }
-        return verifySignedPdfIntegrity(tampered);
-    }, [simulateTamperTest, report]);
+        if (sealedSource) {
+            return verifySignedPdfIntegrity(sealedSource, debouncedConfig.signingSecretPassphrase);
+        }
+        return report.signatureVerification;
+    }, [simulateTamperTest, report, lastExportedVerificationBytes, debouncedConfig.signingSecretPassphrase]);
 
     const copyText = (text: string, id: string) => {
         if (!text) return;
@@ -886,11 +902,19 @@ export default function PdfSignerBatesStudio() {
         activePresetId,
     ]);
 
+    useEffect(() => {
+        setLastExportedVerificationBytes(null);
+        setSimulateTamperTest(false);
+    }, [exportCacheKey]);
+
     const exportBlockedReason = useMemo(() => {
+        if (config.enableDigitalSignature && !webCryptoSealAvailable) {
+            return 'Integrity sealing is unavailable in this browser because crypto.getRandomValues is not supported.';
+        }
         if (missingSignatureRequirement) return missingSignatureRequirement;
         if (winAnsiIssues.length > 0) return winAnsiIssues[0].message;
         return null;
-    }, [missingSignatureRequirement, winAnsiIssues]);
+    }, [config.enableDigitalSignature, webCryptoSealAvailable, missingSignatureRequirement, winAnsiIssues]);
 
     /**
      * F2 + V2: Materializes and caches the exact stamped PDF batch once per `(files, config, padInkColor)`.
@@ -956,9 +980,12 @@ export default function PdfSignerBatesStudio() {
         }
 
         setExportProgressLabel(null);
+        if (upgradedFiles.length > 0 && upgradedFiles[0].stampedPdfBytes.length > 0) {
+            setLastExportedVerificationBytes(upgradedFiles[0].stampedPdfBytes);
+        }
         const primaryVerification =
             upgradedFiles.length > 0
-                ? verifySignedPdfIntegrity(upgradedFiles[0].stampedPdfBytes)
+                ? verifySignedPdfIntegrity(upgradedFiles[0].stampedPdfBytes, config.signingSecretPassphrase)
                 : report.signatureVerification;
 
         const syncedReport: ComprehensivePdfStudioReport = {
@@ -1007,21 +1034,21 @@ export default function PdfSignerBatesStudio() {
         setIsExporting(true);
         try {
             const { syncedReport, failedFiles } = await getOrBuildExportBatch();
-            if (syncedReport.stampedFiles.length === 0) {
+            if (failedFiles.length > 0) {
                 setErrorNotice(
-                    `Batch ZIP aborted — all files failed: ${failedFiles.map((f) => `${f.fileName}: ${f.errorMessage}`).join(' • ')}`
+                    `Batch ZIP aborted to prevent Bates sequence gaps — stamping failed for ${failedFiles.length} file(s): ${failedFiles
+                        .map((f) => `${f.fileName} (${f.errorMessage})`)
+                        .join(' • ')}`
                 );
+                return;
+            }
+            if (syncedReport.stampedFiles.length === 0) {
+                setErrorNotice('Batch ZIP aborted — no stamped files were produced.');
                 return;
             }
             const zipBytes = exportBatchSignedZipArchive(syncedReport);
             triggerBinaryDownload(zipBytes, 'kivarotools-signed-bates-production-batch.zip', 'application/zip');
-            if (failedFiles.length > 0) {
-                setErrorNotice(
-                    `Skipped ${failedFiles.length} failed file(s) from ZIP: ${failedFiles.map((f) => `${f.fileName} (${f.errorMessage})`).join(' • ')}`
-                );
-            } else {
-                setErrorNotice(null);
-            }
+            setErrorNotice(null);
             setStatusNotice(
                 `Downloaded batch ZIP (${syncedReport.stampedFiles.length} PDFs + synchronized CSV & JSON audit hashes).`
             );
@@ -1839,7 +1866,7 @@ export default function PdfSignerBatesStudio() {
 
                     <div className="w-full min-w-0 space-y-1.5">
                         <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            PDF Digital Signer (<code>/ByteRange</code> &amp; SHA-256 Seal), Multi-Layer Watermark &amp; Legal Bates Stamper
+                            PDF Signer (<code>/ByteRange</code> &amp; SHA-256 Integrity Seal), Multi-Layer Watermark &amp; Legal Bates Stamper
                         </h2>
                         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-4xl">
                             Execute PDF agreements with handwritten signatures, page initials, corporate seals, and ISO 32000-1{' '}
@@ -2261,7 +2288,7 @@ export default function PdfSignerBatesStudio() {
             )}
 
             {/* ============================================================================
-          SECTION 2 (PRO MODE): LIVE CRYPTOGRAPHIC SEAL, BATES RANGE & 12-RULE HERO BAR
+          SECTION 2 (PRO MODE): LIVE INTEGRITY SEAL, BATES RANGE & LINT HERO BAR
           ============================================================================ */}
             {uiMode === 'pro' && (
                 <div
@@ -2342,7 +2369,7 @@ export default function PdfSignerBatesStudio() {
                         <div className="flex flex-wrap items-center gap-3 shrink-0">
                             <div className="rounded-xl bg-white/10 border border-white/15 px-3.5 py-2 text-left">
                                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                                    12-Rule Readiness Score
+                                    {PDF_LINT_RULE_COUNT}-Rule Readiness Score
                                 </div>
                                 <div className="flex items-baseline gap-2 mt-0.5">
                                     <span
@@ -4246,7 +4273,7 @@ export default function PdfSignerBatesStudio() {
                                 <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400 min-w-0">
                                     <SlidersHorizontal className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
                                     <span className="truncate">
-                                        Need 12-rule audit, signature verifier, or law-firm export file?
+                                        Need {PDF_LINT_RULE_COUNT}-rule audit, integrity seal verifier, or law-firm export file?
                                     </span>
                                     <InfoTooltip
                                         label="Law-firm export file"
@@ -4315,16 +4342,16 @@ export default function PdfSignerBatesStudio() {
                     </div>
                 </div>
 
-                {/* Row 3: Cryptographic Signature Seal (/Sig /ByteRange) & SHA-256 Digest */}
+                {/* Row 3: Integrity Seal (/Sig /ByteRange) & SHA-256 Digest */}
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
                     <div className="min-w-0 space-y-0.5">
                         <div className="font-bold text-slate-800 dark:text-slate-100">
-                            3. ISO 32000-1 Cryptographic Signature (<code>/Sig /ByteRange</code>) &amp; SHA-256 Seal
+                            3. ISO 32000-1 Integrity Seal (<code>/Sig /ByteRange</code>) &amp; SHA-256 Digest
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all">
                             {isLoaded && report.stampedFiles[0]
                                 ? `SHA-256: ${report.stampedFiles[0].stampedSha256Hex} • SubFilter: ${report.signatureVerification.subFilter}`
-                                : '0 cryptographic signatures embedded'}
+                                : '0 integrity seals embedded'}
                         </div>
                     </div>
                     <div className="text-sm font-extrabold font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -4336,11 +4363,11 @@ export default function PdfSignerBatesStudio() {
                     </div>
                 </div>
 
-                {/* Row 4: 12-Rule Legal, eDiscovery & Cryptographic Readiness Linter */}
+                {/* Row 4: Legal, eDiscovery & Integrity Seal Readiness Linter */}
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
                     <div className="min-w-0 space-y-0.5">
                         <div className="font-bold text-slate-800 dark:text-slate-100">
-                            4. 12-Rule Legal, eDiscovery &amp; Cryptographic Readiness Audit
+                            4. {PDF_LINT_RULE_COUNT}-Rule Legal, eDiscovery &amp; Integrity Seal Readiness Audit
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
                             {isLoaded
@@ -4439,7 +4466,7 @@ export default function PdfSignerBatesStudio() {
                             }`}
                     >
                         <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                        <span>3. 12-Rule Legal &amp; eDiscovery Linter ({report.lintFindings.length})</span>
+                        <span>3. {PDF_LINT_RULE_COUNT}-Rule Legal &amp; eDiscovery Linter ({report.lintFindings.length})</span>
                     </button>
 
                     <button
@@ -4456,7 +4483,7 @@ export default function PdfSignerBatesStudio() {
                             }`}
                     >
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>4. Cryptographic /Sig &amp; /ByteRange Verifier</span>
+                        <span>4. /Sig &amp; /ByteRange Integrity Verifier</span>
                     </button>
 
                     <button
@@ -4659,14 +4686,14 @@ export default function PdfSignerBatesStudio() {
                     )}
 
                     {/* ====================================================================
-              TAB 3: 12-RULE LEGAL, EDISCOVERY & CRYPTOGRAPHIC LINTER
+              TAB 3: LEGAL, EDISCOVERY & INTEGRITY SEAL LINTER
               ==================================================================== */}
                     {activeDeepTab === 'compliance_linter_12' && (
                         <div className="space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
                                     <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                                        12-Rule Legal Discovery, Watermark Legibility &amp; Cryptographic Signature Audit
+                                        {PDF_LINT_RULE_COUNT}-Rule Legal Discovery, Watermark Legibility &amp; Integrity Seal Audit
                                     </h3>
                                     <p className="text-xs text-slate-500">
                                         Audits Bates bottom-footnote collision risk, eDiscovery zero-padding, unflattened AcroForm fields,
@@ -4691,8 +4718,8 @@ export default function PdfSignerBatesStudio() {
                                     <div className="text-xs sm:text-sm">
                                         <div className="font-bold">
                                             {!isLoaded
-                                                ? 'Ready to Audit — Click "2. Compliance & eDiscovery Defect Demo" Above to Test the 12-Rule Linter'
-                                                : 'All 12 Legal, eDiscovery & Cryptographic Rules Passed (Score: 100/100 Grade A+)'}
+                                                ? `Ready to Audit — Click "2. Compliance & eDiscovery Defect Demo" Above to Test the ${PDF_LINT_RULE_COUNT}-Rule Linter`
+                                                : `All ${PDF_LINT_RULE_COUNT} Legal, eDiscovery & Integrity Seal Rules Passed (Score: 100/100 Grade A+)`}
                                         </div>
                                         <p className="text-xs opacity-85 mt-0.5">
                                             94% Shrink-to-Fit margin protection active, 6-digit sortable Bates padding verified, AcroForm
@@ -4754,7 +4781,7 @@ export default function PdfSignerBatesStudio() {
                                     <div className="font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                                         ISO 32000-1 /Type /Sig Dictionary &amp; Exact /ByteRange Integrity Verification
                                     </div>
-                                    {isLoaded && config.enableDigitalSignature && (
+                                    {isLoaded && config.enableDigitalSignature && (lastExportedVerificationBytes || (report.stampedFiles[0]?.stampedPdfBytes.length ?? 0) > 0) && (
                                         <button
                                             type="button"
                                             aria-pressed={simulateTamperTest}
@@ -4765,8 +4792,8 @@ export default function PdfSignerBatesStudio() {
                                                 }`}
                                         >
                                             {simulateTamperTest
-                                                ? '✓ Restore Intact Signed PDF'
-                                                : 'Simulate 1-Byte Post-Signing Tamper Test'}
+                                                ? '✓ Restore Unchanged Exported PDF'
+                                                : 'Simulate 1-Byte Post-Export Modification'}
                                         </button>
                                     )}
                                 </div>
@@ -4777,7 +4804,9 @@ export default function PdfSignerBatesStudio() {
                                         <span
                                             className={`font-mono font-bold break-words ${activeVerification.isByteRangeIntactAndTamperFree
                                                 ? 'text-emerald-600 dark:text-emerald-400'
-                                                : 'text-rose-600 dark:text-rose-400'
+                                                : activeVerification.verificationStatus === 'PENDING' || activeVerification.verificationStatus === 'UNSIGNED'
+                                                    ? 'text-slate-600 dark:text-slate-300'
+                                                    : 'text-rose-600 dark:text-rose-400'
                                                 }`}
                                         >
                                             {activeVerification.verificationSummary}
@@ -4853,7 +4882,9 @@ export default function PdfSignerBatesStudio() {
                                         <div
                                             className={`font-mono font-bold ${externalVerifyResult.isByteRangeIntactAndTamperFree
                                                     ? 'text-emerald-600 dark:text-emerald-400'
-                                                    : 'text-rose-600 dark:text-rose-400'
+                                                    : externalVerifyResult.verificationStatus === 'UNSIGNED'
+                                                        ? 'text-slate-600 dark:text-slate-300'
+                                                        : 'text-rose-600 dark:text-rose-400'
                                                 }`}
                                         >
                                             {externalVerifyResult.verificationSummary}
@@ -4864,7 +4895,7 @@ export default function PdfSignerBatesStudio() {
                                     </div>
                                 ) : (
                                     <p className="text-[11px] text-slate-500">
-                                        Upload any previously sealed PDF to independently verify its ISO 32000-1 /Type /Sig dictionary and /ByteRange SHA-256 digest without uploading to any server.
+                                        Upload any previously sealed PDF to confirm bytes are unchanged since export by verifying its ISO 32000-1 /Type /Sig dictionary and /ByteRange SHA-256 digest locally. Note: this integrity seal checks byte-level integrity only and does not prove signer identity.
                                     </p>
                                 )}
                             </div>
@@ -4902,7 +4933,7 @@ export default function PdfSignerBatesStudio() {
                                     <span>Download Batch .ZIP</span>
                                 </div>
                                 <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                                    All stamped PDFs + CSV Bates index + JSON cryptographic certificate.
+                                    All stamped PDFs + CSV Bates index + JSON integrity audit certificate.
                                 </p>
                             </button>
 
@@ -5018,6 +5049,36 @@ export default function PdfSignerBatesStudio() {
                 </div>
             </div>
 
+            {/* F3: Pre-export warning when input PDF(s) already contain existing signatures */}
+            {isLoaded && totalExistingSignatures > 0 && (
+                <div
+                    role="alert"
+                    className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5"
+                >
+                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                        <span className="font-bold">
+                            Input already contains {totalExistingSignatures} signature(s). Re-saving will invalidate them.
+                        </span>{' '}
+                        Keep an untouched copy of the originally signed PDF archived before exporting.
+                    </div>
+                </div>
+            )}
+
+            {/* F11: Web Crypto unavailable warning */}
+            {!webCryptoSealAvailable && (
+                <div
+                    role="alert"
+                    className="rounded-xl border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs text-rose-900 dark:text-rose-200 flex items-start gap-2.5"
+                >
+                    <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                    <div>
+                        <span className="font-bold">Integrity sealing disabled:</span> This browser environment does not expose{' '}
+                        <code>crypto.getRandomValues</code>. Turn off Integrity Seal to stamp watermarks/Bates only, or use a modern browser.
+                    </div>
+                </div>
+            )}
+
             {/* ============================================================================
           STICKY BOTTOM DOWNLOAD BAR (ALWAYS ACCESSIBLE IN SIMPLE & PRO MODES)
           ============================================================================ */}
@@ -5095,11 +5156,12 @@ export default function PdfSignerBatesStudio() {
                         uploaded to any external server.
                     </p>
                     <p>
-                        <strong>Cryptographic Sealing &amp; eDiscovery Scope:</strong> The engine embeds an ISO 32000-1{' '}
+                        <strong>Integrity Seal &amp; eDiscovery Scope:</strong> The engine embeds an ISO 32000-1{' '}
                         <code>/Type /Sig</code> dictionary with <code>/SubFilter /Kivaro.SHA256.IntegritySeal</code>,{' '}
-                        <code>/ByteRange</code> coverage, and SHA-256 document digests for tamper-evidence. For regulated statutory
-                        notarization requiring a hardware USB token or cloud HSM (Qualified Trust Service Provider), verify your
-                        jurisdiction&apos;s certificate authority rules.
+                        <code>/ByteRange</code> coverage, and SHA-256 document digests to confirm bytes are unchanged since export.
+                        This integrity seal does <em>not</em> prove signer identity and is not a CA-issued X.509 certificate. For
+                        regulated statutory notarization requiring a hardware USB token or cloud HSM (Qualified Trust Service
+                        Provider), verify your jurisdiction&apos;s certificate authority rules.
                     </p>
                 </div>
             </details>
