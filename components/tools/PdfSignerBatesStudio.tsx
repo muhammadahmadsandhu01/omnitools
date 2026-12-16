@@ -931,21 +931,21 @@ export default function PdfSignerBatesStudio() {
 
     const missingSignatureRequirement = useMemo(() => {
         if (!config.enableDigitalSignature) return null;
+        if (config.signatureStyle === 'DRAWN_CURSIVE_VECTOR') {
+            if (!activePresetId && config.drawnSignaturePoints.length === 0) {
+                return 'Draw your signature in Step 2 (or switch to Type / Upload Photo)';
+            }
+            return null;
+        }
+        if (config.signatureStyle === 'UPLOADED_WET_INK_PNG') {
+            if (!config.uploadedSignatureDataUri) {
+                return 'Upload a signature photo in Step 2 (or switch to Draw / Type)';
+            }
+            return null;
+        }
+        // Typed script & Round Seal generate the visual signature from signerFullName
         if (!config.signerFullName.trim()) {
-            return 'Enter your name in Step 2 to sign this PDF';
-        }
-        if (
-            !activePresetId &&
-            config.signatureStyle === 'DRAWN_CURSIVE_VECTOR' &&
-            config.drawnSignaturePoints.length === 0
-        ) {
-            return 'Draw your signature in Step 2 (or switch to Type / Upload Photo)';
-        }
-        if (
-            config.signatureStyle === 'UPLOADED_WET_INK_PNG' &&
-            !config.uploadedSignatureDataUri
-        ) {
-            return 'Upload a signature photo in Step 2 (or switch to Draw / Type)';
+            return 'Enter your name in Step 2 to generate a typed signature';
         }
         return null;
     }, [
@@ -1404,6 +1404,7 @@ export default function PdfSignerBatesStudio() {
 
     // Interactive Custom Placement Overlay State (transient during drag; commits 1 undo entry on pointer-up)
     const [activePlacementTool, setActivePlacementTool] = useState<'none' | 'signature' | 'watermark'>('none');
+    const [showPlacementGuides, setShowPlacementGuides] = useState<boolean>(true);
     const [dragTransient, setDragTransient] = useState<{
         target: 'signature' | 'watermark';
         mode: 'move' | 'resize';
@@ -1521,7 +1522,11 @@ export default function PdfSignerBatesStudio() {
     });
 
     const handlePreviewSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (activePlacementTool === 'none' || dragSessionRef.current?.moved) return;
+        if (dragSessionRef.current?.moved) return;
+        if (activePlacementTool === 'none') {
+            if (showPlacementGuides) setShowPlacementGuides(false);
+            return;
+        }
         if (Date.now() - lastDragEndAtRef.current < 180) return;
         const surface = previewSurfaceRef.current;
         if (!surface) return;
@@ -2729,11 +2734,13 @@ export default function PdfSignerBatesStudio() {
                                             {config.enableDigitalSignature && (
                                                 <button
                                                     type="button"
-                                                    onClick={() =>
-                                                        setActivePlacementTool((cur) =>
-                                                            cur === 'signature' ? 'none' : 'signature'
-                                                        )
-                                                    }
+                                                    onClick={() => {
+                                                        setActivePlacementTool((cur) => {
+                                                            const next = cur === 'signature' ? 'none' : 'signature';
+                                                            if (next === 'signature') setShowPlacementGuides(true);
+                                                            return next;
+                                                        });
+                                                    }}
                                                     className={`px-2 py-1 rounded-md font-bold transition cursor-pointer ${
                                                         activePlacementTool === 'signature'
                                                             ? 'bg-emerald-600 text-white shadow-xs'
@@ -2746,11 +2753,13 @@ export default function PdfSignerBatesStudio() {
                                             {config.enableWatermark && (
                                                 <button
                                                     type="button"
-                                                    onClick={() =>
-                                                        setActivePlacementTool((cur) =>
-                                                            cur === 'watermark' ? 'none' : 'watermark'
-                                                        )
-                                                    }
+                                                    onClick={() => {
+                                                        setActivePlacementTool((cur) => {
+                                                            const next = cur === 'watermark' ? 'none' : 'watermark';
+                                                            if (next === 'watermark') setShowPlacementGuides(true);
+                                                            return next;
+                                                        });
+                                                    }}
                                                     className={`px-2 py-1 rounded-md font-bold transition cursor-pointer ${
                                                         activePlacementTool === 'watermark'
                                                             ? 'bg-violet-600 text-white shadow-xs'
@@ -2760,13 +2769,28 @@ export default function PdfSignerBatesStudio() {
                                                     {activePlacementTool === 'watermark' ? 'Placing Watermark ✓' : 'Place Watermark'}
                                                 </button>
                                             )}
-                                            {activePlacementTool !== 'none' && (
+                                            {(activePlacementTool !== 'none' ||
+                                                config.signaturePositionMode === 'CUSTOM' ||
+                                                config.watermarkPositionMode === 'CUSTOM') && (
                                                 <button
                                                     type="button"
-                                                    onClick={() => setActivePlacementTool('none')}
-                                                    className="px-2 py-1 rounded-md font-semibold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                                    onClick={() => {
+                                                        if (showPlacementGuides || activePlacementTool !== 'none') {
+                                                            setActivePlacementTool('none');
+                                                            setShowPlacementGuides(false);
+                                                        } else {
+                                                            setShowPlacementGuides(true);
+                                                        }
+                                                    }}
+                                                    className={`px-2 py-1 rounded-md font-semibold transition cursor-pointer ${
+                                                        showPlacementGuides || activePlacementTool !== 'none'
+                                                            ? 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600'
+                                                            : 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 dark:hover:bg-indigo-900/60'
+                                                    }`}
                                                 >
-                                                    Done
+                                                    {showPlacementGuides || activePlacementTool !== 'none'
+                                                        ? 'Done / Hide Box'
+                                                        : 'Edit Position'}
                                                 </button>
                                             )}
                                         </div>
@@ -2839,7 +2863,7 @@ export default function PdfSignerBatesStudio() {
                                         {config.enableDigitalSignature &&
                                             Boolean(activePreviewPageRec?.hasFullSignatureBox) &&
                                             overlaySigRect &&
-                                            (activePlacementTool === 'signature' || config.signaturePositionMode === 'CUSTOM') && (
+                                            (activePlacementTool === 'signature' || (config.signaturePositionMode === 'CUSTOM' && showPlacementGuides)) && (
                                                 <div
                                                     role="button"
                                                     tabIndex={0}
@@ -2922,7 +2946,7 @@ export default function PdfSignerBatesStudio() {
                                         {/* Draggable & Resizable Watermark Selection Overlay */}
                                         {config.enableWatermark &&
                                             overlayWmRect &&
-                                            (activePlacementTool === 'watermark' || config.watermarkPositionMode === 'CUSTOM') && (
+                                            (activePlacementTool === 'watermark' || (config.watermarkPositionMode === 'CUSTOM' && showPlacementGuides)) && (
                                                 <div
                                                     role="button"
                                                     tabIndex={0}
