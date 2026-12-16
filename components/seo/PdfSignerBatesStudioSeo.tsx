@@ -19,11 +19,9 @@ import {
  * Every statement below was checked against pdfSignerBatesEngine.ts v5.5.0 and
  * PdfSignerBatesStudio.tsx on LAST_REVIEWED. Do NOT add a claim that is not in the code.
  *
- * Statements that must be re-checked after the fix prompt is applied (search for "RECHECK"):
- *  - metadata scrub scope (XMP / custom Info keys)
- *  - existing-signature warning
- *  - partial ZIP behaviour on a failed file
- *  - preflight rule count shown in the UI (engine defines 14)
+ * Re-verified on December 16, 2026 against pdfSignerBatesEngine_1.ts / PdfSignerBatesStudio_1.tsx
+ * (rule count comes from PDF_LINT_RULE_COUNT = 15; keep this page in sync if it changes).
+ * Statements tied to behaviour that still needs a real-PDF test are marked "RECHECK".
  */
 const LAST_REVIEWED = 'December 16, 2026';
 
@@ -81,7 +79,7 @@ export const PDF_SIGNER_BATES_FAQS: PdfSignerBatesFaqItem[] = [
     {
         question: 'What do I get when I export?',
         answer:
-            'A stamped PDF per file, or a ZIP for a batch. The ZIP contains the PDFs, a CSV manifest and a JSON audit record. Separate buttons export an XLSX Bates log, a CSV, a Concordance-style .DAT metadata file and the JSON. Spreadsheet cells that start with formula characters are prefixed so they open as text (CWE-1236).',
+            'A stamped PDF per file, or a ZIP for a batch. The ZIP contains the PDFs, a CSV manifest and a JSON audit record. If any file in a batch fails to stamp, the export is stopped and lists the failed files, so Bates numbers never skip silently. Separate buttons export an XLSX Bates log, a CSV, a Concordance-style .DAT metadata file and the JSON. Spreadsheet cells that start with formula characters are prefixed so they open as text (CWE-1236).',
     },
     {
         question: 'Is the .DAT file a full Relativity or Concordance image load file?',
@@ -91,7 +89,7 @@ export const PDF_SIGNER_BATES_FAQS: PdfSignerBatesFaqItem[] = [
     {
         question: 'What happens to form fields, document properties and existing signatures?',
         answer:
-            'Two options are on by default and can be switched off: flatten form fields (turns fillable fields into fixed content) and scrub document info (clears Title, Author, Subject, Creator and Keywords in the document information dictionary). The scrub is not designed to remove XMP metadata, attachments or custom fields, so use a dedicated scrubber for sensitive files. Because the PDF is rewritten when it is stamped, any certificate-based signature already in the input should be treated as no longer valid in the output. Keep your original file.',
+            'Two options are on by default and can be switched off: flatten form fields (turns fillable fields into fixed content) and scrub document info. The scrub clears Title, Author, Subject, Creator, Keywords and any custom document-information keys, removes the XMP metadata packet and /PieceInfo entries, and sets the creation and modification dates to a neutral value (1970-01-01). It does not remove embedded attachments, JavaScript, bookmarks or XFA data, so use a dedicated scrubber for sensitive files. Because the PDF is rewritten when it is stamped, any certificate-based signature already in the input is no longer valid in the output; the preflight check warns you when it finds one. Keep your original file.',
     },
     {
         question: 'What does the tool store on my device?',
@@ -123,7 +121,7 @@ const PREFLIGHT_GROUPS = [
     },
     {
         title: 'Signature',
-        body: 'No signer attestation details, unsigned intermediate pages when you chose all pages, form fields left unflattened, no audit certificate page, and a check on bottom-right placement.',
+        body: 'No signer attestation details, unsigned intermediate pages when you chose all pages, form fields left unflattened, no audit certificate page, a check on bottom-right placement, and input files that already contain a signature (re-saving invalidates it).',
     },
     {
         title: 'Watermark',
@@ -484,10 +482,10 @@ export default function PdfSignerBatesStudioSeo() {
                     </h2>
                 </div>
                 <p className={lead}>
-                    The engine defines 14 rules that read your settings and the loaded files. Findings are ranked
+                    The engine defines 15 rules that read your settings and the loaded files. Findings are ranked
                     Critical, Warning or Optimization and feed a 0 to 100 readiness score. Where a fix is available you
                     can apply it in one click and undo it from the history. The checks only advise; nothing changes until
-                    you accept a fix. {/* RECHECK: the on-page UI still says "12-Rule" until the fix prompt is applied. */}
+                    you accept a fix.
                 </p>
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                     {PREFLIGHT_GROUPS.map((g) => (
@@ -648,8 +646,9 @@ export default function PdfSignerBatesStudioSeo() {
                             Your PDF is opened with the open-source pdf-lib library in your browser and your marks are
                             drawn on top of the existing pages, so original fonts and images stay in place. Hashing uses
                             a SHA-256 implementation written in TypeScript. The preflight rules are plain TypeScript, so
-                            the same input gives the same result. The on-screen preview is a rendering of where stamps
-                            will go; the export is made from your actual pages.
+                            the same input gives the same result. The on-screen preview renders the selected page
+                            with your stamps applied using the open-source pdf.js library, and falls back to a schematic
+                            drawing if that render does not finish in time. The export is made from your actual pages.
                         </p>
                     </div>
                     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">

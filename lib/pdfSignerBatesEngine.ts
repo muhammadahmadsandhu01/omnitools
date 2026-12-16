@@ -251,8 +251,10 @@ export function countExistingPdfSignatures(rawBytes: Uint8Array): number {
         const re = /\/Type\s*\/Sig\b/g;
         let m: RegExpExecArray | null;
         while ((m = re.exec(chunkStr)) !== null) {
-            // Avoid double-counting matches that fall strictly inside the leading overlap region
-            if (offset > 0 && m.index < OVERLAP) continue;
+            // G4: Skip only matches that ended completely inside the previous chunk's overlap;
+            // matches straddling the chunk boundary (m.index < OVERLAP && m.index + m[0].length > OVERLAP)
+            // were truncated in the prior chunk and must be counted here.
+            if (offset > 0 && m.index + m[0].length <= OVERLAP) continue;
             total++;
         }
         if (end >= rawBytes.length) break;
@@ -4505,6 +4507,27 @@ function sanitizeFileNameForCert(fileName: string): string {
         .join('');
 }
 
+// G2: LRU cache of parsed pdf-lib PDFDocument instances for read-only preview page extraction.
+// Avoids re-running PDFDocument.load() on the entire source PDF on every debounced config edit.
+const MAX_CACHED_PREVIEW_DOCS = 6;
+const previewSourcePdfCache = new Map<string, Promise<unknown>>();
+let previewSourcePdfCacheHits = 0;
+let previewSourcePdfCacheMisses = 0;
+
+export function clearPreviewSourcePdfCache(): void {
+    previewSourcePdfCache.clear();
+    previewSourcePdfCacheHits = 0;
+    previewSourcePdfCacheMisses = 0;
+}
+
+export function getPreviewSourcePdfCacheStats(): { size: number; hits: number; misses: number } {
+    return {
+        size: previewSourcePdfCache.size,
+        hits: previewSourcePdfCacheHits,
+        misses: previewSourcePdfCacheMisses,
+    };
+}
+
 export async function stampOriginalPdfPreservingLayout(params: {
     inputFile: PdfInputFileItem;
     stampedMeta: StampedPdfOutputItem;
@@ -4548,11 +4571,42 @@ export async function stampOriginalPdfPreservingLayout(params: {
         } = pdfLib;
 
         let pdfDoc: Awaited<ReturnType<typeof PDFDocument.load>>;
+        const isSinglePagePreview = typeof onlyPageIndex === 'number';
         try {
-            pdfDoc = await PDFDocument.load(new Uint8Array(inputFile.rawBytes), {
-                ignoreEncryption: false,
-                updateMetadata: false,
-            });
+            if (isSinglePagePreview) {
+                const cacheKey = `${inputFile.id}:${inputFile.originalSha256Hex}:${inputFile.rawBytes.length}`;
+                let cachedPromise = previewSourcePdfCache.get(cacheKey) as
+                    | Promise<Awaited<ReturnType<typeof PDFDocument.load>>>
+                    | undefined;
+                if (cachedPromise) {
+                    previewSourcePdfCacheHits++;
+                    // Refresh LRU position
+                    previewSourcePdfCache.delete(cacheKey);
+                    previewSourcePdfCache.set(cacheKey, cachedPromise);
+                } else {
+                    previewSourcePdfCacheMisses++;
+                    cachedPromise = PDFDocument.load(new Uint8Array(inputFile.rawBytes), {
+                        ignoreEncryption: false,
+                        updateMetadata: false,
+                    });
+                    previewSourcePdfCache.set(cacheKey, cachedPromise);
+                    if (previewSourcePdfCache.size > MAX_CACHED_PREVIEW_DOCS) {
+                        const oldestKey = previewSourcePdfCache.keys().next().value;
+                        if (oldestKey) previewSourcePdfCache.delete(oldestKey);
+                    }
+                }
+                try {
+                    pdfDoc = await cachedPromise;
+                } catch (cacheLoadErr) {
+                    previewSourcePdfCache.delete(cacheKey);
+                    throw cacheLoadErr;
+                }
+            } else {
+                pdfDoc = await PDFDocument.load(new Uint8Array(inputFile.rawBytes), {
+                    ignoreEncryption: false,
+                    updateMetadata: false,
+                });
+            }
         } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             return {
@@ -4719,6 +4773,13 @@ export async function stampOriginalPdfPreservingLayout(params: {
             });
         };
 
+        // G3(b): Reuse a single temporary watermark PDFDocument + embedded font and cache embedded
+        // watermark Form XObject refs per distinct (box, rotation, watermark text, layout) key so
+        // multi-page PDFs do not duplicate font/XObject streams on every page.
+        let sharedWmDoc: Awaited<ReturnType<typeof PDFDocument.create>> | null = null;
+        let sharedWmFontBold: Awaited<ReturnType<typeof pdfDoc.embedFont>> | null = null;
+        const underlayXObjCache = new Map<string, ReturnType<typeof PDFRef.of>>();
+
         for (let loopIdx = 0; loopIdx < pages.length; loopIdx++) {
             const page = pages[loopIdx];
             const origIdx = targetIndices[loopIdx];
@@ -4800,42 +4861,69 @@ export async function stampOriginalPdfPreservingLayout(params: {
                 if (isUnderlay) {
                     try {
                         const priorContentRefs = resolveContentRefs(page);
-                        if (priorContentRefs && priorContentRefs.length > 0) {
-                            // F1: Render underlay watermark onto an isolated 1-page Form XObject and prepend its
-                            // invocation stream BEFORE priorContentRefs (which already holds any 94% shrink wrap).
-                            // Because we never call page.drawText() here, pdf-lib's lazy page.contentStream stays
-                            // uninitialized and is later appended AFTER priorContentRefs so Bates/signature/initials
-                            // always render strictly ON TOP of opaque page content.
-                            const wmDoc = await PDFDocument.create();
-                            const wmPage = wmDoc.addPage([effectiveBox.width, effectiveBox.height]);
-                            wmPage.setMediaBox(
-                                effectiveBox.x,
-                                effectiveBox.y,
-                                effectiveBox.width,
-                                effectiveBox.height
+                        if (priorContentRefs === null) {
+                            // G3(a): Surface explicit warning when /Contents cannot be resolved instead of silently overlaying
+                            warnings.push(
+                                `Page ${origIdx + 1}: could not resolve /Contents stream array for underlay watermark; fell back to foreground overlay.`
                             );
-                            wmPage.setCropBox(
-                                effectiveBox.x,
-                                effectiveBox.y,
-                                effectiveBox.width,
-                                effectiveBox.height
-                            );
-                            wmPage.setRotation(page.getRotation());
-                            const wmFontBold = await wmDoc.embedFont(StandardFonts.HelveticaBold);
-                            for (const tile of wmLayout.tiles) {
-                                drawVisualText(wmPage, geom, wmText, {
-                                    vx: tile.x,
-                                    vy: tile.y,
-                                    size: tile.fontSizePt,
-                                    font: wmFontBold,
-                                    color: rgb(wR, wG, wB),
-                                    opacity: tile.opacity,
-                                    visualRotateDeg: tile.rotationDeg,
-                                });
+                        } else if (priorContentRefs.length > 0) {
+                            // F1 + G3(b): Render underlay watermark onto a reused Form XObject keyed by page
+                            // box/rotation/text and prepend its invocation stream BEFORE priorContentRefs
+                            // (which already holds any 94% shrink wrap). Because we never call page.drawText()
+                            // here, pdf-lib's lazy page.contentStream stays uninitialized and is later appended
+                            // AFTER priorContentRefs so Bates/signature/initials always render strictly ON TOP.
+                            const batesAtTopFlag =
+                                batesAppliedOnPage && config.batesPosition.startsWith('TOP_') ? '1' : '0';
+                            const wmCacheKey = [
+                                effectiveBox.x.toFixed(2),
+                                effectiveBox.y.toFixed(2),
+                                effectiveBox.width.toFixed(2),
+                                effectiveBox.height.toFixed(2),
+                                String(geom.rotation),
+                                wmText,
+                                String(wmLayout.effectiveFontSizePt),
+                                String(wmLayout.tiles.length),
+                                batesAtTopFlag,
+                            ].join('|');
+
+                            let cachedWmXObjRef = underlayXObjCache.get(wmCacheKey);
+                            if (!cachedWmXObjRef) {
+                                if (!sharedWmDoc) {
+                                    sharedWmDoc = await PDFDocument.create();
+                                    sharedWmFontBold = await sharedWmDoc.embedFont(StandardFonts.HelveticaBold);
+                                }
+                                const wmPage = sharedWmDoc.addPage([effectiveBox.width, effectiveBox.height]);
+                                wmPage.setMediaBox(
+                                    effectiveBox.x,
+                                    effectiveBox.y,
+                                    effectiveBox.width,
+                                    effectiveBox.height
+                                );
+                                wmPage.setCropBox(
+                                    effectiveBox.x,
+                                    effectiveBox.y,
+                                    effectiveBox.width,
+                                    effectiveBox.height
+                                );
+                                wmPage.setRotation(page.getRotation());
+                                for (const tile of wmLayout.tiles) {
+                                    drawVisualText(wmPage, geom, wmText, {
+                                        vx: tile.x,
+                                        vy: tile.y,
+                                        size: tile.fontSizePt,
+                                        font: sharedWmFontBold!,
+                                        color: rgb(wR, wG, wB),
+                                        opacity: tile.opacity,
+                                        visualRotateDeg: tile.rotationDeg,
+                                    });
+                                }
+                                const [embeddedWm] = await pdfDoc.embedPages([wmPage]);
+                                await embeddedWm.embed();
+                                cachedWmXObjRef = embeddedWm.ref;
+                                underlayXObjCache.set(wmCacheKey, cachedWmXObjRef);
                             }
-                            const [embeddedWm] = await pdfDoc.embedPages([wmPage]);
-                            await embeddedWm.embed();
-                            const wmXObjName = page.node.newXObject('KivaroWmUnderlay', embeddedWm.ref);
+
+                            const wmXObjName = page.node.newXObject('KivaroWmUnderlay', cachedWmXObjRef);
                             const wmOpStr = `q 1 0 0 1 ${effectiveBox.x.toFixed(3)} ${effectiveBox.y.toFixed(
                                 3
                             )} cm ${wmXObjName.asString()} Do Q\n`;

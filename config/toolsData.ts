@@ -2205,7 +2205,7 @@ export const tools: Tool[] = [
       'Tiled diagonal, single center or top banner watermark, behind or over page text, opacity 5-95%, 9 per-page macros',
       'Continuous Bates numbering across multiple PDFs (50 MB per file, 500 pages per batch) with prefix, suffix, padding and six positions',
       '94% shrink-to-fit safe margin option and page 1 exhibit sticker',
-      '14-rule preflight check with a readiness score, one-click fixes and undo/redo',
+      '15-rule preflight check with a readiness score, one-click fixes and undo/redo',
       'Exports: stamped PDF, batch ZIP, XLSX and CSV log with formula-injection protection, Concordance-style .DAT metadata file and JSON audit',
     ],
     relatedToolSlugs: [

@@ -301,6 +301,8 @@ export default function PdfSignerBatesStudio() {
     const [redoStack, setRedoStack] = useState<PdfStudioConfig[]>([]);
     const [hasSavedProfile, setHasSavedProfile] = useState<boolean>(false);
     const [externalVerifyFileName, setExternalVerifyFileName] = useState<string | null>(null);
+    const [externalVerifySecret, setExternalVerifySecret] = useState<string>('');
+    const [externalVerifyBytes, setExternalVerifyBytes] = useState<Uint8Array | null>(null);
     const [externalVerifyResult, setExternalVerifyResult] = useState<SignatureVerificationResult | null>(null);
     const [uiMode, setUiMode] = useState<PdfStudioUiMode>('simple');
     const [activeGoal, setActiveGoal] = useState<PdfQuickGoalId>('sign');
@@ -545,7 +547,9 @@ export default function PdfSignerBatesStudio() {
         }
         try {
             const ab = await f.arrayBuffer();
-            const res = verifySignedPdfIntegrity(new Uint8Array(ab));
+            const pdfBytes = new Uint8Array(ab);
+            const res = verifySignedPdfIntegrity(pdfBytes, externalVerifySecret);
+            setExternalVerifyBytes(pdfBytes);
             setExternalVerifyFileName(f.name);
             setExternalVerifyResult(res);
             setStatusNotice(`Verified external PDF "${f.name}" locally in browser memory.`);
@@ -800,6 +804,25 @@ export default function PdfSignerBatesStudio() {
         }
 
         let cancelled = false;
+        let timeoutId: ReturnType<typeof setTimeout> | null = null;
+        let activeLoadingTask: { destroy: () => Promise<void> } | null = null;
+        let activePageRenderTask: { cancel: () => void } | null = null;
+
+        const cancelActivePdfjsWork = () => {
+            try {
+                activePageRenderTask?.cancel();
+            } catch {
+                // Render task may already be settled
+            }
+            activePageRenderTask = null;
+            if (activeLoadingTask) {
+                const taskToDestroy = activeLoadingTask;
+                activeLoadingTask = null;
+                void taskToDestroy.destroy().catch(() => {});
+            }
+        };
+
+        // G2: 350ms debounce to avoid re-stamping on every keystroke/drag frame
         const timer = setTimeout(() => {
             setRealPreviewMode('rendering');
             void (async () => {
@@ -828,13 +851,18 @@ export default function PdfSignerBatesStudio() {
                                 // Worker bundling unavailable; fall back below if getDocument fails
                             }
                         }
+                        // G1: Disable font eval (CVE-2024-4367 defense-in-depth) on user-supplied PDFs
                         const loadingTask = pdfjsLib.getDocument({
                             data: new Uint8Array(stampedRes.sealedBytes),
                             useWorkerFetch: false,
-                        });
+                            isEvalSupported: false,
+                        } as Parameters<typeof pdfjsLib.getDocument>[0]);
+                        activeLoadingTask = loadingTask;
                         try {
                             const pdf = await loadingTask.promise;
+                            if (cancelled) return null;
                             const page = await pdf.getPage(1);
+                            if (cancelled) return null;
                             const baseVp = page.getViewport({ scale: 1 });
                             const targetW = 420;
                             const scale = Math.min(2, targetW / Math.max(1, baseVp.width));
@@ -844,15 +872,37 @@ export default function PdfSignerBatesStudio() {
                             canvas.height = Math.max(1, Math.round(vp.height));
                             const ctx = canvas.getContext('2d');
                             if (!ctx) return null;
-                            await page.render({ canvasContext: ctx, viewport: vp, canvas } as Parameters<typeof page.render>[0]).promise;
+                            const pdfRender = page.render({
+                                canvasContext: ctx,
+                                viewport: vp,
+                                canvas,
+                            } as Parameters<typeof page.render>[0]);
+                            activePageRenderTask = pdfRender;
+                            await pdfRender.promise;
+                            activePageRenderTask = null;
+                            if (cancelled) return null;
                             return canvas.toDataURL('image/png');
                         } finally {
+                            activePageRenderTask = null;
+                            if (activeLoadingTask === loadingTask) {
+                                activeLoadingTask = null;
+                            }
                             await loadingTask.destroy().catch(() => {});
                         }
                     };
 
-                    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500));
+                    const timeoutPromise = new Promise<null>((resolve) => {
+                        timeoutId = setTimeout(() => {
+                            // G2: Cancel in-flight pdfjs render task when the 3.5s timeout wins
+                            cancelActivePdfjsWork();
+                            resolve(null);
+                        }, 3500);
+                    });
                     const renderedUri = await Promise.race([renderTask(), timeoutPromise]);
+                    if (timeoutId !== null) {
+                        clearTimeout(timeoutId);
+                        timeoutId = null;
+                    }
                     if (cancelled) return;
                     if (renderedUri) {
                         setRealPreviewDataUri(renderedUri);
@@ -866,11 +916,16 @@ export default function PdfSignerBatesStudio() {
                     }
                 }
             })();
-        }, 120);
+        }, 350);
 
         return () => {
             cancelled = true;
             clearTimeout(timer);
+            if (timeoutId !== null) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
+            }
+            cancelActivePdfjsWork();
         };
     }, [files, debouncedConfig, report.pageBatesIndex, report.stampedFiles, padInkColor, winAnsiIssues.length]);
 
@@ -3116,6 +3171,23 @@ export default function PdfSignerBatesStudio() {
                                                             className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                                         />
                                                     </div>
+                                                    <div className="sm:col-span-2">
+                                                        <label htmlFor="kivaro-pdf-field-seal-secret" className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                            Seal Secret (Optional HMAC-SHA256)
+                                                        </label>
+                                                        <input
+                                                            id="kivaro-pdf-field-seal-secret"
+                                                            type="password"
+                                                            autoComplete="off"
+                                                            placeholder="Leave blank for standard SHA-256 integrity seal"
+                                                            value={config.signingSecretPassphrase}
+                                                            onChange={(e) => updateConfigWithHistory((p) => ({ ...p, signingSecretPassphrase: e.target.value }), 600)}
+                                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                                        />
+                                                        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                                            Optional: appends an HMAC-SHA256 tag over the <code>/ByteRange</code> digest that can only be verified with this secret.
+                                                        </p>
+                                                    </div>
                                                 </>
                                             )}
                                         </div>
@@ -4891,6 +4963,26 @@ export default function PdfSignerBatesStudio() {
                                         <Upload className="w-3.5 h-3.5" />
                                         <span>Inspect Any Signed .PDF</span>
                                     </button>
+                                </div>
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                    <label htmlFor="kivaro-external-verify-secret" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 shrink-0">
+                                        Seal secret (optional):
+                                    </label>
+                                    <input
+                                        id="kivaro-external-verify-secret"
+                                        type="password"
+                                        autoComplete="off"
+                                        placeholder="Enter secret only if PDF was sealed with an HMAC secret"
+                                        value={externalVerifySecret}
+                                        onChange={(e) => {
+                                            const nextSecret = e.target.value;
+                                            setExternalVerifySecret(nextSecret);
+                                            if (externalVerifyBytes) {
+                                                setExternalVerifyResult(verifySignedPdfIntegrity(externalVerifyBytes, nextSecret));
+                                            }
+                                        }}
+                                        className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[32px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                    />
                                 </div>
                                 {externalVerifyResult ? (
                                     <div className="rounded-lg bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800 space-y-1">

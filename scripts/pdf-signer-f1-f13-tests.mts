@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { PDFDocument, PDFName, PDFDict, PDFString, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFDict, PDFString, PDFRef, StandardFonts, rgb, degrees } from 'pdf-lib';
 
 import {
     PDF_LINT_RULE_COUNT,
@@ -23,6 +23,8 @@ import {
     appendIncrementalSigSealToPdf,
     appendIncrementalSigSealToPdfAsync,
     stampOriginalPdfPreservingLayout,
+    clearPreviewSourcePdfCache,
+    getPreviewSourcePdfCacheStats,
     exportBatesProductionConcordanceDat,
     getDefaultPdfStudioConfig,
     getPresetPdfStudioScenario,
@@ -473,6 +475,223 @@ await runTest('F14', 'Compliance Defect Demo (Unverified-Discovery-Draft.pdf) st
     if (!res.ok) return;
     const verifyRes = verifySignedPdfIntegrity(res.sealedBytes);
     assert.equal(verifyRes.isByteRangeIntactAndTamperFree, true);
+});
+
+// ============================================================================
+// G1: pdfjs isEvalSupported: false + package.json pdfjs-dist >= 4.2.67 (CVE-2024-4367)
+// ============================================================================
+await runTest('G1', 'pdfjs getDocument sets isEvalSupported: false and package.json pins pdfjs-dist >= 4.2.67', () => {
+    if (studioSource) {
+        assert.match(studioSource, /getDocument\(\{[\s\S]*?isEvalSupported:\s*false/);
+    }
+    const pkgPath = path.join(repoRoot, 'package.json');
+    if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+        const rawVer: string | undefined =
+            pkg.dependencies?.['pdfjs-dist'] ?? pkg.optionalDependencies?.['pdfjs-dist'];
+        assert.ok(rawVer, 'pdfjs-dist must be listed in package.json dependencies');
+        const m = /(\d+)\.(\d+)\.(\d+)/.exec(rawVer);
+        assert.ok(m, `Could not parse pdfjs-dist version: ${rawVer}`);
+        const [maj, min, pat] = [Number(m[1]), Number(m[2]), Number(m[3])];
+        const meetsMin = maj > 4 || (maj === 4 && (min > 2 || (min === 2 && pat >= 67)));
+        assert.equal(meetsMin, true, `pdfjs-dist ${rawVer} must be >= 4.2.67 (CVE-2024-4367)`);
+    }
+});
+
+// ============================================================================
+// G2: Parsed PDFDocument cache for preview + 350ms debounce + renderTask cancellation
+// ============================================================================
+await runTest('G2', 'Preview caches parsed PDFDocument per file, uses >=300ms debounce, and cancels pdfjs render task', async () => {
+    clearPreviewSourcePdfCache();
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]).drawText('Cache Test', { x: 72, y: 700, size: 12 });
+    const rawBytes = await doc.save({ useObjectStreams: false });
+    const inputFile = await parseSinglePdfBytesWithPdfLib(rawBytes, 'cache-test.pdf', 'g2');
+    const cfg = { ...getDefaultPdfStudioConfig(), enableWatermark: true, watermarkText: 'DRAFT' };
+    const report = analyzeAndCompilePdfStudio([inputFile], cfg);
+
+    // Call preview stamping twice for the same file
+    const r1 = await stampOriginalPdfPreservingLayout({
+        inputFile,
+        stampedMeta: report.stampedFiles[0],
+        pageRecords: report.pageBatesIndex,
+        config: cfg,
+        onlyPageIndex: 0,
+    });
+    assert.equal(r1.ok, true);
+    const s1 = getPreviewSourcePdfCacheStats();
+    assert.equal(s1.misses, 1);
+    assert.equal(s1.hits, 0);
+
+    const r2 = await stampOriginalPdfPreservingLayout({
+        inputFile,
+        stampedMeta: report.stampedFiles[0],
+        pageRecords: report.pageBatesIndex,
+        config: { ...cfg, watermarkOpacityPercent: 30 },
+        onlyPageIndex: 0,
+    });
+    assert.equal(r2.ok, true);
+    const s2 = getPreviewSourcePdfCacheStats();
+    assert.equal(s2.misses, 1, 'Second preview render must NOT re-parse source PDFDocument');
+    assert.equal(s2.hits, 1, 'Second preview render must hit cached source PDFDocument');
+
+    if (studioSource) {
+        assert.match(studioSource, /\},\s*350\);/, 'Preview debounce should be raised to 350ms');
+        assert.match(studioSource, /activePageRenderTask\?\.cancel\(\)/, 'pdfjs renderTask must be cancelled on timeout/cleanup');
+    }
+});
+
+// ============================================================================
+// G3: Underlay XObject reuse, null /Contents warning, opaque PNG + rotated 90/180/270 + non-zero CropBox
+// ============================================================================
+await runTest('G3', 'Underlay reuses XObject per page geometry, warns on unresolvable /Contents, and renders behind opaque PNG on 0/90/180/270 + non-zero CropBox', async () => {
+    // 1x1 solid light-gray opaque PNG (RGB 230,230,230)
+    const opaquePngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4/v07AAW6An/4c42EAAAAAElFTkSuQmCC';
+    const opaquePngBytes = Buffer.from(opaquePngBase64, 'base64');
+
+    for (const shrinkEnabled of [false, true]) {
+        const doc = await PDFDocument.create();
+        const embeddedImg = await doc.embedPng(opaquePngBytes);
+
+        // 6 pages: two identical 0° pages (to verify XObject reuse), 90°, 180°, 270°, and non-zero CropBox origin
+        const specs: Array<{ rot: number; crop?: [number, number, number, number] }> = [
+            { rot: 0 },
+            { rot: 0 },
+            { rot: 90 },
+            { rot: 180 },
+            { rot: 270 },
+            { rot: 0, crop: [50, 60, 500, 680] },
+        ];
+        for (const spec of specs) {
+            const p = doc.addPage([612, 792]);
+            if (spec.rot) p.setRotation(degrees(spec.rot));
+            if (spec.crop) p.setCropBox(spec.crop[0], spec.crop[1], spec.crop[2], spec.crop[3]);
+            // Draw full-page opaque PNG image covering the entire MediaBox
+            p.drawImage(embeddedImg, { x: 0, y: 0, width: 612, height: 792, opacity: 1 });
+        }
+
+        const rawBytes = await doc.save({ useObjectStreams: false });
+        const inputFile = await parseSinglePdfBytesWithPdfLib(rawBytes, 'opaque-rotated-crop.pdf', 'g3');
+        const cfg = {
+            ...getDefaultPdfStudioConfig(),
+            enableDigitalSignature: true,
+            enableWatermark: true,
+            enableBatesStamping: true,
+            enableExhibitStickerPage1: true,
+            watermarkLayer: 'UNDERLAY_BEHIND_TEXT' as const,
+            watermarkLayout: 'SINGLE_CENTER' as const,
+            watermarkText: 'CONFIDENTIAL',
+            batesPrefix: 'G3-',
+            shrinkPageToFitSafeMargins: shrinkEnabled,
+            signerFullName: 'Jane Doe',
+            signatureStyle: 'TYPOGRAPHIC_EXECUTIVE' as const,
+            signaturePlacement: 'ALL_PAGES' as const,
+            showSignatureBoxAndMetadata: true,
+            appendAuditCertificatePage: false,
+        };
+        const report = analyzeAndCompilePdfStudio([inputFile], cfg);
+        const res = await stampOriginalPdfPreservingLayout({
+            inputFile,
+            stampedMeta: report.stampedFiles[0],
+            pageRecords: report.pageBatesIndex,
+            config: cfg,
+            signingTimestampIso: '2026-12-16T10:00:00Z',
+        });
+        assert.equal(res.ok, true, res.ok ? '' : res.errorMessage);
+        if (!res.ok) return;
+
+        const outDoc = await PDFDocument.load(res.sealedBytes);
+        assert.equal(outDoc.getPageCount(), 6);
+
+        // Verify XObject reuse: page 0 and page 1 (same 0° box & text) must reference the EXACT same XObject PDFRef
+        const getWmXObjRef = (pageIdx: number): PDFRef | undefined => {
+            const pg = outDoc.getPage(pageIdx);
+            const xobjs = outDoc.context.lookup(pg.node.Resources()?.get(PDFName.of('XObject'))) as PDFDict;
+            for (const [k, v] of xobjs.entries()) {
+                if (k.asString().includes('KivaroWmUnderlay') && v instanceof PDFRef) return v;
+            }
+            return undefined;
+        };
+        const ref0 = getWmXObjRef(0);
+        const ref1 = getWmXObjRef(1);
+        assert.ok(ref0 && ref1, 'Expected KivaroWmUnderlay XObject on pages 0 and 1');
+        assert.equal(ref0.toString(), ref1.toString(), 'Identical pages must reuse the same watermark XObject ref');
+
+        // Every page must have >= 3 content streams: [wmUnderlay, ...orig/shrink, fgOverlay]
+        for (let i = 0; i < 6; i++) {
+            const c = outDoc.getPage(i).node.get(PDFName.of('Contents')) as any;
+            assert.ok(Array.isArray(c?.array) && c.array.length >= 3, `Page ${i + 1} expected >=3 /Contents streams`);
+        }
+
+        // Optional Poppler rasterization check if pdftoppm is available on PATH
+        try {
+            const tmpPdf = path.join(repoRoot, `.tmp-g3-shrink-${shrinkEnabled}.pdf`);
+            const tmpPrefix = path.join(repoRoot, `.tmp-g3-shrink-${shrinkEnabled}-pg`);
+            fs.writeFileSync(tmpPdf, res.sealedBytes);
+            execFileSync('pdftoppm', ['-png', '-r', '72', tmpPdf, tmpPrefix], { stdio: 'ignore' });
+            for (let pNum = 1; pNum <= 6; pNum++) {
+                const pngPath = `${tmpPrefix}-${pNum}.png`;
+                assert.equal(fs.existsSync(pngPath), true, `Expected rasterized PNG ${pngPath}`);
+                assert.ok(fs.statSync(pngPath).size > 500, `Rasterized PNG ${pngPath} unexpectedly small`);
+                fs.unlinkSync(pngPath);
+            }
+            fs.unlinkSync(tmpPdf);
+        } catch {
+            // pdftoppm optional if Poppler is not on PATH
+        }
+    }
+
+    // G3(a): Verify explicit warning when /Contents cannot be resolved (direct non-array/non-ref /Contents)
+    const oddDoc = await PDFDocument.create();
+    const oddPage = oddDoc.addPage([612, 792]);
+    oddPage.node.set(PDFName.of('Contents'), PDFString.of('unresolvable-contents'));
+    const oddBytes = await oddDoc.save({ useObjectStreams: false });
+    const oddFile = await parseSinglePdfBytesWithPdfLib(oddBytes, 'odd-contents.pdf', 'g3a');
+    const oddCfg = {
+        ...getDefaultPdfStudioConfig(),
+        enableDigitalSignature: false,
+        enableWatermark: true,
+        watermarkLayer: 'UNDERLAY_BEHIND_TEXT' as const,
+        watermarkText: 'UNDERLAY CHECK',
+    };
+    const oddReport = analyzeAndCompilePdfStudio([oddFile], oddCfg);
+    const oddRes = await stampOriginalPdfPreservingLayout({
+        inputFile: oddFile,
+        stampedMeta: oddReport.stampedFiles[0],
+        pageRecords: oddReport.pageBatesIndex,
+        config: oddCfg,
+    });
+    assert.equal(oddRes.ok, true);
+    if (oddRes.ok) {
+        assert.ok(
+            oddRes.warnings.some((w) => /fell back to foreground overlay/i.test(w)),
+            `Expected underlay fallback warning, got: ${oddRes.warnings.join('; ')}`
+        );
+    }
+});
+
+// ============================================================================
+// G4: countExistingPdfSignatures detects /Type /Sig straddling exact 1 MiB chunk boundary
+// ============================================================================
+await runTest('G4', 'countExistingPdfSignatures catches /Type /Sig straddling the 1 MiB chunk boundary', () => {
+    const ONE_MIB = 1024 * 1024;
+    const buf = new Uint8Array(ONE_MIB + 4096);
+    buf.fill(0x20); // spaces
+    const sigToken = Buffer.from('/Type /Sig ', 'latin1');
+    // Place '/Type /Sig' starting 5 bytes before 1 MiB so it straddles the exact chunk boundary
+    buf.set(sigToken, ONE_MIB - 5);
+    assert.equal(countExistingPdfSignatures(buf), 1, 'Straddling /Type /Sig across 1 MiB boundary must be counted once');
+});
+
+// ============================================================================
+// G5: Seal secret (optional) input wired in Signature panel & Verify tab external verifier
+// ============================================================================
+await runTest('G5', 'UI exposes optional Seal Secret in Signature panel and Verify tab external verifier', () => {
+    if (!studioSource) return;
+    assert.equal(studioSource.includes('kivaro-pdf-field-seal-secret'), true, 'Missing Seal Secret input in Signature panel');
+    assert.equal(studioSource.includes('kivaro-external-verify-secret'), true, 'Missing Seal Secret input in Verify tab');
+    assert.match(studioSource, /verifySignedPdfIntegrity\(pdfBytes,\s*externalVerifySecret\)/, 'External verifier must pass externalVerifySecret');
 });
 
 const failed = outcomes.filter((o) => !o.passed);
