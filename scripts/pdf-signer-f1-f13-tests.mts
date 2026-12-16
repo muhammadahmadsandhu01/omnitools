@@ -18,6 +18,7 @@ import {
     parseSinglePdfBytesWithPdfLib,
     compileStampedPdfBatch,
     analyzeAndCompilePdfStudio,
+    autoFixPdfSigningIssues,
     verifySignedPdfIntegrity,
     appendIncrementalSigSealToPdf,
     appendIncrementalSigSealToPdfAsync,
@@ -452,6 +453,26 @@ await runTest('F13', 'UI wording updated to Signer / Integrity Seal without impl
     assert.equal(/Digital Signer/i.test(studioSource), false, 'Found remaining "Digital Signer" in UI');
     assert.equal(/Cryptographic Signature/i.test(studioSource), false, 'Found remaining "Cryptographic Signature" in UI');
     assert.equal(/Integrity Seal/.test(studioSource), true);
+});
+
+// ============================================================================
+// F14: Compliance Defect Demo + 1-Click Auto-Fix exports cleanly (AcroForm flatten)
+// ============================================================================
+await runTest('F14', 'Compliance Defect Demo (Unverified-Discovery-Draft.pdf) stamps and seals cleanly after 1-Click Auto-Fix', async () => {
+    const scenario = getPresetPdfStudioScenario('compliance_defect_linter_demo');
+    const { nextConfig } = autoFixPdfSigningIssues(scenario.config);
+    const fixedCfg = { ...nextConfig, signingLocation: 'New York, NY' };
+    const report = analyzeAndCompilePdfStudio(scenario.files, fixedCfg);
+    const res = await stampOriginalPdfPreservingLayout({
+        inputFile: scenario.files[0],
+        stampedMeta: report.stampedFiles[0],
+        pageRecords: report.pageBatesIndex,
+        config: fixedCfg,
+    });
+    assert.equal(res.ok, true, res.ok ? '' : res.errorMessage);
+    if (!res.ok) return;
+    const verifyRes = verifySignedPdfIntegrity(res.sealedBytes);
+    assert.equal(verifyRes.isByteRangeIntactAndTamperFree, true);
 });
 
 const failed = outcomes.filter((o) => !o.passed);

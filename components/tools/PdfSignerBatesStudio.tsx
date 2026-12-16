@@ -1191,7 +1191,7 @@ export default function PdfSignerBatesStudio() {
             );
             triggerBinaryDownload(
                 new TextEncoder().encode(json),
-                'kivarotools-pdf-cryptographic-audit-certificate.json',
+                'kivarotools-pdf-integrity-audit-certificate.json',
                 'application/json;charset=utf-8'
             );
             setErrorNotice(null);
@@ -4350,15 +4350,33 @@ export default function PdfSignerBatesStudio() {
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all">
                             {isLoaded && report.stampedFiles[0]
-                                ? `SHA-256: ${report.stampedFiles[0].stampedSha256Hex} • SubFilter: ${report.signatureVerification.subFilter}`
+                                ? `SHA-256: ${
+                                      activeVerification.isByteRangeIntactAndTamperFree || activeVerification.hasEmbeddedSigDictionary
+                                          ? activeVerification.computedByteRangeSha256Hex
+                                          : 'Pending export'
+                                  } • SubFilter: ${activeVerification.subFilter}`
                                 : '0 integrity seals embedded'}
                         </div>
                     </div>
-                    <div className="text-sm font-extrabold font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
+                    <div
+                        className={`text-sm font-extrabold font-mono shrink-0 ${
+                            !isLoaded
+                                ? 'text-slate-500 dark:text-slate-400'
+                                : activeVerification.isByteRangeIntactAndTamperFree
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : activeVerification.verificationStatus === 'TAMPERED'
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                    >
                         {isLoaded
-                            ? config.enableDigitalSignature && report.signatureVerification.hasEmbeddedSigDictionary
+                            ? activeVerification.isByteRangeIntactAndTamperFree
                                 ? '✓ /ByteRange Sealed'
-                                : 'Unsigned Stamp'
+                                : activeVerification.verificationStatus === 'TAMPERED'
+                                    ? '🚨 Modified'
+                                    : activeVerification.verificationStatus === 'PENDING'
+                                        ? 'Pending Export'
+                                        : 'Unsigned Stamp'
                             : '0'}
                     </div>
                 </div>

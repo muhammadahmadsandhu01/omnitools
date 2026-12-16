@@ -638,9 +638,18 @@ export function buildCleanSamplePdfBytes(params: {
         .map((n) => `${n} 0 R`)
         .join(' ')}] /Count ${pageObjNums.length} >>`;
 
-    const acroFormPart = params.includeUnflattenedAcroForm
-        ? ' /AcroForm << /Fields [<< /T (EditableDraftField) /V (Unlocked) >>] /NeedAppearances true >>'
-        : '';
+    let acroFormPart = '';
+    if (params.includeUnflattenedAcroForm && pageObjNums.length > 0) {
+        const firstPageObjNum = pageObjNums[0];
+        const acroFieldObj = addObj(
+            `<< /Type /Annot /Subtype /Widget /FT /Tx /T (EditableDraftField) /V (Unlocked) /Rect [72 680 280 700] /P ${firstPageObjNum} 0 R /DA (/F1 10 Tf 0 g) >>`
+        );
+        objects[firstPageObjNum - 1] = objects[firstPageObjNum - 1].replace(
+            ' >>',
+            ` /Annots [${acroFieldObj} 0 R] >>`
+        );
+        acroFormPart = ` /AcroForm << /Fields [${acroFieldObj} 0 R] /NeedAppearances true /DR << /Font << /F1 ${fontHelveticaObj} 0 R >> >> >>`;
+    }
     const catalogObj = addObj(`<< /Type /Catalog /Pages ${pagesRootPlaceholder} 0 R${acroFormPart} >>`);
     const infoObj = addObj(
         `<< /Title (${escapePdfStringLiteral(params.title)}) /Author (${escapePdfStringLiteral(
@@ -2646,7 +2655,7 @@ export function exportBatchSignedZipArchive(report: ComprehensivePdfStudioReport
         data: utf8ToBytes(exportBatesProductionCsv(report)),
     });
     entries.push({
-        name: 'cryptographic-audit-certificate.json',
+        name: 'integrity-audit-certificate.json',
         data: utf8ToBytes(
             JSON.stringify(
                 {
@@ -3053,7 +3062,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
                 appendAuditCertificatePage: false,
             },
             description:
-                'Loaded Compliance & eDiscovery Defect Demo: Triggers 10 compliance alerts (Bates bottom footnote collision risk, 2-digit non-sortable padding, unflattened AcroForm fields, missing signer location, 78% opaque overlay watermark blocking text, exposed Author metadata, and missing SHA-256 Audit Certificate). Click "1-Click Auto-Fix" to remediate!',
+                'Loaded Compliance & eDiscovery Defect Demo: Triggers 11 compliance alerts (Bates bottom footnote collision risk, 2-digit non-sortable padding, unflattened AcroForm fields, missing signer location, 78% opaque overlay watermark blocking text, exposed Author metadata, and missing SHA-256 Audit Certificate). Click "1-Click Auto-Fix" to remediate!',
         };
     }
 
@@ -4596,9 +4605,21 @@ export async function stampOriginalPdfPreservingLayout(params: {
 
         if (config.flattenFormFieldsAndAnnotations && typeof onlyPageIndex !== 'number') {
             try {
-                pdfDoc.getForm().flatten();
+                const form = pdfDoc.getForm();
+                if (form.getFields().length > 0) {
+                    form.flatten();
+                }
             } catch {
-                // Document may have no AcroForm
+                // Fallback for malformed AcroForm dictionaries: strip /AcroForm from catalog so save() never crashes
+                try {
+                    const acroVal = pdfDoc.catalog.get(PDFName.of('AcroForm'));
+                    if (acroVal instanceof PDFRef) {
+                        pdfDoc.context.delete(acroVal);
+                    }
+                    pdfDoc.catalog.delete(PDFName.of('AcroForm'));
+                } catch {
+                    // Ignore if catalog has no AcroForm
+                }
             }
         }
 
@@ -5298,7 +5319,7 @@ export async function stampOriginalPdfPreservingLayout(params: {
         }
 
         const outputPageCount = pdfDoc.getPageCount();
-        const rawSaved = await pdfDoc.save({ useObjectStreams: false });
+        const rawSaved = await pdfDoc.save({ useObjectStreams: false, updateFieldAppearances: false });
 
         // Skip incremental seal for single-page preview renders
         if (typeof onlyPageIndex === 'number') {
