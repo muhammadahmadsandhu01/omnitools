@@ -6,7 +6,13 @@
  * 100% Local Browser Execution • Zero External WASM/CDN Dependencies • Official SQLite 3 Binary Format & DuckDB Analytical SQL
  */
 
-export const SQLITE_EXPLORER_ENGINE_VERSION = '2.0';
+export const SQLITE_EXPLORER_ENGINE_VERSION = '2.1';
+
+export type SampleDatabaseId =
+    | 'university_students'
+    | 'saas_ecommerce'
+    | 'finledger_forensic_demo'
+    | 'browser_mobile_artifacts';
 
 export type SqliteAffinityType = 'INTEGER' | 'TEXT' | 'REAL' | 'BLOB' | 'NUMERIC' | 'BOOLEAN' | 'JSON' | 'TIMESTAMP';
 
@@ -1670,7 +1676,7 @@ export function exportBinarySqliteDatabase(workspace: SqliteWorkspaceState): Uin
     dv.setUint32(48, 0, false); // Default page cache size
     dv.setUint32(52, 0, false); // Largest root B-tree page
     dv.setUint32(56, 1, false); // Text encoding = 1 (UTF-8)
-    dv.setUint32(60, workspace.headerInfo.userVersion || 0, false);
+    dv.setUint32(60, workspace.headerInfo?.userVersion || 0, false);
     dv.setUint32(64, 0, false); // Incremental vacuum
     dv.setUint32(68, workspace.headerInfo.applicationId || 0, false);
     dv.setUint32(92, 1, false); // Version-valid-for
@@ -2169,7 +2175,345 @@ function evaluateWhereCondition(row: Record<string, SqliteCellValue>, whereClaus
         if (op === '<=') return bothNumeric ? numLeft <= numRight : String(leftVal) <= String(rightVal);
     }
 
-    return true;
+    return false;
+}
+
+/**
+ * Validates that every leaf predicate in a WHERE or HAVING clause uses supported syntax,
+ * preventing malformed conditions from silently matching all rows.
+ */
+export function validateWhereClause(whereClause: string): string | null {
+    const raw = whereClause.trim();
+    if (!raw) return 'Empty condition after WHERE/HAVING.';
+
+    // 1. Verify balanced quotes and parentheses across the whole clause
+    let depth = 0;
+    let inSingle = false;
+    let inDouble = false;
+    let unquoted = '';
+    for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i];
+        if (inSingle) {
+            if (ch === "'" && raw[i + 1] === "'") {
+                i++;
+            } else if (ch === "'") {
+                inSingle = false;
+            }
+            continue;
+        }
+        if (inDouble) {
+            if (ch === '"' && raw[i + 1] === '"') {
+                i++;
+            } else if (ch === '"') {
+                inDouble = false;
+            }
+            continue;
+        }
+        if (ch === "'") {
+            inSingle = true;
+            unquoted += "''";
+            continue;
+        }
+        if (ch === '"') {
+            inDouble = true;
+            unquoted += '""';
+            continue;
+        }
+        if (ch === '(') depth++;
+        else if (ch === ')') {
+            depth--;
+            if (depth < 0) return `Unbalanced closing parenthesis ")" near "${raw.slice(0, 60)}".`;
+        }
+        unquoted += ch;
+    }
+    if (inSingle || inDouble) {
+        return `Unterminated string literal near "${raw.slice(0, 60)}".`;
+    }
+    if (depth !== 0) {
+        return `Unbalanced parentheses in condition near "${raw.slice(0, 60)}".`;
+    }
+
+    // 2. Reject unsupported JS/regex operators & subqueries outside string literals
+    if (/&&/.test(unquoted)) {
+        return 'Use SQL "AND" instead of "&&" in WHERE/HAVING conditions.';
+    }
+    if (/\|\|/.test(unquoted)) {
+        return 'Use SQL "OR" instead of "||" in WHERE/HAVING conditions (string concatenation || is not supported in WHERE).';
+    }
+    if (/===|!==|==|=~|~=|\s~\s|>>|<</.test(unquoted)) {
+        return `Invalid comparison operator near "${raw.slice(0, 60)}". Use SQL operators: =, !=, <>, <, <=, >, >=, LIKE, IN, BETWEEN, IS NULL.`;
+    }
+    if (/\bIN\s*\(\s*SELECT\b/i.test(unquoted) || /\(\s*SELECT\b/i.test(unquoted) || /\bEXISTS\s*\(/i.test(unquoted)) {
+        return 'Subqueries (nested SELECT / EXISTS) in WHERE are not supported yet. Try rewriting as a JOIN or running two queries.';
+    }
+    if (/^(AND|OR)\b/i.test(unquoted.trim()) || /\b(AND|OR)$/i.test(unquoted.trim())) {
+        return `Incomplete boolean condition near "${raw.slice(0, 60)}". Remove leading or trailing AND/OR.`;
+    }
+
+    // 3. Strip outer balanced parentheses
+    let clean = raw;
+    while (clean.startsWith('(') && clean.endsWith(')')) {
+        let d = 0;
+        let s = false;
+        let dbl = false;
+        let wrapsAll = true;
+        for (let i = 0; i < clean.length - 1; i++) {
+            const ch = clean[i];
+            if (s) {
+                if (ch === "'" && clean[i + 1] === "'") i++;
+                else if (ch === "'") s = false;
+                continue;
+            }
+            if (dbl) {
+                if (ch === '"' && clean[i + 1] === '"') i++;
+                else if (ch === '"') dbl = false;
+                continue;
+            }
+            if (ch === "'") s = true;
+            else if (ch === '"') dbl = true;
+            else if (ch === '(') d++;
+            else if (ch === ')') d--;
+            if (d === 0) {
+                wrapsAll = false;
+                break;
+            }
+        }
+        if (wrapsAll) clean = clean.slice(1, -1).trim();
+        else break;
+    }
+    if (!clean) return 'Empty condition inside parentheses.';
+
+    // 4. Handle top-level OR / AND
+    const orParts = splitTopLevelBoolean(clean, 'OR');
+    if (orParts.length > 1) {
+        for (const p of orParts) {
+            const err = validateWhereClause(p);
+            if (err) return err;
+        }
+        return null;
+    }
+
+    const andParts = splitTopLevelBoolean(clean, 'AND');
+    if (andParts.length > 1) {
+        for (const p of andParts) {
+            const err = validateWhereClause(p);
+            if (err) return err;
+        }
+        return null;
+    }
+
+    // 5. Handle leading NOT (...) or NOT <predicate>
+    if (/^NOT\s+/i.test(clean)) {
+        return validateWhereClause(clean.replace(/^NOT\s+/i, '').trim());
+    }
+
+    // LHS can be a column identifier (optionally quoted/table-prefixed) OR an aggregate expression for HAVING (e.g. COUNT(*), AVG(gpa))
+    const lhsPattern = '(?:(?:COUNT|SUM|AVG|MIN|MAX)\\s*\\(\\s*(?:\\*|[A-Za-z0-9_."`[\\]]+)\\s*\\)|[A-Za-z0-9_."`[\\]]+)';
+
+    if (new RegExp(`^${lhsPattern}\\s+IS\\s+(NOT\\s+)?NULL$`, 'i').test(clean)) return null;
+    if (new RegExp(`^${lhsPattern}\\s+(NOT\\s+)?IN\\s*\\(([^)]+)\\)$`, 'i').test(clean)) {
+        const inner = clean.slice(clean.indexOf('(') + 1, clean.lastIndexOf(')')).trim();
+        if (!inner) return `Empty IN () list near "${clean.slice(0, 60)}".`;
+        return null;
+    }
+    if (new RegExp(`^${lhsPattern}\\s+BETWEEN\\s+(\\S+)\\s+AND\\s+(\\S+)$`, 'i').test(clean)) return null;
+    if (new RegExp(`^${lhsPattern}\\s+(NOT\\s+)?I?LIKE\\s+'(?:''|[^'])*'$`, 'i').test(clean)) return null;
+    if (new RegExp(`^${lhsPattern}\\s+(NOT\\s+)?I?LIKE\\s+"(?:""|[^"])*"$`, 'i').test(clean)) return null;
+
+    const cmpMatch = clean.match(new RegExp(`^(${lhsPattern})\\s*(!=|<>|>=|<=|>|<|=)\\s*(.+)$`, 'i'));
+    if (cmpMatch) {
+        const rhs = cmpMatch[3].trim();
+        if (!rhs || /^[=<>!~]/.test(rhs)) {
+            return `Invalid comparison operator or missing value near "${clean.slice(0, 60)}". Use =, !=, <>, <, <=, >, or >=.`;
+        }
+        const validRhs =
+            /^'(?:''|[^'])*'$/.test(rhs) ||
+            /^"(?:""|[^"])*"$/.test(rhs) ||
+            /^-?\d+(?:\.\d+)?$/.test(rhs) ||
+            /^(?:NULL|TRUE|FALSE)$/i.test(rhs) ||
+            /^[A-Za-z_][A-Za-z0-9_."`[\]]*$/.test(rhs);
+        if (!validRhs) {
+            return `Invalid value "${rhs.slice(0, 40)}" in condition near "${clean.slice(0, 60)}".`;
+        }
+        return null;
+    }
+
+    return `Invalid or unsupported condition near "${clean.slice(0, 60)}". Supported operators: =, !=, <, <=, >, >=, LIKE, IN (...), BETWEEN a AND b, IS [NOT] NULL.`;
+}
+
+function diagnoseSqlSyntaxError(cleanSql: string): string {
+    const trimmed = cleanSql.trim();
+    const firstWord = trimmed.split(/\s+/)[0] || '';
+    const upperFirst = firstWord.toUpperCase();
+
+    const keywordTypos: Record<string, string> = {
+        SELEC: 'SELECT',
+        SELCT: 'SELECT',
+        SLECT: 'SELECT',
+        SELET: 'SELECT',
+        SELECTT: 'SELECT',
+        INSRT: 'INSERT',
+        INSER: 'INSERT',
+        UPDAT: 'UPDATE',
+        UPADTE: 'UPDATE',
+        DELET: 'DELETE',
+        DELTE: 'DELETE',
+        CREAT: 'CREATE',
+        CEATE: 'CREATE',
+        DRP: 'DROP',
+        ALTR: 'ALTER',
+        PRAGAMA: 'PRAGMA',
+        PRGMA: 'PRAGMA',
+        SUMARIZE: 'SUMMARIZE',
+        SUMMARIZ: 'SUMMARIZE',
+        DESCRIB: 'DESCRIBE',
+    };
+    if (keywordTypos[upperFirst]) {
+        return `Unknown SQL keyword "${firstWord}" — did you mean "${keywordTypos[upperFirst]}"?`;
+    }
+
+    if (/\b(FORM|FRON|FOM)\b/i.test(trimmed)) {
+        const m = trimmed.match(/\b(FORM|FRON|FOM)\b/i);
+        return `Syntax error near "${m?.[1]}" — did you mean "FROM"?`;
+    }
+    if (/\b(WHER|WHRE|WEHRE)\b/i.test(trimmed)) {
+        const m = trimmed.match(/\b(WHER|WHRE|WEHRE)\b/i);
+        return `Syntax error near "${m?.[1]}" — did you mean "WHERE"?`;
+    }
+    if (/\b(ORDR\s+BY|OERDER\s+BY)\b/i.test(trimmed)) {
+        return 'Syntax error in ORDER BY clause — check spelling of "ORDER BY".';
+    }
+    if (/\b(GROP\s+BY|GOURP\s+BY)\b/i.test(trimmed)) {
+        return 'Syntax error in GROUP BY clause — check spelling of "GROUP BY".';
+    }
+    if (/^WITH\s+/i.test(trimmed)) {
+        return 'Common Table Expressions (WITH ... AS) are not supported in the in-browser engine yet. Try running the inner SELECT directly.';
+    }
+    if (/\bUNION\b/i.test(trimmed)) {
+        return 'UNION / UNION ALL is not supported in the in-browser engine yet. Run each SELECT separately.';
+    }
+    if (/\bCASE\s+WHEN\b/i.test(trimmed)) {
+        return 'CASE WHEN expressions are not supported in the in-browser engine yet. Try filtering with WHERE or using COALESCE/IFNULL.';
+    }
+    if (/\(\s*SELECT\b/i.test(trimmed)) {
+        return 'Subqueries (nested SELECT) are not supported in the in-browser engine yet. Try rewriting as a JOIN.';
+    }
+    const joinMatches = trimmed.match(/\bJOIN\b/gi);
+    if (joinMatches && joinMatches.length > 1) {
+        return 'Chained multi-table JOINs (more than 2 tables in one query) are not supported yet. Join 2 tables at a time.';
+    }
+    if (/^SELECT\b/i.test(trimmed) && /\bFROM\s*$/i.test(trimmed)) {
+        return 'Missing table name after FROM. Example: SELECT * FROM table_name LIMIT 50;';
+    }
+    if (/^SELECT\b/i.test(trimmed) && /\bWHERE\s*$/i.test(trimmed)) {
+        return 'Missing condition after WHERE. Example: WHERE id = 1';
+    }
+
+    return `Unsupported or malformed SQL syntax near "${trimmed.slice(0, 72)}". Supported: SELECT, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT/OFFSET, INSERT, UPDATE, DELETE, CREATE/DROP/ALTER TABLE, PRAGMA, SUMMARIZE, DESCRIBE, EXPLAIN.`;
+}
+
+function evaluateConstantExpression(
+    rawExpr: string,
+    workspace: SqliteWorkspaceState
+): { ok: true; value: SqliteCellValue } | { ok: false } {
+    const expr = rawExpr.trim();
+    if (/^sqlite_version\s*\(\s*\)$/i.test(expr)) {
+        return { ok: true, value: workspace.headerInfo.sqliteVersionString };
+    }
+    if (/^NULL$/i.test(expr)) return { ok: true, value: null };
+    if (/^TRUE$/i.test(expr)) return { ok: true, value: 1 };
+    if (/^FALSE$/i.test(expr)) return { ok: true, value: 0 };
+    if (/^'(?:''|[^'])*'$/.test(expr)) {
+        return { ok: true, value: expr.slice(1, -1).replace(/''/g, "'") };
+    }
+    if (/^-?\d+(?:\.\d+)?$/.test(expr)) {
+        return { ok: true, value: Number(expr) };
+    }
+    if (/^[\d\s.+\-*/%()]+$/.test(expr) && /\d/.test(expr)) {
+        try {
+            const tokens = expr.match(/\d+(?:\.\d+)?|[+\-*/%()]/g);
+            if (!tokens || tokens.join('') !== expr.replace(/\s+/g, '')) return { ok: false };
+            let idx = 0;
+            let divByZero = false;
+            const parseExpr = (): number => {
+                let left = parseTerm();
+                while (tokens[idx] === '+' || tokens[idx] === '-') {
+                    const op = tokens[idx++];
+                    const right = parseTerm();
+                    left = op === '+' ? left + right : left - right;
+                }
+                return left;
+            };
+            const parseTerm = (): number => {
+                let left = parseFactor();
+                while (tokens[idx] === '*' || tokens[idx] === '/' || tokens[idx] === '%') {
+                    const op = tokens[idx++];
+                    const right = parseFactor();
+                    if (op === '*') left = left * right;
+                    else if (op === '/') {
+                        if (right === 0) {
+                            divByZero = true;
+                            left = NaN;
+                        } else {
+                            left = left / right;
+                        }
+                    } else {
+                        if (right === 0) {
+                            divByZero = true;
+                            left = NaN;
+                        } else {
+                            left = left % right;
+                        }
+                    }
+                }
+                return left;
+            };
+            const parseFactor = (): number => {
+                if (tokens[idx] === '-') {
+                    idx++;
+                    return -parseFactor();
+                }
+                if (tokens[idx] === '+') {
+                    idx++;
+                    return parseFactor();
+                }
+                if (tokens[idx] === '(') {
+                    idx++;
+                    const val = parseExpr();
+                    if (tokens[idx] !== ')') throw new Error('Unbalanced parens');
+                    idx++;
+                    return val;
+                }
+                const num = Number(tokens[idx++]);
+                if (Number.isNaN(num)) throw new Error('NaN');
+                return num;
+            };
+            const res = parseExpr();
+            if (idx === tokens.length) {
+                if (divByZero) return { ok: true, value: null };
+                if (Number.isFinite(res)) return { ok: true, value: Number(res.toFixed(6)) };
+            }
+        } catch {
+            return { ok: false };
+        }
+    }
+    const fnMatch = expr.match(/^(UPPER|LOWER|LENGTH|ABS|ROUND)\s*\(\s*([^)]+)\s*\)$/i);
+    if (fnMatch) {
+        const fn = fnMatch[1].toUpperCase();
+        const argParts = fnMatch[2].split(',').map((a) => a.trim());
+        const arg0 = evaluateConstantExpression(argParts[0], workspace);
+        if (!arg0.ok) return { ok: false };
+        const v = arg0.value;
+        if (fn === 'UPPER') return { ok: true, value: v !== null ? String(v).toUpperCase() : null };
+        if (fn === 'LOWER') return { ok: true, value: v !== null ? String(v).toLowerCase() : null };
+        if (fn === 'LENGTH') return { ok: true, value: v !== null ? String(v).length : null };
+        if (fn === 'ABS') return { ok: true, value: v !== null ? Math.abs(Number(v)) : null };
+        if (fn === 'ROUND') {
+            const dec = parseInt(argParts[1] || '0', 10) || 0;
+            return { ok: true, value: v !== null ? Number(Number(v).toFixed(dec)) : null };
+        }
+    }
+    return { ok: false };
 }
 
 /**
@@ -2310,6 +2654,101 @@ export function executeSqlQuery(
                 rowsAffected: 0,
                 isMutation: false,
                 explainPlan: [`PRAGMA table_info(${tbl.name})`],
+                usedIndexName: null,
+                scanStrategy: 'METADATA_PRAGMA',
+                error: null,
+            },
+            updatedWorkspace: workspace,
+        };
+    }
+
+    // 2b. PRAGMA foreign_key_list(table), PRAGMA table_list, PRAGMA database_list
+    const fkListMatch = cleanSql.match(/^PRAGMA\s+foreign_key_list\s*\(\s*['"`\[]?([A-Za-z0-9_]+)['"`\]]?\s*\)$/i);
+    if (fkListMatch) {
+        const tName = fkListMatch[1];
+        const tbl = workspace.tables.find((t) => t.name.toLowerCase() === tName.toLowerCase());
+        if (!tbl) {
+            return {
+                result: {
+                    sql: rawSql,
+                    executionTimeMs: elapsed(),
+                    columns: [],
+                    rows: [],
+                    rowsAffected: 0,
+                    isMutation: false,
+                    explainPlan: [],
+                    usedIndexName: null,
+                    scanStrategy: 'METADATA_PRAGMA',
+                    error: `Table "${tName}" not found.`,
+                },
+                updatedWorkspace: workspace,
+            };
+        }
+        const fks = discoverAllForeignKeys(workspace).filter(
+            (fk) => fk.fromTable.toLowerCase() === tbl.name.toLowerCase()
+        );
+        const fkRows: Record<string, SqliteCellValue>[] = fks.map((fk, idx) => ({
+            id: idx,
+            seq: 0,
+            table: fk.toTable,
+            from: fk.fromColumn,
+            to: fk.toColumn,
+            on_update: 'NO ACTION',
+            on_delete: 'NO ACTION',
+            match: 'NONE',
+        }));
+        return {
+            result: {
+                sql: rawSql,
+                executionTimeMs: elapsed(),
+                columns: ['id', 'seq', 'table', 'from', 'to', 'on_update', 'on_delete', 'match'],
+                rows: fkRows,
+                rowsAffected: 0,
+                isMutation: false,
+                explainPlan: [`PRAGMA foreign_key_list(${tbl.name})`],
+                usedIndexName: null,
+                scanStrategy: 'METADATA_PRAGMA',
+                error: null,
+            },
+            updatedWorkspace: workspace,
+        };
+    }
+
+    if (/^PRAGMA\s+table_list$/i.test(cleanSql)) {
+        return {
+            result: {
+                sql: rawSql,
+                executionTimeMs: elapsed(),
+                columns: ['schema', 'name', 'type', 'ncol', 'wr', 'strict'],
+                rows: workspace.tables.map((t) => ({
+                    schema: 'main',
+                    name: t.name,
+                    type: t.type || 'table',
+                    ncol: t.columns.length,
+                    wr: 0,
+                    strict: 0,
+                })),
+                rowsAffected: 0,
+                isMutation: false,
+                explainPlan: ['PRAGMA table_list'],
+                usedIndexName: null,
+                scanStrategy: 'METADATA_PRAGMA',
+                error: null,
+            },
+            updatedWorkspace: workspace,
+        };
+    }
+
+    if (/^PRAGMA\s+database_list$/i.test(cleanSql)) {
+        return {
+            result: {
+                sql: rawSql,
+                executionTimeMs: elapsed(),
+                columns: ['seq', 'name', 'file'],
+                rows: [{ seq: 0, name: 'main', file: workspace.fileName || '' }],
+                rowsAffected: 0,
+                isMutation: false,
+                explainPlan: ['PRAGMA database_list'],
                 usedIndexName: null,
                 scanStrategy: 'METADATA_PRAGMA',
                 error: null,
@@ -2681,6 +3120,24 @@ export function executeSqlQuery(
         };
     }
 
+    if (/^(?:DELETE\s+FROM|UPDATE)\b[\s\S]*\bWHERE\s*$/i.test(effectiveSql)) {
+        return {
+            result: {
+                sql: rawSql,
+                executionTimeMs: elapsed(),
+                columns: [],
+                rows: [],
+                rowsAffected: 0,
+                isMutation: true,
+                explainPlan: [],
+                usedIndexName: null,
+                scanStrategy: 'DML_DDL_MUTATION',
+                error: 'Empty condition after WHERE. Provide a valid predicate (e.g. WHERE id = 1).',
+            },
+            updatedWorkspace: workspace,
+        };
+    }
+
     const deleteMatch = effectiveSql.match(
         /^DELETE\s+FROM\s+(?:"([^"]+)"|`([^`]+)`|([A-Za-z0-9_]+))(?:\s+WHERE\s+([\s\S]+))?$/i
     );
@@ -2704,6 +3161,26 @@ export function executeSqlQuery(
                 },
                 updatedWorkspace: workspace,
             };
+        }
+        if (whereExpr) {
+            const whereErr = validateWhereClause(whereExpr);
+            if (whereErr) {
+                return {
+                    result: {
+                        sql: rawSql,
+                        executionTimeMs: elapsed(),
+                        columns: [],
+                        rows: [],
+                        rowsAffected: 0,
+                        isMutation: true,
+                        explainPlan: [],
+                        usedIndexName: null,
+                        scanStrategy: 'DML_DDL_MUTATION',
+                        error: whereErr,
+                    },
+                    updatedWorkspace: workspace,
+                };
+            }
         }
         const keptRows = whereExpr ? tbl.rows.filter((r) => !evaluateWhereCondition(r, whereExpr)) : [];
         const deletedCount = tbl.rows.length - keptRows.length;
@@ -2765,6 +3242,26 @@ export function executeSqlQuery(
             return { col, val };
         });
 
+        if (whereExpr) {
+            const whereErr = validateWhereClause(whereExpr);
+            if (whereErr) {
+                return {
+                    result: {
+                        sql: rawSql,
+                        executionTimeMs: elapsed(),
+                        columns: [],
+                        rows: [],
+                        rowsAffected: 0,
+                        isMutation: true,
+                        explainPlan: [],
+                        usedIndexName: null,
+                        scanStrategy: 'DML_DDL_MUTATION',
+                        error: whereErr,
+                    },
+                    updatedWorkspace: workspace,
+                };
+            }
+        }
         let updatedCount = 0;
         const updatedRows = tbl.rows.map((r) => {
             if (!whereExpr || evaluateWhereCondition(r, whereExpr)) {
@@ -2795,34 +3292,106 @@ export function executeSqlQuery(
         };
     }
 
+    if (/^SELECT\b/i.test(effectiveSql)) {
+        const unquotedSelect = effectiveSql.replace(/'(?:''|[^'])*'/g, "''").replace(/"(?:""|[^"])*"/g, '""');
+        if (/\bUNION\b/i.test(unquotedSelect)) {
+            return {
+                result: {
+                    sql: rawSql,
+                    executionTimeMs: elapsed(),
+                    columns: [],
+                    rows: [],
+                    rowsAffected: 0,
+                    isMutation: false,
+                    explainPlan: [],
+                    usedIndexName: null,
+                    scanStrategy: 'METADATA_PRAGMA',
+                    error: 'UNION / UNION ALL is not supported in the in-browser engine yet. Run each SELECT separately.',
+                },
+                updatedWorkspace: workspace,
+            };
+        }
+        if (/\bCASE\s+WHEN\b/i.test(unquotedSelect)) {
+            return {
+                result: {
+                    sql: rawSql,
+                    executionTimeMs: elapsed(),
+                    columns: [],
+                    rows: [],
+                    rowsAffected: 0,
+                    isMutation: false,
+                    explainPlan: [],
+                    usedIndexName: null,
+                    scanStrategy: 'METADATA_PRAGMA',
+                    error: 'CASE WHEN expressions are not supported in the in-browser engine yet. Try filtering with WHERE or using COALESCE/IFNULL.',
+                },
+                updatedWorkspace: workspace,
+            };
+        }
+        if (/\bOVER\s*\(/i.test(unquotedSelect)) {
+            return {
+                result: {
+                    sql: rawSql,
+                    executionTimeMs: elapsed(),
+                    columns: [],
+                    rows: [],
+                    rowsAffected: 0,
+                    isMutation: false,
+                    explainPlan: [],
+                    usedIndexName: null,
+                    scanStrategy: 'METADATA_PRAGMA',
+                    error: 'Window functions (OVER (...)) are not supported in the in-browser engine yet. Try GROUP BY or ORDER BY.',
+                },
+                updatedWorkspace: workspace,
+            };
+        }
+    }
+
     // 7. Standard SQLite & DuckDB SELECT Query Parser & Executor
     const selectRegex =
         /^SELECT\s+(DISTINCT\s+)?([\s\S]+?)\s+FROM\s+([^\s,;]+)(?:\s+(?:AS\s+)?([A-Za-z0-9_]+))?(?:\s+(?:INNER\s+|LEFT\s+(?:OUTER\s+)?|CROSS\s+)?JOIN\s+([^\s]+)(?:\s+(?:AS\s+)?([A-Za-z0-9_]+))?\s+ON\s+([^\s]+)\s*=\s*([^\s]+))?(?:\s+WHERE\s+([\s\S]+?))?(?:\s+GROUP\s+BY\s+([\s\S]+?))?(?:\s+HAVING\s+([\s\S]+?))?(?:\s+ORDER\s+BY\s+([\s\S]+?))?(?:\s+LIMIT\s+(\d+)(?:\s+OFFSET\s+(\d+))?)?$/i;
 
     const selMatch = effectiveSql.match(selectRegex);
     if (!selMatch) {
-        // Handle SELECT without FROM (e.g., SELECT sqlite_version(), 1 + 1)
-        if (/^SELECT\s+/i.test(effectiveSql)) {
-            return {
-                result: {
-                    sql: rawSql,
-                    executionTimeMs: elapsed(),
-                    columns: ['sqlite_version', 'engine'],
-                    rows: [
-                        {
-                            sqlite_version: workspace.headerInfo.sqliteVersionString,
-                            engine: 'KivaroTools Client-Side SQLite 3 + DuckDB Analytical Engine v2.0',
-                        },
-                    ],
-                    rowsAffected: 0,
-                    isMutation: false,
-                    explainPlan: ['SCAN CONSTANT ROW'],
-                    usedIndexName: null,
-                    scanStrategy: 'METADATA_PRAGMA',
-                    error: null,
-                },
-                updatedWorkspace: workspace,
-            };
+        // Only evaluate genuine constant SELECT without FROM (e.g. SELECT sqlite_version(), SELECT 1 + 1 AS total)
+        if (/^SELECT\s+/i.test(effectiveSql) && !/\b(FROM|FORM|FRON|FOM|JOIN|WHERE|WHER|GROUP|ORDER|UNION|CASE)\b/i.test(effectiveSql)) {
+            const constListRaw = effectiveSql.replace(/^SELECT\s+/i, '').trim();
+            const constItems = constListRaw
+                .split(/,(?=(?:[^()]*\([^()]*\))*[^()]*$)/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+            const rowObj: Record<string, SqliteCellValue> = {};
+            const cols: string[] = [];
+            let allValid = constItems.length > 0;
+            for (const item of constItems) {
+                const aliasMatch = item.match(/^([\s\S]+?)\s+AS\s+(?:"([^"]+)"|([A-Za-z0-9_]+))$/i);
+                const exprStr = aliasMatch ? aliasMatch[1].trim() : item;
+                const colLabel = aliasMatch ? aliasMatch[2] || aliasMatch[3] : exprStr;
+                const evalRes = evaluateConstantExpression(exprStr, workspace);
+                if (!evalRes.ok) {
+                    allValid = false;
+                    break;
+                }
+                cols.push(colLabel);
+                rowObj[colLabel] = evalRes.value;
+            }
+            if (allValid) {
+                return {
+                    result: {
+                        sql: rawSql,
+                        executionTimeMs: elapsed(),
+                        columns: cols,
+                        rows: [rowObj],
+                        rowsAffected: 0,
+                        isMutation: false,
+                        explainPlan: ['SCAN CONSTANT ROW'],
+                        usedIndexName: null,
+                        scanStrategy: 'METADATA_PRAGMA',
+                        error: null,
+                    },
+                    updatedWorkspace: workspace,
+                };
+            }
         }
         return {
             result: {
@@ -2835,7 +3404,7 @@ export function executeSqlQuery(
                 explainPlan: [],
                 usedIndexName: null,
                 scanStrategy: 'FULL_TABLE_SCAN',
-                error: `Unsupported or malformed SQL syntax: "${cleanSql.slice(0, 80)}"`,
+                error: diagnoseSqlSyntaxError(effectiveSql),
             },
             updatedWorkspace: workspace,
         };
@@ -2977,8 +3546,26 @@ export function executeSqlQuery(
         };
     }
 
-    // Apply WHERE filter
+    // Validate & apply WHERE filter
     if (whereClause) {
+        const whereErr = validateWhereClause(whereClause);
+        if (whereErr) {
+            return {
+                result: {
+                    sql: rawSql,
+                    executionTimeMs: elapsed(),
+                    columns: [],
+                    rows: [],
+                    rowsAffected: 0,
+                    isMutation: false,
+                    explainPlan: [],
+                    usedIndexName: null,
+                    scanStrategy: 'FULL_TABLE_SCAN',
+                    error: whereErr,
+                },
+                updatedWorkspace: workspace,
+            };
+        }
         workingRows = workingRows.filter((r) => evaluateWhereCondition(r, whereClause));
     }
 
@@ -3079,6 +3666,24 @@ export function executeSqlQuery(
         }
 
         if (havingClause) {
+            const havingErr = validateWhereClause(havingClause);
+            if (havingErr) {
+                return {
+                    result: {
+                        sql: rawSql,
+                        executionTimeMs: elapsed(),
+                        columns: [],
+                        rows: [],
+                        rowsAffected: 0,
+                        isMutation: false,
+                        explainPlan: [],
+                        usedIndexName: null,
+                        scanStrategy: 'FULL_TABLE_SCAN',
+                        error: havingErr,
+                    },
+                    updatedWorkspace: workspace,
+                };
+            }
             projectedRows = projectedRows.filter((r) => evaluateWhereCondition(r, havingClause));
         }
     } else {
@@ -3807,12 +4412,35 @@ export function compareSqliteDatabases(
             .map((c) => `${c.name} (${baseColMap.get(c.name)!.rawType} -> ${c.rawType})`);
 
         const rowDelta = compTbl.rows.length - baseTbl.rows.length;
+        let hasCellDiff = false;
+        if (rowDelta === 0 && addedColumns.length === 0 && removedColumns.length === 0) {
+            const commonCols = compTbl.columns.map((c) => c.name);
+            for (let rIdx = 0; rIdx < compTbl.rows.length; rIdx++) {
+                const rBase = baseTbl.rows[rIdx];
+                const rComp = compTbl.rows[rIdx];
+                for (const colName of commonCols) {
+                    const v1 = rBase[colName];
+                    const v2 = rComp[colName];
+                    if (v1 instanceof Uint8Array && v2 instanceof Uint8Array) {
+                        if (v1.length !== v2.length || v1.some((b, k) => b !== v2[k])) {
+                            hasCellDiff = true;
+                            break;
+                        }
+                    } else if (v1 !== v2) {
+                        hasCellDiff = true;
+                        break;
+                    }
+                }
+                if (hasCellDiff) break;
+            }
+        }
 
         if (
             addedColumns.length > 0 ||
             removedColumns.length > 0 ||
             typeChangedColumns.length > 0 ||
-            rowDelta !== 0
+            rowDelta !== 0 ||
+            hasCellDiff
         ) {
             modifiedTables.push({
                 tableName: compTbl.name,
@@ -4205,6 +4833,49 @@ export function exportDatabaseCsv(
     return (includeUtf8Bom ? '\uFEFF' : '') + [headerLine, ...bodyLines].join('\r\n');
 }
 
+export function exportDatabaseJson(
+    rows: Record<string, SqliteCellValue>[],
+    columns: string[],
+    pretty = true
+): string {
+    const serialized = rows.map((row) => {
+        const obj: Record<string, string | number | boolean | null> = {};
+        const keys = columns.length > 0 ? columns : Object.keys(row);
+        for (const k of keys) {
+            const v = row[k];
+            if (v instanceof Uint8Array) {
+                obj[k] = '0x' + Array.from(v).map((b) => b.toString(16).padStart(2, '0')).join('');
+            } else if (v === undefined) {
+                obj[k] = null;
+            } else {
+                obj[k] = v;
+            }
+        }
+        return obj;
+    });
+    return JSON.stringify(serialized, null, pretty ? 2 : 0);
+}
+
+export function exportDatabaseMarkdown(
+    rows: Record<string, SqliteCellValue>[],
+    columns: string[],
+    maxRows = 100
+): string {
+    const cols = columns.length > 0 ? columns : rows[0] ? Object.keys(rows[0]) : [];
+    if (cols.length === 0) return '';
+    const esc = (v: SqliteCellValue | undefined): string => {
+        if (v === null || v === undefined) return 'NULL';
+        if (v instanceof Uint8Array) {
+            return '0x' + Array.from(v.slice(0, 16)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        }
+        return String(v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+    };
+    const header = `| ${cols.map(esc).join(' | ')} |`;
+    const sep = `| ${cols.map(() => '---').join(' | ')} |`;
+    const body = rows.slice(0, maxRows).map((r) => `| ${cols.map((c) => esc(r[c])).join(' | ')} |`);
+    return [header, sep, ...body].join('\n');
+}
+
 export function exportDatabaseXlsx(workspace: SqliteWorkspaceState): Uint8Array {
     const xmlEscape = (str: string): string =>
         str
@@ -4442,8 +5113,198 @@ export function compileAllDatabaseDeliverables(workspace: SqliteWorkspaceState):
 // ============================================================================
 
 export function generateSampleDatabase(
-    sampleId: 'saas_ecommerce' | 'finledger_forensic_demo' | 'browser_mobile_artifacts'
+    sampleId: SampleDatabaseId
 ): SqliteWorkspaceState {
+    if (sampleId === 'university_students') {
+        const studentNames = [
+            'Amina Tariq', 'Liam OConnor', 'Priya Patel', 'Noah Kim', 'Sofia Rossi', 'Ethan Brooks',
+            'Zara Hassan', 'Lucas Meyer', 'Maya Lin', 'Daniel Carter', 'Hana Sato', 'Omar Farooq',
+            'Chloe Bennett', 'Arjun Mehta', 'Elena Morales', 'Benji Wright', 'Fatima Noor', 'Samir Haddad',
+            'Grace Foster', 'Mateo Silva', 'Aisha Khan', 'Oliver Grant', 'Nadia Ivanova', 'Caleb Ross',
+            'Yuki Tanaka', 'Bilal Siddiqui', 'Hannah Weber', 'Diego Alvarez', 'Leila Mansour', 'Owen Hughes',
+            'Ananya Rao', 'Felix Bauer', 'Sana Malik', 'Ryan Cooper', 'Mei Zhou', 'Kieran Murphy',
+        ];
+        const majors = ['Computer Science', 'Data Science', 'Software Engineering', 'Mathematics', 'Cybersecurity', 'AI Systems'];
+        const studentRows = studentNames.map((fullName, idx) => {
+            const id = 1001 + idx;
+            const slug = fullName.toLowerCase().replace(/[^a-z]+/g, '.');
+            const major = majors[idx % majors.length];
+            const year = (idx % 4) + 1;
+            const gpa = Number((2.65 + ((idx * 17) % 135) / 100).toFixed(2));
+            return {
+                id,
+                full_name: fullName,
+                email: `${slug}@campus.edu`,
+                major,
+                year_level: year,
+                gpa: Math.min(4.0, gpa),
+            };
+        });
+        const courseRows = [
+            { id: 1, code: 'CS101', title: 'Intro to Programming', department: 'Computer Science', credits: 4 },
+            { id: 2, code: 'CS102', title: 'Data Structures & Algorithms', department: 'Computer Science', credits: 4 },
+            { id: 3, code: 'DB201', title: 'Relational Databases & SQL', department: 'Data Science', credits: 3 },
+            { id: 4, code: 'MATH110', title: 'Discrete Mathematics', department: 'Mathematics', credits: 3 },
+            { id: 5, code: 'SEC105', title: 'Web Security Fundamentals', department: 'Cybersecurity', credits: 3 },
+            { id: 6, code: 'AI210', title: 'Applied Machine Learning', department: 'AI Systems', credits: 4 },
+        ];
+        const grades = ['A', 'A-', 'B+', 'B', 'A', 'B-', 'A-', 'C+'];
+        const enrollmentRows = studentRows.slice(0, 36).map((s, idx) => ({
+            id: 501 + idx,
+            student_id: s.id,
+            course_id: (idx % courseRows.length) + 1,
+            semester: idx % 2 === 0 ? 'Fall 2026' : 'Spring 2026',
+            score: 70 + ((idx * 7) % 30),
+            grade: grades[idx % grades.length],
+        }));
+
+        const baseState: SqliteWorkspaceState = {
+            fileName: 'university_campus_demo.sqlite',
+            engineFormat: 'SQLITE3_BINARY',
+            fileByteSize: 20480,
+            sha256Hex: '',
+            headerInfo: {
+                isValidSqlite3Header: true,
+                magicHeaderString: 'SQLite format 3\\0',
+                pageSize: 4096,
+                writeFormatVersion: 2,
+                readFormatVersion: 2,
+                reservedBytesPerPage: 0,
+                maxEmbeddedPayloadFraction: 64,
+                minEmbeddedPayloadFraction: 32,
+                leafPayloadFraction: 32,
+                fileChangeCounter: 8,
+                databaseSizeInPages: 5,
+                firstFreelistTrunkPage: 0,
+                totalFreelistPages: 0,
+                schemaCookie: 3,
+                schemaFormatNumber: 4,
+                defaultPageCacheSize: 2000,
+                largestRootBTreePage: 0,
+                textEncodingCode: 1,
+                textEncodingLabel: 'UTF-8',
+                userVersion: 2026,
+                incrementalVacuumMode: 0,
+                applicationId: 0x4b495652,
+                versionValidFor: 8,
+                sqliteVersionNumber: 3046001,
+                sqliteVersionString: '3.46.1',
+            },
+            pageMap: [],
+            recoveredArtifacts: [],
+            walSummary: null,
+            activeTableName: 'students',
+            activeSqlQuery: 'SELECT * FROM students LIMIT 100;',
+            piiScrubbedCount: 1,
+            tables: [
+                {
+                    name: 'students',
+                    type: 'table',
+                    rootPage: 2,
+                    createSql:
+                        'CREATE TABLE "students" ("id" INTEGER PRIMARY KEY, "full_name" TEXT NOT NULL, "email" TEXT NOT NULL, "major" TEXT NOT NULL, "year_level" INTEGER NOT NULL, "gpa" REAL NOT NULL)',
+                    withoutRowId: false,
+                    strictMode: true,
+                    columns: [
+                        { name: 'id', rawType: 'INTEGER', affinity: 'INTEGER', notNull: true, isPrimaryKey: true, isAutoIncrement: true, isUnique: true, defaultValue: null },
+                        { name: 'full_name', rawType: 'TEXT', affinity: 'TEXT', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'email', rawType: 'TEXT', affinity: 'TEXT', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: true, defaultValue: null },
+                        { name: 'major', rawType: 'TEXT', affinity: 'TEXT', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'year_level', rawType: 'INTEGER', affinity: 'INTEGER', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'gpa', rawType: 'REAL', affinity: 'REAL', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                    ],
+                    foreignKeys: [],
+                    indexes: [],
+                    rows: studentRows,
+                },
+                {
+                    name: 'courses',
+                    type: 'table',
+                    rootPage: 3,
+                    createSql:
+                        'CREATE TABLE "courses" ("id" INTEGER PRIMARY KEY, "code" TEXT NOT NULL, "title" TEXT NOT NULL, "department" TEXT NOT NULL, "credits" INTEGER NOT NULL)',
+                    withoutRowId: false,
+                    strictMode: true,
+                    columns: [
+                        { name: 'id', rawType: 'INTEGER', affinity: 'INTEGER', notNull: true, isPrimaryKey: true, isAutoIncrement: true, isUnique: true, defaultValue: null },
+                        { name: 'code', rawType: 'TEXT', affinity: 'TEXT', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: true, defaultValue: null },
+                        { name: 'title', rawType: 'TEXT', affinity: 'TEXT', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'department', rawType: 'TEXT', affinity: 'TEXT', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'credits', rawType: 'INTEGER', affinity: 'INTEGER', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                    ],
+                    foreignKeys: [],
+                    indexes: [],
+                    rows: courseRows,
+                },
+                {
+                    name: 'enrollments',
+                    type: 'table',
+                    rootPage: 4,
+                    createSql:
+                        'CREATE TABLE "enrollments" ("id" INTEGER PRIMARY KEY, "student_id" INTEGER NOT NULL REFERENCES students(id), "course_id" INTEGER NOT NULL REFERENCES courses(id), "semester" TEXT NOT NULL, "score" INTEGER NOT NULL, "grade" TEXT NOT NULL)',
+                    withoutRowId: false,
+                    strictMode: true,
+                    columns: [
+                        { name: 'id', rawType: 'INTEGER', affinity: 'INTEGER', notNull: true, isPrimaryKey: true, isAutoIncrement: true, isUnique: true, defaultValue: null },
+                        { name: 'student_id', rawType: 'INTEGER', affinity: 'INTEGER', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'course_id', rawType: 'INTEGER', affinity: 'INTEGER', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'semester', rawType: 'TEXT', affinity: 'TEXT', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'score', rawType: 'INTEGER', affinity: 'INTEGER', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                        { name: 'grade', rawType: 'TEXT', affinity: 'TEXT', notNull: true, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                    ],
+                    foreignKeys: [
+                        {
+                            id: 'fk_enrollments_student_id',
+                            fromTable: 'enrollments',
+                            fromColumn: 'student_id',
+                            toTable: 'students',
+                            toColumn: 'id',
+                            onDelete: 'CASCADE',
+                            onUpdate: 'NO ACTION',
+                            isImplicitInferred: false,
+                        },
+                        {
+                            id: 'fk_enrollments_course_id',
+                            fromTable: 'enrollments',
+                            fromColumn: 'course_id',
+                            toTable: 'courses',
+                            toColumn: 'id',
+                            onDelete: 'CASCADE',
+                            onUpdate: 'NO ACTION',
+                            isImplicitInferred: false,
+                        },
+                    ],
+                    indexes: [
+                        {
+                            name: 'idx_enrollments_student_id',
+                            tableName: 'enrollments',
+                            columns: ['student_id'],
+                            isUnique: false,
+                            rootPage: 10,
+                            sql: 'CREATE INDEX idx_enrollments_student_id ON enrollments(student_id);',
+                        },
+                        {
+                            name: 'idx_enrollments_course_id',
+                            tableName: 'enrollments',
+                            columns: ['course_id'],
+                            isUnique: false,
+                            rootPage: 11,
+                            sql: 'CREATE INDEX idx_enrollments_course_id ON enrollments(course_id);',
+                        },
+                    ],
+                    rows: enrollmentRows,
+                },
+            ],
+        };
+        const binBytes = exportBinarySqliteDatabase(baseState);
+        const parsed = parseBinarySqlite3(binBytes, baseState.fileName);
+        return {
+            ...parsed,
+            activeTableName: 'students',
+            activeSqlQuery: baseState.activeSqlQuery,
+            piiScrubbedCount: 1,
+        };
+    }
     if (sampleId === 'saas_ecommerce') {
         const baseState: SqliteWorkspaceState = {
             fileName: 'cloudscale_saas_prod.sqlite',

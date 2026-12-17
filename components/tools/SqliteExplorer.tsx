@@ -30,6 +30,12 @@ import {
     Table as TableIcon,
     Sparkles,
     X,
+    ChevronLeft,
+    ChevronRight,
+    Clock,
+    Maximize2,
+    FileJson,
+    Columns3,
 } from 'lucide-react';
 
 import {
@@ -45,8 +51,11 @@ import {
     compareSqliteDatabases,
     compileAllDatabaseDeliverables,
     exportDatabaseCsv,
+    exportDatabaseJson,
+    exportDatabaseMarkdown,
     exportDatabaseXlsx,
     generateSampleDatabase,
+    type SampleDatabaseId,
     type SqliteCellValue,
     type SqliteTableRecord,
     type SqliteWorkspaceState,
@@ -61,64 +70,55 @@ type SqliteWorkbenchTab =
     | 'export_diff';
 
 const SAMPLE_DATABASES: {
-    id: 'saas_ecommerce' | 'finledger_forensic_demo' | 'browser_mobile_artifacts';
+    id: SampleDatabaseId;
     shortTitle: string;
+    badge: string;
     subtitle: string;
 }[] = [
         {
+            id: 'university_students',
+            shortTitle: 'Campus DB',
+            badge: 'Beginner',
+            subtitle: '36 students, 6 courses & 36 enrollments — clean schema for learning SQL, JOINs & pagination.',
+        },
+        {
             id: 'saas_ecommerce',
             shortTitle: 'SaaS Prod',
+            badge: 'Relational',
             subtitle: '3 relational tables (organizations, users, orders), 12 rows, 2 unindexed FKs (76/100 → 100/100 via Auto-Optimize).',
         },
         {
             id: 'finledger_forensic_demo',
             shortTitle: 'Forensic DB',
+            badge: 'Forensics',
             subtitle: 'Contains 2 deleted offshore wire rows in freelist space, orphaned FK row & live PII to test 1-Click Fix.',
         },
         {
             id: 'browser_mobile_artifacts',
             shortTitle: 'Chrome / iOS',
+            badge: 'Timestamps',
             subtitle: 'WebKit 1601 microsecond timestamps & Apple CoreData 2001 nanosecond timestamps.',
         },
     ];
 
-const PRESET_SQL_QUERIES: { label: string; sql: string; description: string }[] = [
-    {
-        label: 'JOIN & Spend',
-        sql: 'SELECT u.id, u.full_name, u.plan_tier, COUNT(o.id) AS total_orders, SUM(o.amount_usd) AS lifetime_spend_usd FROM users u LEFT JOIN orders o ON u.id = o.user_id GROUP BY u.id ORDER BY lifetime_spend_usd DESC;',
-        description: 'Joins users and orders with GROUP BY aggregation',
-    },
-    {
-        label: 'SUMMARIZE',
-        sql: 'SUMMARIZE orders;',
-        description: 'Runs DuckDB columnar statistical profiler on orders',
-    },
-    {
-        label: 'EXCLUDE col',
-        sql: "SELECT * EXCLUDE (metadata_json) FROM orders WHERE status = 'PAID' ORDER BY amount_usd DESC;",
-        description: 'Uses DuckDB EXCLUDE projection to omit bulky JSON column',
-    },
-    {
-        label: 'EXPLAIN PLAN',
-        sql: 'EXPLAIN QUERY PLAN SELECT * FROM orders WHERE user_id = 101;',
-        description: 'Verifies whether WHERE filter uses B-tree index or full table scan',
-    },
-    {
-        label: 'FK Check',
-        sql: 'PRAGMA foreign_key_check;',
-        description: 'Audits all child rows for orphaned foreign-key references',
-    },
-    {
-        label: 'Table Info',
-        sql: 'PRAGMA table_info(users);',
-        description: 'Inspects SQLite column affinities, NOT NULL, and PK flags',
-    },
-];
+function isSimpleEditableSelectQuery(sql: string, activeTableName: string | undefined): boolean {
+    if (!activeTableName) return false;
+    const clean = sql
+        .replace(/--.*$/gm, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .trim()
+        .replace(/;+\s*$/, '')
+        .trim();
+    const m = clean.match(
+        /^SELECT\s+\*\s+FROM\s+(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z0-9_]+))(?:\s+ORDER\s+BY\s+[\s\S]+?)?(?:\s+LIMIT\s+\d+(?:\s+OFFSET\s+\d+)?)?$/i
+    );
+    if (!m) return false;
+    const tbl = (m[1] || m[2] || m[3] || m[4] || '').trim();
+    return tbl.toLowerCase() === activeTableName.toLowerCase();
+}
 
 export default function SqliteExplorer() {
-    const [activeSampleId, setActiveSampleId] = useState<
-        'saas_ecommerce' | 'finledger_forensic_demo' | 'browser_mobile_artifacts' | null
-    >(null);
+    const [activeSampleId, setActiveSampleId] = useState<SampleDatabaseId | null>(null);
 
     const [workspace, setWorkspace] = useState<SqliteWorkspaceState | null>(null);
     const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -131,10 +131,22 @@ export default function SqliteExplorer() {
     const [statusBanner, setStatusBanner] = useState<string | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-    // Tab 1: Grid & SQL state
+    // Tab 1: Grid, SQL draft, History, Pagination & Cell Inspector state
+    const [sqlDraft, setSqlDraft] = useState<string>('');
+    const [queryHistory, setQueryHistory] = useState<string[]>([]);
+    const [showHistoryMenu, setShowHistoryMenu] = useState<boolean>(false);
     const [rowSearchFilter, setRowSearchFilter] = useState<string>('');
     const [gridSortColumn, setGridSortColumn] = useState<string | null>(null);
     const [gridSortDirection, setGridSortDirection] = useState<'asc' | 'desc'>('asc');
+    const [pageSize, setPageSize] = useState<number>(25);
+    const [currentPage, setCurrentPage] = useState<number>(1);
+    const [copiedMarkdown, setCopiedMarkdown] = useState<boolean>(false);
+    const [inspectedCell, setInspectedCell] = useState<{
+        column: string;
+        rowIndex: number;
+        value: SqliteCellValue;
+    } | null>(null);
+    const [copiedInspectedCell, setCopiedInspectedCell] = useState<boolean>(false);
     const [newRowInputs, setNewRowInputs] = useState<Record<string, string>>({});
     const [recentlyAddedRowIndex, setRecentlyAddedRowIndex] = useState<number | null>(null);
     const [rowActionNotice, setRowActionNotice] = useState<string | null>(null);
@@ -156,6 +168,7 @@ export default function SqliteExplorer() {
 
     // Tab 5: Export & Diff
     const [exportFormat, setExportFormat] = useState<
+        | 'table_json'
         | 'sqlite_sql'
         | 'postgres_sql'
         | 'duckdb_sql'
@@ -248,17 +261,110 @@ export default function SqliteExplorer() {
         [workspace]
     );
 
-    const handleSelectSample = (
-        sampleId: 'saas_ecommerce' | 'finledger_forensic_demo' | 'browser_mobile_artifacts'
-    ) => {
+    const executedSql = manualQueryResult ? manualQueryResult.sql : workspace?.activeSqlQuery || '';
+
+    const isEditableTableView = useMemo(() => {
+        if (!workspace || !activeTableObj || liveQueryExecution.error) return false;
+        if (manualQueryResult && !manualQueryResult.isMutation) {
+            return isSimpleEditableSelectQuery(manualQueryResult.sql, activeTableObj.name);
+        }
+        return isSimpleEditableSelectQuery(executedSql, activeTableObj.name);
+    }, [workspace, activeTableObj, liveQueryExecution.error, manualQueryResult, executedSql]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredDisplayRows.length / pageSize));
+    const safeCurrentPage = Math.min(currentPage, totalPages);
+    const pageStartIndex = (safeCurrentPage - 1) * pageSize;
+    const paginatedRows = useMemo(
+        () => filteredDisplayRows.slice(pageStartIndex, pageStartIndex + pageSize),
+        [filteredDisplayRows, pageStartIndex, pageSize]
+    );
+
+    const dynamicPresetQueries = useMemo(() => {
+        if (!workspace) return [];
+        const tbl = activeTableObj || workspace.tables[0];
+        if (!tbl) return [];
+        const presets: { label: string; sql: string; description: string }[] = [
+            {
+                label: 'Top 25',
+                sql: `SELECT * FROM ${tbl.name} LIMIT 25;`,
+                description: `View first 25 rows of ${tbl.name}`,
+            },
+            {
+                label: 'Count',
+                sql: `SELECT COUNT(*) AS total_rows FROM ${tbl.name};`,
+                description: `Count total rows in ${tbl.name}`,
+            },
+        ];
+
+        // Context-aware JOIN preset from actual schema FKs
+        if (activeSampleId === 'saas_ecommerce') {
+            presets.push({
+                label: 'JOIN & Spend',
+                sql: 'SELECT u.id, u.full_name, u.plan_tier, COUNT(o.id) AS total_orders, SUM(o.amount_usd) AS lifetime_spend_usd FROM users u LEFT JOIN orders o ON u.id = o.user_id GROUP BY u.id ORDER BY lifetime_spend_usd DESC;',
+                description: 'Joins users and orders with GROUP BY aggregation',
+            });
+        } else if (compiled && compiled.inferredForeignKeys.length > 0) {
+            const fk =
+                compiled.inferredForeignKeys.find(
+                    (f) => f.fromTable === tbl.name || f.toTable === tbl.name
+                ) || compiled.inferredForeignKeys[0];
+            presets.push({
+                label: `JOIN ${fk.fromTable}`,
+                sql: `SELECT * FROM ${fk.fromTable} a LEFT JOIN ${fk.toTable} b ON a.${fk.fromColumn} = b.${fk.toColumn} LIMIT 25;`,
+                description: `Join ${fk.fromTable}.${fk.fromColumn} with ${fk.toTable}.${fk.toColumn}`,
+            });
+        }
+
+        presets.push({
+            label: 'SUMMARIZE',
+            sql: `SUMMARIZE ${tbl.name};`,
+            description: `Run DuckDB columnar statistical summary on ${tbl.name}`,
+        });
+
+        const firstCol = tbl.columns[0]?.name || 'id';
+        const sampleVal = tbl.rows[0]?.[firstCol];
+        const formattedSample =
+            typeof sampleVal === 'number'
+                ? String(sampleVal)
+                : sampleVal !== null && sampleVal !== undefined
+                    ? `'${String(sampleVal).replace(/'/g, "''")}'`
+                    : '1';
+        presets.push({
+            label: 'EXPLAIN PLAN',
+            sql: `EXPLAIN QUERY PLAN SELECT * FROM ${tbl.name} WHERE ${firstCol} = ${formattedSample};`,
+            description: `Inspect index vs. table scan strategy on ${tbl.name}`,
+        });
+
+        presets.push(
+            {
+                label: 'Table Info',
+                sql: `PRAGMA table_info(${tbl.name});`,
+                description: `Inspect column types, NOT NULL, and PK flags on ${tbl.name}`,
+            },
+            {
+                label: 'FK Check',
+                sql: 'PRAGMA foreign_key_check;',
+                description: 'Audit all child rows for orphaned foreign-key references',
+            }
+        );
+
+        return presets;
+    }, [workspace, activeTableObj, activeSampleId, compiled]);
+
+    const handleSelectSample = (sampleId: SampleDatabaseId) => {
         setErrorMessage(null);
         setManualQueryResult(null);
         setRowActionNotice(null);
         setLinterActionNotice(null);
         setForensicActionNotice(null);
+        setInspectedCell(null);
+        setCurrentPage(1);
+        setRowSearchFilter('');
         const nextWs = generateSampleDatabase(sampleId);
         setActiveSampleId(sampleId);
         setWorkspace(nextWs);
+        setSqlDraft(nextWs.activeSqlQuery);
+        setQueryHistory([nextWs.activeSqlQuery]);
         setStatusBanner(null);
     };
 
@@ -285,6 +391,11 @@ export default function SqliteExplorer() {
                 const parsedWs = parseSqliteOrDuckDbFile(bytes, file.name);
                 setActiveSampleId(null);
                 setWorkspace(parsedWs);
+                setSqlDraft(parsedWs.activeSqlQuery);
+                setQueryHistory([parsedWs.activeSqlQuery]);
+                setCurrentPage(1);
+                setRowSearchFilter('');
+                setInspectedCell(null);
                 setActiveTab('sql_runner');
                 setStatusBanner(`Opened "${file.name}" (${parsedWs.tables.length} tables).`);
             }
@@ -312,8 +423,14 @@ export default function SqliteExplorer() {
     const handleRunSql = (customSql?: string) => {
         if (!workspace) return;
         setErrorMessage(null);
-        const sqlToRun = (customSql ?? workspace.activeSqlQuery).trim();
+        setInspectedCell(null);
+        setCurrentPage(1);
+        const sqlToRun = (customSql ?? sqlDraft).trim();
         if (!sqlToRun) return;
+        if (customSql) {
+            setSqlDraft(customSql);
+        }
+        setQueryHistory((prev) => [sqlToRun, ...prev.filter((q) => q !== sqlToRun)].slice(0, 10));
         const { result, updatedWorkspace } = executeSqlQuery(workspace, sqlToRun);
         if (result.isMutation && !result.error) {
             setWorkspace(
@@ -325,9 +442,7 @@ export default function SqliteExplorer() {
             setManualQueryResult(result);
             setRowActionNotice(`Executed SQL (${result.rowsAffected} row(s) affected) in ${result.executionTimeMs} ms.`);
         } else {
-            if (customSql) {
-                setWorkspace((prev) => (prev ? { ...prev, activeSqlQuery: customSql } : prev));
-            }
+            setWorkspace((prev) => (prev ? { ...prev, activeSqlQuery: sqlToRun } : prev));
             setManualQueryResult(result);
         }
     };
@@ -384,6 +499,7 @@ export default function SqliteExplorer() {
                 })
                 : prev
         );
+        setSqlDraft(nextSelectSql);
         setManualQueryResult(null);
         setNewRowInputs({});
         setRecentlyAddedRowIndex(0);
@@ -437,6 +553,7 @@ export default function SqliteExplorer() {
                 })
                 : prev
         );
+        setSqlDraft(nextSql);
         setManualQueryResult(null);
         setNewTableNameInput('');
         setShowNewTableDrawer(false);
@@ -469,7 +586,11 @@ export default function SqliteExplorer() {
     }, [schemaCodeFormat, compiled]);
 
     const activeExportText = useMemo(() => {
-        if (!compiled) return '';
+        if (!compiled || !workspace) return '';
+        if (exportFormat === 'table_json') {
+            const tbl = activeTableObj || workspace.tables[0];
+            return exportDatabaseJson(tbl ? tbl.rows : [], tbl ? tbl.columns.map((c) => c.name) : [], true);
+        }
         if (exportFormat === 'sqlite_sql') return compiled.sqliteSqlDump;
         if (exportFormat === 'postgres_sql') return compiled.postgresMigrationSql;
         if (exportFormat === 'duckdb_sql') return compiled.duckdbAnalyticalSql;
@@ -478,7 +599,7 @@ export default function SqliteExplorer() {
         if (exportFormat === 'mermaid_erd') return compiled.mermaidErDiagram;
         if (exportFormat === 'dbml') return compiled.dbmlSchema;
         return compiled.auditCertificateJson;
-    }, [exportFormat, compiled]);
+    }, [exportFormat, compiled, workspace, activeTableObj]);
 
     return (
         <div className="w-full min-w-0 max-w-full overflow-x-hidden text-slate-900 dark:text-slate-100">
@@ -541,7 +662,7 @@ export default function SqliteExplorer() {
                     {errorMessage && (
                         <div role="alert" className="mx-6 mb-4 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-center justify-between gap-2 text-rose-800 dark:text-rose-200 text-xs">
                             <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{errorMessage}</span>
-                            <button type="button" onClick={() => setErrorMessage(null)}><X className="w-3.5 h-3.5" /></button>
+                            <button type="button" aria-label="Dismiss error" onClick={() => setErrorMessage(null)}><X className="w-3.5 h-3.5" /></button>
                         </div>
                     )}
 
@@ -557,7 +678,7 @@ export default function SqliteExplorer() {
                             </span>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                             {SAMPLE_DATABASES.map((s) => (
                                 <button
                                     key={s.id}
@@ -568,7 +689,7 @@ export default function SqliteExplorer() {
                                     <div className="flex items-center justify-between gap-2">
                                         <span className="text-xs font-bold text-slate-900 dark:text-white">{s.shortTitle}</span>
                                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 font-semibold">
-                                            Sample
+                                            {s.badge}
                                         </span>
                                     </div>
                                     <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug">
@@ -646,6 +767,7 @@ export default function SqliteExplorer() {
                                 type="button"
                                 onClick={() => setShowSpecs((v) => !v)}
                                 aria-expanded={showSpecs}
+                                aria-label="Supported formats, memory limits and privacy"
                                 title="Supported formats, memory limits & privacy"
                                 className={`p-1.5 rounded-xl border transition cursor-pointer ${showSpecs
                                     ? 'border-indigo-500 bg-indigo-500/10 text-indigo-600'
@@ -692,14 +814,14 @@ export default function SqliteExplorer() {
                     {errorMessage && (
                         <div role="alert" className="mx-4 mt-3 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 flex items-center justify-between gap-2 text-rose-800 dark:text-rose-200 text-xs">
                             <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{errorMessage}</span>
-                            <button type="button" onClick={() => setErrorMessage(null)}><X className="w-3.5 h-3.5" /></button>
+                            <button type="button" aria-label="Dismiss error" onClick={() => setErrorMessage(null)}><X className="w-3.5 h-3.5" /></button>
                         </div>
                     )}
 
                     {statusBanner && (
                         <div role="status" className="mx-4 mt-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 flex items-center justify-between gap-2 text-emerald-800 dark:text-emerald-200 text-xs">
                             <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{statusBanner}</span>
-                            <button type="button" onClick={() => setStatusBanner(null)}><X className="w-3.5 h-3.5" /></button>
+                            <button type="button" aria-label="Dismiss status message" onClick={() => setStatusBanner(null)}><X className="w-3.5 h-3.5" /></button>
                         </div>
                     )}
 
@@ -784,6 +906,7 @@ export default function SqliteExplorer() {
                                                     handleCreateQuickTable();
                                                 }
                                             }}
+                                            aria-label="New table name"
                                             placeholder="Table name (e.g. api_keys)"
                                             className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono text-xs"
                                         />
@@ -809,13 +932,16 @@ export default function SqliteExplorer() {
                                                 key={tbl.name}
                                                 type="button"
                                                 onClick={() => {
-                                                    const sql = `SELECT * FROM ${tbl.name} LIMIT 50;`;
+                                                    const sql = `SELECT * FROM ${tbl.name} LIMIT 100;`;
                                                     setWorkspace((p) => (p ? {
                                                         ...p,
                                                         activeTableName: tbl.name,
                                                         activeSqlQuery: sql,
                                                     } : p));
+                                                    setSqlDraft(sql);
                                                     setManualQueryResult(null);
+                                                    setCurrentPage(1);
+                                                    setInspectedCell(null);
                                                 }}
                                                 className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs transition cursor-pointer ${active
                                                     ? 'bg-indigo-600 text-white font-semibold shadow-2xs'
@@ -830,6 +956,57 @@ export default function SqliteExplorer() {
                                         );
                                     })}
                                 </div>
+
+                                {/* Daily-Driver Column Quick-Peek (click column to insert into SQL editor) */}
+                                {activeTableObj && (
+                                    <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                                        <div className="flex items-center justify-between">
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                <Columns3 className="w-3 h-3" />
+                                                Columns ({activeTableObj.columns.length})
+                                            </span>
+                                            <span className="text-[10px] text-slate-400">Click to insert</span>
+                                        </div>
+                                        <div className="space-y-0.5 max-h-[220px] overflow-y-auto pr-0.5">
+                                            {activeTableObj.columns.map((col) => {
+                                                const isFk = compiled.inferredForeignKeys.some(
+                                                    (f) => f.fromTable === activeTableObj.name && f.fromColumn === col.name
+                                                );
+                                                return (
+                                                    <button
+                                                        key={col.name}
+                                                        type="button"
+                                                        title={`Insert "${col.name}" into SQL query editor`}
+                                                        onClick={() => {
+                                                            setShowSqlEditor(true);
+                                                            setSqlDraft((prev) =>
+                                                                prev.trim()
+                                                                    ? `${prev.replace(/;+\s*$/, '')} ${col.name}`
+                                                                    : `SELECT ${col.name} FROM ${activeTableObj.name} LIMIT 25;`
+                                                            );
+                                                        }}
+                                                        className="w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg text-left text-[11px] hover:bg-slate-200/60 dark:hover:bg-slate-800 transition cursor-pointer"
+                                                    >
+                                                        <span className="font-mono text-slate-700 dark:text-slate-200 truncate flex items-center gap-1">
+                                                            {col.isPrimaryKey && (
+                                                                <span className="px-1 rounded text-[9px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
+                                                                    PK
+                                                                </span>
+                                                            )}
+                                                            {isFk && (
+                                                                <span className="px-1 rounded text-[9px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                                                                    FK
+                                                                </span>
+                                                            )}
+                                                            <span className="truncate">{col.name}</span>
+                                                        </span>
+                                                        <span className="font-mono text-[10px] text-slate-400 shrink-0">{col.rawType}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
                             </aside>
 
                             {/* Main Clean Data Grid Area */}
@@ -840,8 +1017,12 @@ export default function SqliteExplorer() {
                                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                                         <input
                                             type="text"
+                                            aria-label="Filter displayed rows"
                                             value={rowSearchFilter}
-                                            onChange={(e) => setRowSearchFilter(e.target.value)}
+                                            onChange={(e) => {
+                                                setRowSearchFilter(e.target.value);
+                                                setCurrentPage(1);
+                                            }}
                                             placeholder="Filter rows..."
                                             className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
                                         />
@@ -882,9 +1063,35 @@ export default function SqliteExplorer() {
                                                 const csv = exportDatabaseCsv(filteredDisplayRows, gridColumns, true);
                                                 triggerDownload(csv, `${workspace.activeTableName || 'query'}_export.csv`, 'text/csv;charset=utf-8');
                                             }}
-                                            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-slate-700 dark:text-slate-200 cursor-pointer"
                                         >
                                             Export CSV
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const json = exportDatabaseJson(filteredDisplayRows, gridColumns, true);
+                                                triggerDownload(json, `${workspace.activeTableName || 'query'}_export.json`, 'application/json;charset=utf-8');
+                                            }}
+                                            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                        >
+                                            Export JSON
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            title="Copy current results as a Markdown table (GitHub / Slack / Docs)"
+                                            onClick={() => {
+                                                const md = exportDatabaseMarkdown(filteredDisplayRows, gridColumns, 100);
+                                                void navigator.clipboard?.writeText(md);
+                                                setCopiedMarkdown(true);
+                                                setTimeout(() => setCopiedMarkdown(false), 2000);
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                        >
+                                            {copiedMarkdown ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                                            <span>{copiedMarkdown ? 'Copied MD' : 'Copy MD'}</span>
                                         </button>
                                     </div>
                                 </div>
@@ -894,7 +1101,7 @@ export default function SqliteExplorer() {
                                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
                                         <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                                             <div className="flex flex-wrap items-center gap-1">
-                                                {PRESET_SQL_QUERIES.map((pq) => (
+                                                {dynamicPresetQueries.map((pq) => (
                                                     <button
                                                         key={pq.label}
                                                         type="button"
@@ -907,10 +1114,25 @@ export default function SqliteExplorer() {
                                                 ))}
                                             </div>
                                             <div className="flex items-center gap-1.5 shrink-0">
+                                                {queryHistory.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        aria-expanded={showHistoryMenu}
+                                                        onClick={() => setShowHistoryMenu((v) => !v)}
+                                                        title="Recent SQL queries"
+                                                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${showHistoryMenu
+                                                            ? 'border-indigo-500 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                                                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                                                            }`}
+                                                    >
+                                                        <Clock className="w-3 h-3" />
+                                                        <span>History ({queryHistory.length})</span>
+                                                    </button>
+                                                )}
                                                 <button
                                                     type="button"
                                                     onClick={() => {
-                                                        const baseQ = workspace.activeSqlQuery.replace(/^EXPLAIN\s+(?:QUERY\s+PLAN\s+)?/i, '');
+                                                        const baseQ = sqlDraft.replace(/^EXPLAIN\s+(?:QUERY\s+PLAN\s+)?/i, '');
                                                         handleRunSql(`EXPLAIN QUERY PLAN ${baseQ}`);
                                                     }}
                                                     className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-200/80 dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
@@ -920,25 +1142,59 @@ export default function SqliteExplorer() {
                                                 <button
                                                     type="button"
                                                     onClick={() => handleRunSql()}
-                                                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
+                                                    title="Run SQL query (Ctrl+Enter or Cmd+Enter)"
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
                                                 >
                                                     <Play className="w-3.5 h-3.5" />
-                                                    Run
+                                                    <span>Run</span>
+                                                    <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-indigo-500/80 text-[10px] font-mono font-medium">
+                                                        Ctrl+↵
+                                                    </kbd>
                                                 </button>
                                             </div>
                                         </div>
+
+                                        {showHistoryMenu && queryHistory.length > 0 && (
+                                            <div className="px-3 py-2 bg-slate-100/80 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-1 max-h-[150px] overflow-y-auto">
+                                                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                                    <span>Recent Queries (Click to Run)</span>
+                                                    <button
+                                                        type="button"
+                                                        aria-label="Close query history"
+                                                        onClick={() => setShowHistoryMenu(false)}
+                                                        className="hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                                                    >
+                                                        <X className="w-3 h-3" />
+                                                    </button>
+                                                </div>
+                                                {queryHistory.map((hq, hIdx) => (
+                                                    <button
+                                                        key={hIdx}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setShowHistoryMenu(false);
+                                                            handleRunSql(hq);
+                                                        }}
+                                                        className="w-full text-left px-2 py-1 rounded-lg font-mono text-[11px] text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 truncate cursor-pointer"
+                                                    >
+                                                        {hq}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+
                                         <textarea
                                             aria-label="SQLite and DuckDB SQL query editor"
                                             rows={3}
-                                            value={workspace.activeSqlQuery}
-                                            onChange={(e) => setWorkspace((p) => (p ? { ...p, activeSqlQuery: e.target.value } : p))}
+                                            value={sqlDraft}
+                                            onChange={(e) => setSqlDraft(e.target.value)}
                                             onKeyDown={(e) => {
                                                 if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                                                     e.preventDefault();
                                                     handleRunSql();
                                                 }
                                             }}
-                                            placeholder="SELECT * FROM users; or SUMMARIZE orders;"
+                                            placeholder={`SELECT * FROM ${activeTableObj?.name || 'table_name'} LIMIT 25; (Press Ctrl+Enter to run)`}
                                             className="w-full p-3 bg-slate-950 text-emerald-300 font-mono text-xs leading-relaxed focus:outline-none"
                                         />
                                         {liveQueryExecution.error ? (
@@ -947,18 +1203,28 @@ export default function SqliteExplorer() {
                                                 <button
                                                     type="button"
                                                     onClick={() => {
-                                                        setWorkspace((p) => (p ? { ...p, activeSqlQuery: `SELECT * FROM ${activeTableObj?.name || 'users'} LIMIT 50;` } : p));
+                                                        const resetSql = `SELECT * FROM ${activeTableObj?.name || workspace.tables[0]?.name || 'users'} LIMIT 100;`;
+                                                        setSqlDraft(resetSql);
+                                                        setWorkspace((p) => (p ? { ...p, activeSqlQuery: resetSql } : p));
                                                         setManualQueryResult(null);
+                                                        setCurrentPage(1);
                                                     }}
-                                                    className="underline font-sans font-semibold cursor-pointer"
+                                                    className="underline font-sans font-semibold shrink-0 cursor-pointer"
                                                 >
                                                     Reset
                                                 </button>
                                             </div>
                                         ) : (
-                                            <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-500">
+                                            <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
                                                 <span className="truncate">{liveQueryExecution.explainPlan.join(' → ') || liveQueryExecution.scanStrategy}</span>
-                                                <span className="text-emerald-600 dark:text-emerald-400 font-bold shrink-0">{liveQueryExecution.executionTimeMs} ms</span>
+                                                <div className="flex items-center gap-2 shrink-0">
+                                                    {!isEditableTableView && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-sans font-semibold">
+                                                            Read-only query view
+                                                        </span>
+                                                    )}
+                                                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">{liveQueryExecution.executionTimeMs} ms</span>
+                                                </div>
                                             </div>
                                         )}
                                     </div>
@@ -986,6 +1252,7 @@ export default function SqliteExplorer() {
                                                     type="text"
                                                     value={newRowInputs[col.name] ?? ''}
                                                     onChange={(e) => setNewRowInputs((prev) => ({ ...prev, [col.name]: e.target.value }))}
+                                                    aria-label={`${col.name} (${col.rawType})`}
                                                     placeholder={`${col.name} (${col.rawType})`}
                                                     className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-[11px]"
                                                 />
@@ -997,45 +1264,114 @@ export default function SqliteExplorer() {
                                 {rowActionNotice && (
                                     <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3 py-1.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
                                         <span>✓ {rowActionNotice}</span>
-                                        <button type="button" onClick={() => setRowActionNotice(null)}><X className="w-3.5 h-3.5" /></button>
+                                        <button type="button" aria-label="Dismiss row notice" onClick={() => setRowActionNotice(null)}><X className="w-3.5 h-3.5" /></button>
                                     </div>
                                 )}
 
-                                {/* Clean Editable Table Grid */}
+                                {/* JSON / Long-Cell Inspector Panel */}
+                                {inspectedCell && (
+                                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-slate-950 text-slate-100 p-3 space-y-2 text-xs">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-mono font-bold text-indigo-300">
+                                                Row #{inspectedCell.rowIndex + 1} · {inspectedCell.column}
+                                            </span>
+                                            <div className="flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const rawText =
+                                                            inspectedCell.value instanceof Uint8Array
+                                                                ? '0x' + Array.from(inspectedCell.value).map((b) => b.toString(16).padStart(2, '0')).join('')
+                                                                : inspectedCell.value === null
+                                                                    ? 'NULL'
+                                                                    : String(inspectedCell.value);
+                                                        void navigator.clipboard?.writeText(rawText);
+                                                        setCopiedInspectedCell(true);
+                                                        setTimeout(() => setCopiedInspectedCell(false), 1800);
+                                                    }}
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold cursor-pointer"
+                                                >
+                                                    {copiedInspectedCell ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                                                    <span>{copiedInspectedCell ? 'Copied' : 'Copy'}</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    aria-label="Close cell inspector"
+                                                    onClick={() => setInspectedCell(null)}
+                                                    className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                                                >
+                                                    <X className="w-3.5 h-3.5" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <pre className="font-mono text-[11px] text-emerald-300 overflow-x-auto max-h-[180px] whitespace-pre-wrap break-all">
+                                            {(() => {
+                                                const v = inspectedCell.value;
+                                                if (v === null || v === undefined) return 'NULL';
+                                                if (v instanceof Uint8Array) {
+                                                    return 'BLOB (' + v.byteLength + ' bytes): 0x' + Array.from(v).map((b) => b.toString(16).padStart(2, '0')).join('');
+                                                }
+                                                const s = String(v);
+                                                if ((s.startsWith('{') && s.endsWith('}')) || (s.startsWith('[') && s.endsWith(']'))) {
+                                                    try {
+                                                        return JSON.stringify(JSON.parse(s), null, 2);
+                                                    } catch {
+                                                        return s;
+                                                    }
+                                                }
+                                                return s;
+                                            })()}
+                                        </pre>
+                                    </div>
+                                )}
+
+                                {/* Clean Editable / Read-Only Table Grid */}
                                 <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800 max-h-[440px]">
                                     <table className="w-full text-left border-collapse text-xs">
                                         <thead className="bg-slate-50 dark:bg-slate-800/90 text-[11px] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-10">
                                             <tr>
-                                                <th className="py-2.5 px-3 font-mono w-10 text-slate-400">#</th>
+                                                <th scope="col" className="py-2.5 px-3 font-mono w-10 text-slate-400">#</th>
                                                 {gridColumns.map((col) => {
                                                     const isSorted = gridSortColumn === col;
                                                     return (
                                                         <th
                                                             key={col}
-                                                            onClick={() => {
-                                                                if (gridSortColumn === col) {
-                                                                    setGridSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
-                                                                } else {
-                                                                    setGridSortColumn(col);
-                                                                    setGridSortDirection('asc');
-                                                                }
-                                                            }}
-                                                            className="py-2.5 px-3 font-mono font-bold cursor-pointer select-none hover:text-indigo-600"
+                                                            scope="col"
+                                                            aria-sort={isSorted ? (gridSortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                                                            className="py-2 px-3 font-mono font-bold select-none"
                                                         >
-                                                            <span className="inline-flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    if (gridSortColumn === col) {
+                                                                        setGridSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
+                                                                    } else {
+                                                                        setGridSortColumn(col);
+                                                                        setGridSortDirection('asc');
+                                                                    }
+                                                                }}
+                                                                className="inline-flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                                                            >
                                                                 <span>{col}</span>
-                                                                <span className="text-[10px] text-indigo-500">
+                                                                <span className="text-[10px] text-indigo-500" aria-hidden="true">
                                                                     {isSorted ? (gridSortDirection === 'asc' ? '↑' : '↓') : '↕'}
                                                                 </span>
-                                                            </span>
+                                                            </button>
                                                         </th>
                                                     );
                                                 })}
-                                                <th className="py-2.5 px-3 text-right w-10"></th>
+                                                {isEditableTableView && <th scope="col" className="py-2.5 px-3 text-right w-10"><span className="sr-only">Actions</span></th>}
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                                            {filteredDisplayRows.map((row, rIdx) => {
+                                            {paginatedRows.length === 0 ? (
+                                                <tr>
+                                                    <td colSpan={gridColumns.length + (isEditableTableView ? 2 : 1)} className="py-8 text-center text-xs text-slate-500">
+                                                        No rows match the current query or filter.
+                                                    </td>
+                                                </tr>
+                                            ) : paginatedRows.map((row, localIdx) => {
+                                                const rIdx = pageStartIndex + localIdx;
                                                 const isNewRow = recentlyAddedRowIndex === rIdx;
                                                 const pkColName =
                                                     activeTableObj?.columns.find((c) => c.isPrimaryKey)?.name ||
@@ -1060,51 +1396,78 @@ export default function SqliteExplorer() {
                                                         <td className="py-2 px-3 font-mono text-[11px] text-slate-400">{rIdx + 1}</td>
                                                         {gridColumns.map((col) => {
                                                             const val = row[col];
+                                                            const strVal =
+                                                                val instanceof Uint8Array
+                                                                    ? `BLOB(${val.byteLength}B)`
+                                                                    : val === null || val === undefined
+                                                                        ? 'NULL'
+                                                                        : String(val);
+                                                            const isInspectable =
+                                                                val instanceof Uint8Array ||
+                                                                strVal.length > 26 ||
+                                                                (strVal.startsWith('{') && strVal.endsWith('}')) ||
+                                                                (strVal.startsWith('[') && strVal.endsWith(']'));
+                                                            const isNumericish = typeof val === 'number' || /^(id|.*_id|count|year|credits|score)$/i.test(col);
+                                                            const colWidthClass = isNumericish ? 'min-w-[72px]' : 'min-w-[140px]';
                                                             const tsDecoded = decodeForensicTimestamp(val);
                                                             return (
                                                                 <td key={col} className="py-2 px-3 font-mono text-[11px] align-top">
-                                                                    {manualQueryResult && !manualQueryResult.isMutation ? (
-                                                                        <span className="block min-w-[72px] text-slate-900 dark:text-slate-100 break-words">
-                                                                            {val === null || val === undefined ? 'NULL' : String(val)}
-                                                                        </span>
-                                                                    ) : (
-                                                                        <input
-                                                                            type="text"
-                                                                            value={val === null || val === undefined ? 'NULL' : String(val)}
-                                                                            onChange={(e) => {
-                                                                                if (!activeTableObj) return;
-                                                                                const raw = e.target.value;
-                                                                                const parsedVal: SqliteCellValue =
-                                                                                    raw === 'NULL'
-                                                                                        ? null
-                                                                                        : /^-?\d+(?:\.\d+)?$/.test(raw)
-                                                                                            ? Number(raw)
-                                                                                            : raw;
-                                                                                setWorkspace((prev) =>
-                                                                                    prev ? {
-                                                                                        ...prev,
-                                                                                        tables: prev.tables.map((t) =>
-                                                                                            t.name === activeTableObj.name
-                                                                                                ? {
-                                                                                                    ...t,
-                                                                                                    rows: t.rows.map((origRow, idx) =>
-                                                                                                        matchesTargetRow(origRow, idx)
-                                                                                                            ? { ...origRow, [col]: parsedVal }
-                                                                                                            : origRow
-                                                                                                    ),
-                                                                                                }
-                                                                                                : t
-                                                                                        ),
-                                                                                    } : prev
-                                                                                );
-                                                                                setManualQueryResult(null);
-                                                                            }}
-                                                                            onBlur={() => {
-                                                                                setWorkspace((prev) => (prev ? syncWorkspaceBinaryTelemetry(prev) : prev));
-                                                                            }}
-                                                                            className="w-full min-w-[72px] bg-transparent border-b border-transparent focus:border-indigo-500 outline-none text-slate-900 dark:text-slate-100"
-                                                                        />
-                                                                    )}
+                                                                    <div className="flex items-start gap-1">
+                                                                        {!isEditableTableView ? (
+                                                                            <span className={`block ${colWidthClass} text-slate-900 dark:text-slate-100 break-words`}>
+                                                                                {strVal}
+                                                                            </span>
+                                                                        ) : (
+                                                                            <input
+                                                                                type="text"
+                                                                                aria-label={`Edit row ${rIdx + 1} ${col}`}
+                                                                                value={strVal}
+                                                                                onChange={(e) => {
+                                                                                    if (!activeTableObj) return;
+                                                                                    const raw = e.target.value;
+                                                                                    const parsedVal: SqliteCellValue =
+                                                                                        raw === 'NULL'
+                                                                                            ? null
+                                                                                            : /^-?\d+(?:\.\d+)?$/.test(raw)
+                                                                                                ? Number(raw)
+                                                                                                : raw;
+                                                                                    setWorkspace((prev) =>
+                                                                                        prev ? {
+                                                                                            ...prev,
+                                                                                            tables: prev.tables.map((t) =>
+                                                                                                t.name === activeTableObj.name
+                                                                                                    ? {
+                                                                                                        ...t,
+                                                                                                        rows: t.rows.map((origRow, idx) =>
+                                                                                                            matchesTargetRow(origRow, idx)
+                                                                                                                ? { ...origRow, [col]: parsedVal }
+                                                                                                                : origRow
+                                                                                                        ),
+                                                                                                    }
+                                                                                                    : t
+                                                                                            ),
+                                                                                        } : prev
+                                                                                    );
+                                                                                    setManualQueryResult(null);
+                                                                                }}
+                                                                                onBlur={() => {
+                                                                                    setWorkspace((prev) => (prev ? syncWorkspaceBinaryTelemetry(prev) : prev));
+                                                                                }}
+                                                                                className={`w-full ${colWidthClass} bg-transparent border-b border-transparent focus:border-indigo-500 outline-none text-slate-900 dark:text-slate-100`}
+                                                                            />
+                                                                        )}
+                                                                        {isInspectable && (
+                                                                            <button
+                                                                                type="button"
+                                                                                title="Inspect full value / pretty-print JSON"
+                                                                                aria-label={`Inspect row ${rIdx + 1} ${col}`}
+                                                                                onClick={() => setInspectedCell({ column: col, rowIndex: rIdx, value: val })}
+                                                                                className="p-0.5 rounded text-slate-400 hover:text-indigo-500 shrink-0 cursor-pointer"
+                                                                            >
+                                                                                <Maximize2 className="w-3 h-3" />
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
                                                                     {tsDecoded.isoString && tsDecoded.category !== 'ISO8601_DATETIME' && (
                                                                         <span
                                                                             title={tsDecoded.explanation || ''}
@@ -1116,11 +1479,12 @@ export default function SqliteExplorer() {
                                                                 </td>
                                                             );
                                                         })}
-                                                        <td className="py-2 px-3 text-right">
-                                                            {(!manualQueryResult || manualQueryResult.isMutation) && (
+                                                        {isEditableTableView && (
+                                                            <td className="py-2 px-3 text-right">
                                                                 <button
                                                                     type="button"
                                                                     title="Delete row"
+                                                                    aria-label={`Delete row ${rIdx + 1}`}
                                                                     onClick={() => {
                                                                         if (!activeTableObj) return;
                                                                         setWorkspace((prev) =>
@@ -1143,13 +1507,65 @@ export default function SqliteExplorer() {
                                                                 >
                                                                     <Trash2 className="w-3.5 h-3.5" />
                                                                 </button>
-                                                            )}
-                                                        </td>
+                                                            </td>
+                                                        )}
                                                     </tr>
                                                 );
                                             })}
                                         </tbody>
                                     </table>
+                                </div>
+
+                                {/* Compact Pagination & Row Count Bar */}
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                    <span className="font-mono text-[11px]">
+                                        {filteredDisplayRows.length === 0
+                                            ? '0 rows'
+                                            : `Showing ${pageStartIndex + 1}–${Math.min(pageStartIndex + pageSize, filteredDisplayRows.length)} of ${filteredDisplayRows.length} rows`}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <label className="inline-flex items-center gap-1.5 text-[11px]">
+                                            <span>Rows/page:</span>
+                                            <select
+                                                aria-label="Rows per page"
+                                                value={pageSize}
+                                                onChange={(e) => {
+                                                    setPageSize(Number(e.target.value));
+                                                    setCurrentPage(1);
+                                                }}
+                                                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-mono text-[11px]"
+                                            >
+                                                <option value={25}>25</option>
+                                                <option value={50}>50</option>
+                                                <option value={100}>100</option>
+                                            </select>
+                                        </label>
+                                        {totalPages > 1 && (
+                                            <div className="inline-flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    aria-label="Previous page"
+                                                    disabled={safeCurrentPage <= 1}
+                                                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:border-indigo-400 cursor-pointer disabled:cursor-not-allowed"
+                                                >
+                                                    <ChevronLeft className="w-3.5 h-3.5" />
+                                                </button>
+                                                <span className="font-mono text-[11px] px-1">
+                                                    {safeCurrentPage} / {totalPages}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    aria-label="Next page"
+                                                    disabled={safeCurrentPage >= totalPages}
+                                                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:border-indigo-400 cursor-pointer disabled:cursor-not-allowed"
+                                                >
+                                                    <ChevronRight className="w-3.5 h-3.5" />
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1291,8 +1707,10 @@ export default function SqliteExplorer() {
                                     <button
                                         type="button"
                                         onClick={() => {
-                                            setWorkspace((prev) => (prev ? autoOptimizeDatabaseWorkspace(prev) : prev));
-                                            setLinterActionNotice('Applied 1-Click Auto-Optimize (Score: 100/100).');
+                                            const optimized = autoOptimizeDatabaseWorkspace(workspace);
+                                            const newScore = compileAllDatabaseDeliverables(optimized).healthScore;
+                                            setWorkspace(optimized);
+                                            setLinterActionNotice(`Applied 1-Click Auto-Optimize (Score: ${newScore}/100).`);
                                         }}
                                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
                                     >
@@ -1502,14 +1920,14 @@ export default function SqliteExplorer() {
                     )}
 
                     {/* ============================================================================
-                    TAB 5: 11-FORMAT EXPORT & SIDE-BY-SIDE DIFF
+                    TAB 5: 12-FORMAT EXPORT & SIDE-BY-SIDE DIFF
                     ============================================================================ */}
                     {activeTab === 'export_diff' && (
                         <div className="p-4 space-y-6">
                             <div className="space-y-4">
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                     <div>
-                                        <h3 className="text-sm font-bold">11-Format Export Studio</h3>
+                                        <h3 className="text-sm font-bold">12-Format Export Studio</h3>
                                         <p className="text-xs text-slate-500">Local downloads with CWE-1236 Excel/CSV formula protection.</p>
                                     </div>
                                     <div className="flex flex-wrap gap-2">
@@ -1544,20 +1962,32 @@ export default function SqliteExplorer() {
                                         >
                                             <FileCode className="w-3.5 h-3.5" />3. CSV (.csv)
                                         </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const tbl = activeTableObj || workspace.tables[0];
+                                                const json = exportDatabaseJson(tbl ? tbl.rows : [], tbl ? tbl.columns.map((c) => c.name) : [], true);
+                                                triggerDownload(json, `${tbl?.name || 'database'}.json`, 'application/json;charset=utf-8');
+                                            }}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 cursor-pointer"
+                                        >
+                                            <FileJson className="w-3.5 h-3.5" />4. JSON (.json)
+                                        </button>
                                     </div>
                                 </div>
 
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex flex-wrap gap-1">
                                         {[
-                                            { id: 'drizzle_ts' as const, label: '4. Drizzle' },
-                                            { id: 'prisma' as const, label: '5. Prisma' },
-                                            { id: 'postgres_sql' as const, label: '6. PostgreSQL' },
-                                            { id: 'duckdb_sql' as const, label: '7. DuckDB' },
-                                            { id: 'sqlite_sql' as const, label: '8. SQLite Dump' },
-                                            { id: 'mermaid_erd' as const, label: '9. Mermaid' },
-                                            { id: 'dbml' as const, label: '10. DBML' },
-                                            { id: 'certificate_json' as const, label: '11. SHA-256 Cert' },
+                                            { id: 'table_json' as const, label: '4. JSON Preview' },
+                                            { id: 'drizzle_ts' as const, label: '5. Drizzle' },
+                                            { id: 'prisma' as const, label: '6. Prisma' },
+                                            { id: 'postgres_sql' as const, label: '7. PostgreSQL' },
+                                            { id: 'duckdb_sql' as const, label: '8. DuckDB' },
+                                            { id: 'sqlite_sql' as const, label: '9. SQLite Dump' },
+                                            { id: 'mermaid_erd' as const, label: '10. Mermaid' },
+                                            { id: 'dbml' as const, label: '11. DBML' },
+                                            { id: 'certificate_json' as const, label: '12. SHA-256 Cert' },
                                         ].map((item) => (
                                             <button
                                                 key={item.id}
@@ -1588,6 +2018,7 @@ export default function SqliteExplorer() {
                                             type="button"
                                             onClick={() => {
                                                 const extMap: Record<typeof exportFormat, string> = {
+                                                    table_json: `${activeTableObj?.name || 'table'}.json`,
                                                     drizzle_ts: 'schema.ts',
                                                     prisma: 'schema.prisma',
                                                     postgres_sql: 'postgres_migration.sql',
