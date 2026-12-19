@@ -2940,7 +2940,7 @@ export const tools: Tool[] = [
 
   {
     id: 'llms-txt-generator',
-    name: 'llms.txt Generator, 12-Point Validator & AI Crawler robots.txt Studio',
+    name: 'llms.txt Validator, Checker & Generator (AI Crawler robots.txt Studio)',
     slug: 'llms-txt-generator',
     categoryId: 'seo',
     status: 'published',

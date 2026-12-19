@@ -161,7 +161,7 @@ export default function LlmsTxtGeneratorSeo() {
                         id="llms-txt-builder-overview"
                         className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white"
                     >
-                        Build <code>llms.txt</code> v2.1 from Sitemap XML, RSS, or Private Docs (Remote Crawl Optional)
+                        <code>llms.txt</code> Validator, Checker &amp; Generator for Live Sites and Local Sitemaps
                     </h2>
                     <span className="inline-flex items-center gap-1.5 self-start rounded-full bg-indigo-50 px-3.5 py-1.5 text-xs font-bold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 shrink-0">
                         <Sparkles className="h-3.5 w-3.5" />
@@ -170,12 +170,12 @@ export default function LlmsTxtGeneratorSeo() {
                 </div>
 
                 <p className="mt-3 w-full text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Need to <strong>create <code>llms.txt</code> file</strong> for your site? Enter your domain and the tool drafts one
-                    from your public pages. You review and edit it before anything is downloaded. It’s an{' '}
-                    <strong><code>llms.txt</code> generator free</strong> to use and needs no account. Already have a file
-                    live? The same page works as an <strong><code>llms.txt</code> validator</strong> and{' '}
-                    <strong><code>llms.txt</code> checker</strong>: enter your domain or paste the text, and you get a score
-                    plus a line-numbered list of what to fix. The Studio also includes an{' '}
+                    Use this workspace as an <strong><code>llms.txt</code> validator</strong> and{' '}
+                    <strong><code>llms.txt</code> checker</strong>: enter your domain to inspect a published file, or paste a draft
+                    for a 0–100 score and a line-numbered list of issues to review. If you still need to{' '}
+                    <strong>create <code>llms.txt</code> file</strong> drafts from scratch, enter your domain and review or edit the
+                    suggested pages before downloading. It is an <strong><code>llms.txt</code> generator free</strong> to use with no
+                    account required. The Studio also includes an{' '}
                     <strong>AI crawler <code>robots.txt</code> generator</strong>, an{' '}
                     <strong><code>llms-full.txt</code> generator</strong> and an{' '}
                     <strong><code>llms-ctx.txt</code> generator</strong>.
@@ -1041,7 +1041,8 @@ Disallow: /`}</pre>
                         </p>
                     </Link>
                 </div>
-            
+            </section>
+
             {/* W8: Methodology, Honest Limits, Changelog & Issue Reporting */}
             <section
                 aria-labelledby="llms-txt-methodology-heading"
@@ -1061,9 +1062,8 @@ Disallow: /`}</pre>
                             Check my site runs the same rules on our server against the file it fetched. They read
                             your file against the <code>llmstxt.org</code> Markdown structure and the group-selection and
                             path-matching rules in <code>RFC 9309</code>, so the same input always gives the same result. The
-                            live checks behind <code>/api/llms-inspect</code> look at the HTTP status, <code>Content-Type</code>,
-                            redirects (up to 3 hops), up to 10 links on your own domain, and your live{' '}
-                            <code>robots.txt</code>. Nothing we fetch is kept beyond the short Auto-fill cache.
+                            live checks inspect the HTTP status, <code>Content-Type</code>, redirects (up to 3 hops), up to 10 links on
+                            your own domain, and your live <code>robots.txt</code>. Nothing fetched is retained beyond the short Auto-fill cache.
                         </p>
                     </div>
                     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
@@ -1072,8 +1072,8 @@ Disallow: /`}</pre>
                             <code>llms.txt</code> is an emerging convention, not a search ranking factor. <code>robots.txt</code>{' '}
                             is a request, so use WAF rules or authentication for hard blocks. <code>Content-Usage</code> (IETF
                             AIPREF) and <code>ai.txt</code> are experimental and off by default. For live fetches, localhost and
-                            private IP addresses are blocked, but a public hostname that secretly points at a private address
-                            (the <code>nip.io</code> trick) can’t be ruled out before the request is made. The validator checks
+                            private IP addresses are blocked, though external hostnames that resolve to private addresses cannot
+                            always be excluded prior to lookup. The validator checks
                             your files; it can’t tell you whether a particular AI system will use them.
                         </p>
                     </div>
@@ -1095,7 +1095,6 @@ Disallow: /`}</pre>
                     </a>
                 </div>
             </section>
-        </section>
         </article>
     );
 }
