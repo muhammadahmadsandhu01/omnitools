@@ -22,62 +22,72 @@ export const SQLITE_EXPLORER_FAQS: FaqItem[] = [
     {
         question: 'How do I open a .db or .sqlite file online without installing DB Browser for SQLite?',
         answer:
-            'Click Open File in this sqlite viewer online and db file viewer to load any .sqlite, .db, or .sqlite3 file directly in your browser. Our zero-CDN TypeScript B-tree parser opens tables, schemas, SQL/DuckDB queries, ER diagrams, and exports immediately without installing desktop software or creating an account.',
+            'Just click Open File, or drop the file onto the box, and pick any .sqlite, .db or .sqlite3 file. Tables, schema, SQL console, ER diagram and exports are ready right away, with nothing to install and no account. That also makes it a quick online db viewer: you can open a db file online without uploading it anywhere.',
     },
     {
         question: 'What is the difference between .db, .sqlite, and .sqlite3 files (and why do some .db files fail)?',
         answer:
-            'For SQLite 3 databases, .db, .sqlite, and .sqlite3 are interchangeable extensions—every valid SQLite 3 file starts with the 16-byte "SQLite format 3\\0" header. A .db file will not open if it belongs to a non-SQLite format (Microsoft Access, Paradox, dBase/FoxPro .dbf), is encrypted with SQLCipher or WhatsApp .crypt, or was copied mid-write without its companion -wal file.',
+            'For SQLite 3 databases the three extensions are interchangeable. What counts is the start of the file: the first 16 bytes spell “SQLite format 3” followed by a zero byte. A .db file won’t open here if it’s really something else (Microsoft Access, Paradox, dBase/FoxPro .dbf), if it’s encrypted with SQLCipher or WhatsApp .crypt, or if it was copied while SQLite was still writing and the -wal file got left behind.',
     },
     {
         question: 'Can I edit a SQLite database online and save the modified binary .sqlite file?',
         answer:
-            'Yes. Unlike read-only viewers, this sqlite editor online lets you edit cells inline, add new rows, create tables, run INSERT/UPDATE/DELETE queries, auto-index foreign keys, scrub PII/freelist residue, and download a valid binary .sqlite file that passes PRAGMA integrity_check.',
+            'Yes, within limits. Click a cell to edit it, add rows, create tables, or run INSERT, UPDATE, DELETE and a few ALTER and DROP statements. Inserts are checked against NOT NULL, UNIQUE, primary-key and foreign-key rules, and you’ll see a message when one fails. Everything happens in memory and your original file is never touched. The Binary .sqlite button in the Export & Diff tab then writes a new file from the tables, views and triggers on screen. Since it’s a rebuilt file, run PRAGMA integrity_check on it in desktop SQLite before it replaces anything important.',
     },
     {
         question: 'How do I export a SQLite database to Excel (.xlsx), CSV, or JSON without uploading to a server?',
         answer:
-            'Load your file, optionally filter rows with SQL, and open Tab 5 (11-Format Export & Diff) to convert sqlite to excel (.xlsx with CWE-1236 formula protection), sqlite to csv (RFC 4180), sqlite to postgresql online, or JSON locally in your browser without remote server uploads.',
+            'Everything is on the Export & Diff tab. The Excel (.xlsx) button gives you one sheet per table, with numbers saved as numbers. CSV and JSON export whichever table is selected. It’s all generated in your browser. Text starting with =, +, - or @ gets a leading apostrophe so Excel won’t run it as a formula (that’s the CWE-1236 spreadsheet-injection issue). If you want a PostgreSQL version of the schema and data, use the PostgreSQL SQL export, but read the script before running it, because it’s a best-effort translation.',
     },
     {
         question: 'How do I open an iMessage chat.db or Chrome History file and decode 1601/2001 timestamps?',
         answer:
-            'Copy your local Chrome History, Firefox places.sqlite, or Apple iMessage chat.db/sms.db file and open it in Tab 1. The data grid automatically detects Chromium WebKit 1601 microsecond timestamps and Apple CoreData 2001 nanosecond timestamps and displays human-readable UTC dates inline.',
+            'Copy the file out of the app’s folder first (Chrome History, Firefox places.sqlite, an iMessage chat.db or sms.db) and open the copy. In the data grid, numbers that fall in the usual ranges for Chrome/WebKit microseconds since 1601, Apple CoreData time since 2001, or Unix time get a readable UTC date next to them. It’s a guess based on how big the number is, so a plain count that happens to look like a date can be labelled by mistake. Check against the column name.',
     },
     {
         question: 'How do I open a companion .sqlite-wal file or inspect deleted rows in freelist space?',
         answer:
-            'A -wal file stores uncheckpointed Write-Ahead Log frames and requires the main .db file. Open Tab 4 (Forensics & PII) to attach a companion .db-wal file (acting as a sqlite wal viewer online), inspect carved deleted records from unvacuumed freelist pages, and run 1-Click VACUUM or PII anonymization before sharing.',
+            'Open the main .db or .sqlite file first, then press + Attach .db-wal in the Forensics & PII tab. The committed frames from the WAL are applied on top of the main file and your tables reload, so rows written since the last checkpoint show up, along with a count of the frames and transactions that were merged. Frames that were never committed are ignored. In our test, a database with five uncheckpointed inserts showed all six rows after attaching its WAL. The WAL has to belong to that exact database file. The same tab also scans freelist pages and unused gaps for readable text left behind by deleted rows. It’s a text-pattern scan, not a full record rebuild, so expect fragments. Anonymize PII & Wipe Residue and VACUUM are there for cleaning up before you share a file.',
     },
     {
         question: 'How do I generate an ER diagram or Drizzle / Prisma schema from a binary SQLite file?',
         answer:
-            'Open Tab 2 (ER Diagram & ORM) to generate an interactive sqlite er diagram online from your binary .sqlite file—plotting both declared FOREIGN KEY constraints and implicit *_id relations—then download a Vector ERD (.svg) or copy Drizzle (schema.ts), Prisma (schema.prisma), PostgreSQL, Mermaid, or DBML.',
+            'Head to the ERD & ORM tab, which works as a simple sqlite erd viewer. The diagram draws the FOREIGN KEY constraints declared in the schema and also guesses relations from column names ending in _id, so double-check the guessed ones. You can download the diagram as .svg, or copy and download Drizzle (schema.ts), Prisma (schema.prisma), PostgreSQL, Mermaid or DBML output. Treat generated schemas as a starting point; they usually need a quick read-through.',
+    },
+    {
+        question: 'Can DB Browser for SQLite generate an ERD?',
+        answer:
+            'As far as we can tell, the standard DB Browser for SQLite has no ER diagram feature. A request on its GitHub tracker says as much, and a maintainer replied that early ERD work was being added but wasn’t ready at that time. Versions change, so check the one you have. This page draws an ER diagram from the schema of the file you open, using the declared FOREIGN KEY constraints and, as a guess, columns whose names end in _id. Download it as .svg or copy Mermaid or DBML from the ERD & ORM tab. DB Browser is still the better pick for very large files, SQLCipher databases and full SQL.',
     },
     {
         question: 'How can I compare (diff) two SQLite databases online without uploading them?',
         answer:
-            'Open Tab 5 and use Side-by-Side Database Diff (sqlite diff online) to upload a second .sqlite or .sql file (or run the built-in demo diff). The engine compares added, removed, and modified tables locally and generates a copy-ready SQL migration patch.',
+            'Open Side-by-Side Database Diff in the Export & Diff tab and choose a second .sqlite, .db or .sql file. The comparison runs in your browser and lists tables that were added or removed, columns that were added, removed or changed type, and the difference in row counts. You also get an SQL script for the schema changes. It doesn’t compare row contents, so it can’t tell you which individual rows were edited.',
     },
     {
         question: 'Can I run DuckDB analytical queries like SUMMARIZE on SQLite tables—or open .parquet files here?',
         answer:
-            'Yes for DuckDB analytical syntax: Tab 1 supports DuckDB SUMMARIZE <table>, DESCRIBE, SELECT * EXCLUDE (...), and GROUP BY ALL on loaded SQLite tables. However, this page does not open .parquet files directly—use our Parquet, Avro & Feather Viewer at /developer/parquet-viewer for columnar lakehouse files.',
+            'Yes for DuckDB-style statements, on the SQLite tables you’ve loaded: SUMMARIZE <table>, DESCRIBE, SELECT * EXCLUDE (...) and GROUP BY ALL. A .duckdb file opens only as a read-only import with size limits (see the next question). Parquet files don’t open here; for those, use our Parquet, Avro & Feather Viewer at /developer/parquet-viewer.',
+    },
+    {
+        question: 'Can I view a .duckdb file online here?',
+        answer:
+            'Yes, as a read-only import. Drop a .duckdb file and the page loads a DuckDB engine (WebAssembly) from our own site, reads the tables once and converts them into ordinary SQLite-style tables in your tab. After that the grid, SQL console, ER diagram, linter and exports work as they do for a SQLite file. Limits: 100 MB per file and 250,000 rows in total; anything bigger is refused with a message rather than cut short. Views and sequences are listed but not imported, and numbers that don’t fit safely in JavaScript (HUGEINT, DECIMAL, very large BIGINT) are kept as exact text. Files from a newer DuckDB than the bundled v1.5.4 are rejected; save a copy with ATTACH \'copy.duckdb\' AS c (STORAGE_VERSION \'v1.4.0\') or export instead. For one table, COPY (SELECT * FROM my_table) TO \'my_table.csv\' (HEADER, DELIMITER \',\') gives a CSV that opens here, and COPY (SELECT * FROM my_table) TO \'my_table.parquet\' (FORMAT PARQUET) gives a file for our Parquet viewer at /developer/parquet-viewer. SQLite page-level tools don’t apply to a DuckDB file.',
     },
     {
         question: 'What is the maximum SQLite file size I can open in the browser, and when should I use desktop DB Browser?',
         answer:
-            'Because everything runs locally in browser RAM, practical file size depends on your device memory (typically smooth up to ~100–250 MB). Use desktop DB Browser for SQLite for multi-GB databases, SQLCipher-encrypted files, or heavy batch ETL workloads.',
+            'There’s no fixed limit, because everything sits in your browser’s memory. An 11 MB test database with 3,000 rows parsed in well under a second on a development machine, but the real ceiling depends on your device and browser, and very large files can be slow or fail to load. For .duckdb files the limits are fixed at 100 MB and 250,000 rows in total. For multi-gigabyte databases, SQLCipher-encrypted files or heavy SQL such as subqueries, CTEs and window functions, use desktop DB Browser for SQLite.',
     },
     {
         question: 'Why does KivaroTools use a zero-CDN TypeScript B-tree parser instead of external WASM?',
         answer:
-            'Many browser viewers fetch external .wasm binaries from third-party CDNs that break under strict corporate Content-Security-Policy (CSP) rules. Our self-contained TypeScript B-tree parser decodes the 100-byte header and pages directly in browser memory. Your database files are processed locally in your browser and are not uploaded to KivaroTools servers. The website may still load general analytics or other third-party website resources.',
+            'Plenty of browser viewers pull a .wasm file from a third-party CDN, and a strict Content-Security-Policy can block that. For SQLite files the parser here is plain TypeScript that reads the 100-byte header and the B-tree pages in your browser, so there’s no extra binary to fetch. The only WebAssembly involved is the DuckDB engine used for .duckdb files, and it’s loaded from our own site, only when you open one. Your database files are processed locally and aren’t uploaded to KivaroTools servers. The website itself may still load general analytics or other third-party resources.',
     },
     {
         question: 'How do I find and fix missing foreign-key indexes and orphaned rows?',
         answer:
-            'Open Tab 3 (Linter & Profiler) to run our 12-point integrity audit (including PRAGMA foreign_key_check) and click 1-Click Auto-Optimize & Repair All to index foreign keys, clean orphaned child rows, and lift your Health Score to 100/100.',
+            'The Linter & Stats tab runs twelve checks: missing primary key, unindexed foreign key, orphaned foreign-key rows, relations implied by _id column names, freelist fragmentation, unindexed filter columns with many distinct values, mixed data types in one column, unmasked PII or credentials, small page size or legacy journal mode, very large inline text or blobs, duplicate indexes and recoverable deleted text. 1-Click Auto-Optimize creates the missing foreign-key indexes and removes orphaned child rows, then recalculates the health score; on the SaaS Prod sample it goes from 76 to 100. Read the list before pressing the button, because deleting orphaned rows can’t be undone.',
     },
 ];
 
@@ -100,31 +110,31 @@ export default function SqliteExplorerSeo() {
         '@type': 'HowTo',
         name: 'How to Open, Query, Edit, and Export a SQLite (.db / .sqlite3) File Online',
         description:
-            'Step-by-step guide to opening .sqlite, .db, .db-wal, and .sql files locally in your browser, running SQLite and DuckDB SUMMARIZE queries, generating SVG ER diagrams and Drizzle/Prisma schemas, and exporting to Excel (.xlsx), CSV, or binary .sqlite.',
+            'Open a .sqlite, .db or .sql file in your browser, run SQL, edit rows, draw an ER diagram, generate Drizzle or Prisma schemas, check the schema with the linter, and export to Excel, CSV, JSON or a rebuilt .sqlite file.',
         step: [
             {
                 '@type': 'HowToStep',
                 position: 1,
                 name: 'Open a Local .sqlite / .db File or Load a Sample Database',
-                text: 'Click Open File to load a local .sqlite, .db, .sqlite3, .db-wal, .duckdb, .sql, or .csv file, or click one of the 3 built-in sample pills (SaaS Prod, Forensic Incident, or Chrome / iOS DB).',
+                text: 'Click Open File (or drop a file on the box) to load a .sqlite, .db, .sqlite3 or .sql file, or a .duckdb file as a read-only import. If the database uses WAL mode, attach its .db-wal afterwards in Forensics & PII. CSV, TSV and JSON files open as a single table. If you just want to look around, pick one of the four built-in samples: Campus DB, SaaS Prod, Forensic DB or Chrome / iOS.',
             },
             {
                 '@type': 'HowToStep',
                 position: 2,
-                name: 'Run SQLite & DuckDB Queries or Edit Rows Inline',
-                text: 'Use Tab 1 to run SELECT, JOIN, PRAGMA, or DuckDB SUMMARIZE queries, edit cells inline, add rows, or create new tables in memory.',
+                name: 'Run SQL Queries or Edit Rows Inline',
+                text: 'In the Data & SQL tab, run SELECT, JOIN, PRAGMA or SUMMARIZE statements, click a cell to edit it, add rows, or create a new table. Changes stay in memory until you export.',
             },
             {
                 '@type': 'HowToStep',
                 position: 3,
-                name: 'Generate SVG ER Diagrams, ORM Schemas & Run the 12-Point Linter',
-                text: 'Switch to Tab 2 for interactive ERDs and Drizzle/Prisma/PostgreSQL codegen, Tab 3 for the 12-Point Linter & Auto-Optimize, or Tab 4 for 100-byte header, freelist carving & PII scrubbing.',
+                name: 'Generate SVG ER Diagrams, ORM Schemas & Run the Schema Linter',
+                text: 'ERD & ORM gives you the diagram and Drizzle, Prisma and PostgreSQL output. Linter & Stats runs twelve schema checks and can add missing foreign-key indexes. Forensics & PII shows the 100-byte header, leftover text in freelist pages and a PII scrubber.',
             },
             {
                 '@type': 'HowToStep',
                 position: 4,
-                name: 'Export to Binary .sqlite, Native Excel (.xlsx), CSV, or Diff Two Databases',
-                text: 'Open Tab 5 to save your modified binary .sqlite database, download CWE-1236 guarded .xlsx or .csv spreadsheets, or run Side-by-Side Database Diff.',
+                name: 'Export to .sqlite, Excel (.xlsx), CSV or JSON, or Diff Two Databases',
+                text: 'In Export & Diff, save the database as .sqlite, download all tables as .xlsx or the selected table as .csv or .json, copy SQL and schema formats, or compare two databases with the schema diff.',
             },
         ],
     };
@@ -161,25 +171,25 @@ export default function SqliteExplorerSeo() {
                 </div>
 
                 <p className="mt-3 w-full text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-                    Use this browser-based <strong>sqlite viewer online</strong>, <strong>db file viewer</strong>, and{' '}
+                    Use this free browser-based <strong>sqlite viewer online</strong>, <strong>db file viewer</strong>, <strong>database viewer</strong> and{' '}
                     <strong>sqlite editor online</strong> to <strong>open sqlite file online</strong> (
-                    <code>.sqlite</code>, <code>.db</code>, <code>.sqlite3</code>, companion <code>.db-wal</code>,{' '}
-                    <code>.duckdb</code>, and <code>.sql</code>) directly in browser memory—acting as a zero-install{' '}
-                    <strong>sqlite browser online</strong> and <strong>db browser for sqlite online</strong> alternative.
-                    Run SQLite and <strong>duckdb online</strong> analytical queries (<code>SUMMARIZE</code>,{' '}
-                    <code>SELECT * EXCLUDE</code>), edit rows inline, save modified binary <code>.sqlite</code> files,
-                    and export <strong>sqlite to excel</strong> (<code>.xlsx</code>) or <strong>sqlite to csv</strong>{' '}
-                    free without signup.
+                    <code>.sqlite</code>, <code>.db</code>, <code>.sqlite3</code> and <code>.sql</code>) without installing
+                    anything. It works as a light <strong>sqlite browser online</strong> and{' '}
+                    <strong>db browser for sqlite online</strong> alternative: browse tables, run SQL (including
+                    DuckDB-style <code>SUMMARIZE</code> and <code>SELECT * EXCLUDE</code>), open <code>.duckdb</code> files as a
+                    read-only import for a basic <strong>duckdb online</strong> view, edit
+                    cells, save a rebuilt <code>.sqlite</code> file, and export <strong>sqlite to excel</strong>{' '}
+                    (<code>.xlsx</code>) or <strong>sqlite to csv</strong> for free, with no signup.
                 </p>
 
                 <blockquote className="p-4 my-6 bg-indigo-50/80 border-l-4 border-indigo-600 rounded-r-xl dark:bg-slate-800/80 not-italic">
                     <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 m-0 leading-relaxed">
                         <strong>Local Browser Processing &amp; Scope Disclosure:</strong> Your database files are
                         processed locally in your browser and are not uploaded to KivaroTools servers. The website may
-                        still load general analytics or other third-party website resources. Practical file size depends
-                        on available browser RAM (typically smooth up to ~100–250 MB). Encrypted SQLCipher / WhatsApp{' '}
-                        <code>.crypt</code> databases are not supported, and <code>.parquet</code> files are handled by
-                        our{' '}
+                        still load general analytics or other third-party website resources. Everything is held in browser
+                        memory, so very large files can be slow or fail to open. Encrypted SQLCipher / WhatsApp{' '}
+                        <code>.crypt</code> databases are not supported, <code>.duckdb</code> files open as a read-only import (100 MB, 250,000 rows), and{' '}
+                        <code>.parquet</code> files are handled by our{' '}
                         <Link
                             href="/developer/parquet-viewer"
                             className="font-semibold text-indigo-700 dark:text-indigo-400 hover:underline"
@@ -199,9 +209,9 @@ export default function SqliteExplorerSeo() {
                             Read/Write SQLite + DuckDB Analytical SQL
                         </h3>
                         <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Unlike read-only viewers, edit cells inline, create tables, run <code>JOIN</code>,{' '}
-                            <code>SUMMARIZE</code>, and <code>EXPLAIN QUERY PLAN</code>, and save binary{' '}
-                            <code>.sqlite</code> files.
+                            Edit cells inline, create tables, and run <code>JOIN</code>, <code>GROUP BY</code>,{' '}
+                            <code>SUMMARIZE</code> and <code>EXPLAIN QUERY PLAN</code>, and you can query views and <code>sqlite_master</code>. Subqueries, CTEs and UNION
+                            are not supported yet. Save the result as a new <code>.sqlite</code> file.
                         </p>
                     </div>
 
@@ -227,8 +237,9 @@ export default function SqliteExplorerSeo() {
                             100-Byte Header, Freelist Carver &amp; PII Scrubber
                         </h3>
                         <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Inspect Page 1 binary headers, attach companion <code>.db-wal</code> logs, decode Chrome
-                            1601 / Apple 2001 timestamps, carve deleted freelist rows, and scrub PII in 1 click.
+                            Read the Page 1 header fields, attach a <code>.db-wal</code> to merge recent writes,
+                            see Chrome 1601 / Apple 2001 timestamps as dates, spot text left in freelist pages, and mask
+                            emails, tokens and card numbers in one click.
                         </p>
                     </div>
                 </div>
@@ -249,7 +260,7 @@ export default function SqliteExplorerSeo() {
                         How to Browse, Query, Edit &amp; Export SQLite (.db / .sqlite3) Files in 4 Steps
                     </h2>
                     <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                        Go from a raw binary database to Excel spreadsheets, ORM schemas, or a clean migration patch:
+                        Go from a raw database file to a spreadsheet, an ORM schema or a schema migration script:
                     </p>
                 </div>
 
@@ -257,19 +268,19 @@ export default function SqliteExplorerSeo() {
                     {[
                         {
                             step: 'Step 1: Open a Local File or Click a Sample Pill',
-                            body: 'Click Open File to load .sqlite, .db, .sqlite3, .db-wal, .duckdb, or .sql files—or test immediately with SaaS Prod, Forensic Incident, or Chrome / iOS DB.',
+                            body: 'Click Open File to load a .sqlite, .db, .sqlite3 or .sql file, or start with one of the four samples (Campus DB, SaaS Prod, Forensic DB, Chrome / iOS).',
                         },
                         {
                             step: 'Step 2: Run SQL / DuckDB Queries & Edit Inline',
-                            body: 'Use Tab 1 to run SELECT, JOIN, PRAGMA, or DuckDB SUMMARIZE queries, sort/filter the grid, click any cell to edit inline, or open + Add Row / + New Table.',
+                            body: 'In Data & SQL, run SELECT, JOIN, PRAGMA or SUMMARIZE, sort and filter the grid, click a cell to edit it, or use Add Row and New Table.',
                         },
                         {
                             step: 'Step 3: Inspect ERDs, Auto-Fix Indexes & Scrub Forensics',
-                            body: 'Download Vector ERD (.svg) or Drizzle/Prisma code in Tab 2, auto-fix missing FK indexes (76→100) in Tab 3, or inspect 100-byte headers & wipe deleted freelist rows in Tab 4.',
+                            body: 'Download the ER diagram (.svg) or Drizzle/Prisma code in ERD & ORM, add missing foreign-key indexes in Linter & Stats, or check the header and wipe leftover text in Forensics & PII.',
                         },
                         {
-                            step: 'Step 4: Export 11 Formats or Run Side-by-Side DB Diff',
-                            body: 'Open Tab 5 to save your modified binary .sqlite, export sqlite to excel online (.xlsx) or sqlite to csv online, or diff two SQLite databases locally.',
+                            step: 'Step 4: Export to Excel, CSV or .sqlite, or Run a Side-by-Side DB Diff',
+                            body: 'Open Export & Diff to save a .sqlite, export sqlite to excel online (.xlsx) or sqlite to csv online for the selected table, or diff two SQLite databases locally.',
                         },
                     ].map((s) => (
                         <div
@@ -301,8 +312,7 @@ export default function SqliteExplorerSeo() {
                         </h2>
                     </div>
                     <p className="text-sm text-slate-600 dark:text-slate-400">
-                        Verified against the built-in <code>cloudscale_saas_prod.sqlite</code> and{' '}
-                        <code>forensic_places_and_sms.sqlite</code> sample databases:
+                        Both examples were run on the built-in <code>cloudscale_saas_prod.sqlite</code> sample:
                     </p>
                 </div>
 
@@ -311,7 +321,7 @@ export default function SqliteExplorerSeo() {
                         <div className="text-indigo-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
                             Example 1: DuckDB SUMMARIZE &amp; EXCLUDE on SQLite Tables
                         </div>
-                        <pre className="leading-relaxed overflow-x-auto max-w-full">{`-- Profile all columns in 1 command (0.4 ms):
+                        <pre className="leading-relaxed overflow-x-auto max-w-full">{`-- Column-by-column profile in one command:
 SUMMARIZE orders;
 
 -- Omit bulky JSON column via DuckDB EXCLUDE:
@@ -323,12 +333,12 @@ ORDER BY amount_usd DESC;`}</pre>
 
                     <div className="min-w-0 rounded-2xl bg-slate-950 p-4 border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto">
                         <div className="text-emerald-400 font-bold mb-2 pb-1.5 border-b border-slate-800">
-                            Example 2: Auto-Generated Drizzle ORM Schema (schema.ts)
+                            Example 2: Generated Drizzle ORM Schema (schema.ts, shortened)
                         </div>
-                        <pre className="leading-relaxed overflow-x-auto max-w-full">{`import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core';
+                        <pre className="leading-relaxed overflow-x-auto max-w-full">{`import { sqliteTable, integer, text, real, blob, index } from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable('users', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+  id: integer('id').primaryKey(),
   organization_id: integer('organization_id').notNull().references(() => organizations.id),
   full_name: text('full_name').notNull(),
   plan_tier: text('plan_tier').notNull(),
@@ -356,7 +366,7 @@ export const users = sqliteTable('users', {
                                     <td className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">0..15 (16 B)</td>
                                     <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Magic String</td>
                                     <td className="p-3 font-mono border border-slate-200 dark:border-slate-700">&quot;SQLite format 3\0&quot;</td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">Identifies a valid SQLite 3 binary file regardless of <code>.db</code> or <code>.sqlite3</code> extension.</td>
+                                    <td className="p-3 border border-slate-200 dark:border-slate-700">Marks a valid SQLite 3 file whatever the extension is (<code>.db</code>, <code>.sqlite3</code>).</td>
                                 </tr>
                                 <tr>
                                     <td className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">16..17 (2 B)</td>
@@ -372,9 +382,9 @@ export const users = sqliteTable('users', {
                                 </tr>
                                 <tr>
                                     <td className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">32..39 (8 B)</td>
-                                    <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Freelist Pages</td>
-                                    <td className="p-3 font-mono border border-slate-200 dark:border-slate-700">Two 32-bit uints</td>
-                                    <td className="p-3 border border-slate-200 dark:border-slate-700">Non-zero count means unvacuumed deleted pages exist and can be carved in Tab 4.</td>
+                                    <td className="p-3 font-semibold border border-slate-200 dark:border-slate-700">Freelist</td>
+                                    <td className="p-3 font-mono border border-slate-200 dark:border-slate-700">Trunk page no. + page count</td>
+                                    <td className="p-3 border border-slate-200 dark:border-slate-700">Non-zero means deleted pages have not been vacuumed, so they may still hold readable text (see Forensics & PII).</td>
                                 </tr>
                                 <tr>
                                     <td className="p-3 font-mono font-bold border border-slate-200 dark:border-slate-700">56..59 (4 B)</td>
@@ -403,74 +413,61 @@ export const users = sqliteTable('users', {
                         Browser SQLite Viewer vs. Desktop DB Browser &amp; Online Incumbents (Honest Comparison)
                     </h2>
                     <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                        Verified against directly inspected web viewers and desktop tools:
+                        Desktop DB Browser for SQLite is the better choice for heavy work. Other online viewers differ from one another, so check what they offer today:
                     </p>
                 </div>
 
                 <div className="w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 dark:border-slate-800">
-                    <table className="min-w-[840px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
+                    <table className="min-w-[640px] w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
                         <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white">
                             <tr>
                                 <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold">Capability</th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold text-indigo-600 dark:text-indigo-400">
-                                    KivaroTools Studio
-                                </th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">sqliteviewer.app / Inloop / FluentDB</th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">ChatDB / PondPilot</th>
-                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">RebaseData</th>
+                                <th className="p-3 border border-slate-200 dark:border-slate-700 font-bold text-indigo-600 dark:text-indigo-400">KivaroTools Studio</th>
                                 <th className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">Desktop DB Browser (DB4S)</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                             <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Inline Editing &amp; Binary <code>.sqlite</code> Save
+                                <th scope="row" className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
+                                    Install and privacy
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    Free Read + Write + Binary .sqlite Save
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400">
-                                    Strictly Read-Only on web
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Read-only analytics focus</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Conversion-only (server upload)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Full Read + Write (desktop install)</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Nothing to install; files are read inside your browser tab</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Installed app; files stay on your machine</td>
                             </tr>
                             <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Local Excel (<code>.xlsx</code>) &amp; CSV Export
+                                <th scope="row" className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
+                                    SQL support
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    Local .xlsx (CWE-1236) + CSV + 11 Formats
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">CSV only (no native .xlsx)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">ChatDB: CSV/JSON; PondPilot: CSV/Parquet/Excel</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Server-upload .xlsx/.csv (up to 50 GB)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">CSV / SQL / JSON only</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Basic SELECT, JOIN, GROUP BY, simple DML; no subqueries, CTEs, UNION or window functions yet</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Full SQLite engine, so every statement SQLite supports</td>
                             </tr>
                             <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    SVG ER Diagram &amp; Drizzle/Prisma ORM
+                                <th scope="row" className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
+                                    Saving changes
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    SVG ERD (Declared + Implicit) + Drizzle/Prisma
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None (DBConvert Streams has declared-FK ERD)</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">None</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-slate-400">No built-in ERD or ORM</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Writes a rebuilt <code>.sqlite</code> from the in-memory tables, views and triggers; check it with integrity_check</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Writes to the original database through SQLite itself</td>
                             </tr>
                             <tr>
-                                <th scope="row" className="p-3 font-semibold border border-slate-200 dark:border-slate-700">
-                                    Forensics (<code>-wal</code>, Freelist, PII) &amp; DB Diff
+                                <th scope="row" className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
+                                    Excel (<code>.xlsx</code>) &amp; CSV export
                                 </th>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-bold">
-                                    100-Byte Header, Freelist, WAL, PII &amp; Diff
-                                </td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Ignore -wal, no forensics or diff</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">PondPilot handles WAL + DuckDB; no freelist/PII/diff</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Reads -wal on server</td>
-                                <td className="p-3 border border-slate-200 dark:border-slate-700">Supports SQLCipher &amp; multi-GB files</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">All tables to <code>.xlsx</code> (one sheet each), selected table to CSV or JSON, plus SQL dumps</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">CSV, JSON and SQL</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
+                                    ER diagram &amp; Drizzle/Prisma output
+                                </th>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">SVG, Mermaid and DBML diagram plus Drizzle and Prisma schemas</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">No built-in ER diagram or ORM export that we know of</td>
+                            </tr>
+                            <tr>
+                                <th scope="row" className="p-3 border border-slate-200 dark:border-slate-700 font-semibold">
+                                    WAL, encryption &amp; very large files
+                                </th>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Merges committed WAL frames when you attach the -wal; no SQLCipher; limited by browser memory</td>
+                                <td className="p-3 border border-slate-200 dark:border-slate-700">Reads WAL through SQLite, supports SQLCipher builds, handles large files</td>
                             </tr>
                         </tbody>
                     </table>
@@ -492,7 +489,7 @@ export const users = sqliteTable('users', {
                         Practical Database Workflows &amp; Common SQLite Pitfalls
                     </h2>
                     <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                        Everyday engineering and forensic tasks supported directly in your browser:
+                        Everyday jobs you can do in the browser, and a few mistakes worth knowing about:
                     </p>
                 </div>
 
@@ -503,9 +500,9 @@ export const users = sqliteTable('users', {
                         </h3>
                         <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
                             Use as a <strong>db file viewer online</strong>, <strong>sqlite database viewer online</strong>,
-                            and <strong>sqlite3 viewer online</strong> to inspect tables, convert{' '}
-                            <strong>sqlite to excel</strong>, <strong>sqlite to csv</strong>, or{' '}
-                            <strong>sqlite to json online</strong> locally.
+                            and <strong>sqlite3 viewer online</strong> to inspect tables and convert the selected table to{' '}
+                            <strong>sqlite to excel</strong>, <strong>sqlite to csv</strong> or{' '}
+                            <strong>sqlite to json online</strong> without leaving the page.
                         </p>
                     </div>
 
@@ -514,9 +511,9 @@ export const users = sqliteTable('users', {
                             2. ERD, ORM &amp; Migration Diffs
                         </h3>
                         <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Generate an interactive <strong>sqlite er diagram online</strong>, compile{' '}
-                            <strong>sqlite to postgresql online</strong>, Drizzle, or Prisma schemas, and run{' '}
-                            <strong>sqlite diff</strong> to produce <code>ALTER TABLE</code> patches.
+                            Generate an interactive <strong>sqlite er diagram online</strong>, create{' '}
+                            <strong>sqlite to postgresql online</strong> SQL, Drizzle or Prisma schemas, and run{' '}
+                            <strong>sqlite diff</strong> to get a schema script such as <code>ALTER TABLE ... ADD COLUMN</code>.
                         </p>
                     </div>
 
@@ -525,9 +522,10 @@ export const users = sqliteTable('users', {
                             3. Forensics, DuckDB &amp; PII Scrubbing
                         </h3>
                         <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                            Run <strong>duckdb viewer online</strong> <code>SUMMARIZE</code> stats, inspect{' '}
-                            <strong>sqlite wal viewer online</strong> frames, carve deleted freelist records, and wipe
-                            PII before sharing <code>.sqlite</code> files.
+                            Run <code>SUMMARIZE</code> column stats on your tables, open a <code>.duckdb</code> file as a read-only{' '}
+                            <strong>duckdb viewer online</strong> import, use it as a{' '}
+                            <strong>sqlite wal viewer online</strong> by attaching the -wal to merge recent rows, find text left in freelist pages,
+                            and mask PII before sharing <code>.sqlite</code> files.
                         </p>
                     </div>
                 </div>
@@ -536,19 +534,19 @@ export const users = sqliteTable('users', {
                     {[
                         {
                             title: 'Missing Recent Rows from Uncheckpointed .db-wal',
-                            body: 'In WAL mode, recent writes live in database.db-wal until checkpointed. Run PRAGMA wal_checkpoint(TRUNCATE); before copying, or attach your .db-wal file in Tab 4.',
+                            body: 'In WAL mode, recent writes live in database.db-wal until checkpointed. Open the .db first, then use + Attach .db-wal in Forensics & PII so the committed rows are merged. You can also run PRAGMA wal_checkpoint(TRUNCATE); in SQLite before copying the file.',
                         },
                         {
                             title: 'Slow JOINs on Unindexed Foreign Keys',
-                            body: 'SQLite auto-indexes PRIMARY KEYs but NOT FOREIGN KEY columns. Run Tab 3 (12-Point Linter) and click 1-Click Auto-Optimize to index every FK.',
+                            body: 'SQLite auto-indexes PRIMARY KEYs but NOT FOREIGN KEY columns. Open Linter & Stats and use 1-Click Auto-Optimize to add an index for each one.',
                         },
                         {
                             title: 'Deleted Rows Still Recoverable in Shared Files',
-                            body: 'DELETE FROM leaves deleted text inside freelist pages until VACUUM runs. Click 1-Click Anonymize PII & Wipe Residue in Tab 4 before exporting.',
+                            body: 'DELETE FROM often leaves deleted text inside freelist pages until VACUUM runs. Use Anonymize PII & Wipe Residue in Forensics & PII, or run VACUUM, before exporting. The anonymizer masks emails, phone numbers, tokens, password hashes, card numbers and ID numbers; names and addresses are left alone.',
                         },
                         {
                             title: '17-Digit Timestamps in Chrome & iOS Databases',
-                            body: 'Chrome History (WebKit 1601 microseconds) and iOS sms.db (CoreData 2001 nanoseconds) are decoded automatically into readable UTC badges in Tab 1.',
+                            body: 'Chrome History (WebKit 1601 microseconds) and iOS sms.db (CoreData 2001 nanoseconds) are shown as readable UTC dates in the Data & SQL grid. The match is based on the size of the value, so double-check odd columns.',
                         },
                     ].map((item) => (
                         <div

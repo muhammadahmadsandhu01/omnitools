@@ -308,6 +308,23 @@ function arrowTableToObjects(arrowTable: { toArray: () => Array<{ toJSON: () => 
     return arrowTable.toArray().map((row) => row.toJSON());
 }
 
+function parseJsonStringArray(val: unknown): string[] {
+    if (!val) return [];
+    if (Array.isArray(val)) return val.map(String);
+    if (typeof val === 'string') {
+        try {
+            const parsed = JSON.parse(val);
+            return Array.isArray(parsed) ? parsed.map(String) : [];
+        } catch {
+            return [];
+        }
+    }
+    if (typeof (val as { toArray?: () => unknown[] }).toArray === 'function') {
+        return Array.from((val as { toArray: () => unknown[] }).toArray()).map(String);
+    }
+    return [];
+}
+
 function buildSqlCreateForDuckTable(
     workspaceTableName: string,
     cols: SqliteColumnSchema[],
@@ -315,14 +332,22 @@ function buildSqlCreateForDuckTable(
     fks: SqliteForeignKeyDef[]
 ): string {
     const parts: string[] = cols.map((c) => {
-        const exportType = /^(?:DECIMAL|NUMERIC|HUGEINT|UHUGEINT|UBIGINT)\b/i.test(c.rawType)
-            ? `TEXT /* ${c.rawType} */`
-            : c.rawType;
+        const safeComment = c.rawType.replace(/\*\//g, '* /');
+        const isSqliteNativeSimple =
+            /^(?:INTEGER|INT|TINYINT|SMALLINT|BIGINT|UTINYINT|USMALLINT|UINTEGER|BOOLEAN|TEXT|BLOB|REAL|FLOAT|DOUBLE|DATE|TIME|TIMESTAMP|TIMESTAMPTZ)$/i.test(
+                c.rawType.trim()
+            );
+        const exportType = isSqliteNativeSimple ? c.rawType.trim() : `TEXT /* ${safeComment} */`;
         let def = `"${c.name}" ${exportType}`;
         if (pkCols.length === 1 && c.isPrimaryKey) def += ' PRIMARY KEY';
         if (c.notNull) def += ' NOT NULL';
         if (c.isUnique) def += ' UNIQUE';
-        if (c.defaultValue !== null && c.defaultValue !== '') def += ` DEFAULT ${c.defaultValue}`;
+        if (c.defaultValue !== null && c.defaultValue !== '') {
+            const dv = c.defaultValue.trim();
+            if (/^(?:'(?:''|[^'])*'|-?\d+(?:\.\d+)?|NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME)$/i.test(dv)) {
+                def += ` DEFAULT ${dv}`;
+            }
+        }
         return def;
     });
     if (pkCols.length > 1) {
@@ -425,7 +450,7 @@ export async function openDuckDbFile(
         );
         const constraintsRows = arrowTableToObjects(
             await conn.query(
-                `SELECT schema_name, table_name, constraint_type, constraint_text, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() WHERE database_name = '${alias}';`
+                `SELECT schema_name, table_name, constraint_type, constraint_text, CAST(to_json(constraint_column_names) AS VARCHAR) AS constraint_column_names_json, referenced_table, CAST(to_json(referenced_column_names) AS VARCHAR) AS referenced_column_names_json FROM duckdb_constraints() WHERE database_name = '${alias}';`
             )
         );
         const indexesRows = arrowTableToObjects(
@@ -525,9 +550,7 @@ export async function openDuckDbFile(
 
             for (const con of tConsRaw) {
                 const cType = String(con.constraint_type || '').toUpperCase();
-                const colNames: string[] = Array.isArray(con.constraint_column_names)
-                    ? con.constraint_column_names.map(String)
-                    : [];
+                const colNames: string[] = parseJsonStringArray(con.constraint_column_names_json);
                 if (cType === 'PRIMARY KEY') {
                     colNames.forEach((cn) => pkColSet.add(cn));
                 } else if (cType === 'UNIQUE') {
@@ -536,9 +559,7 @@ export async function openDuckDbFile(
                     colNames.forEach((cn) => notNullColSet.add(cn));
                 } else if (cType === 'FOREIGN KEY') {
                     const refTableRaw = String(con.referenced_table || '');
-                    const refCols: string[] = Array.isArray(con.referenced_column_names)
-                        ? con.referenced_column_names.map(String)
-                        : [];
+                    const refCols: string[] = parseJsonStringArray(con.referenced_column_names_json);
                     // Resolve referenced table name within same schema if present
                     const refSameSchema = resolvedTables.find(
                         (cand) => cand.schemaName === rt.schemaName && cand.tableName.toLowerCase() === refTableRaw.toLowerCase()
@@ -582,21 +603,31 @@ export async function openDuckDbFile(
                 return { schema, kind: classified.kind };
             });
 
-            const indexes: SqliteIndexDef[] = tIdxRaw.map((ix) => {
-                const exprRaw = String(ix.expressions || '').replace(/^\[|\]$/g, '');
-                const cols = exprRaw
-                    .split(',')
-                    .map((s) => s.replace(/["`[\]]/g, '').trim())
-                    .filter(Boolean);
-                return {
-                    name: String(ix.index_name || ''),
-                    tableName: rt.workspaceName,
-                    columns: cols,
-                    isUnique: Boolean(ix.is_unique || ix.is_primary),
-                    rootPage: 0,
-                    sql: String(ix.sql || ''),
-                };
-            });
+            const validColNamesLower = new Set(colMetas.map((m) => m.schema.name.toLowerCase()));
+            const indexes: SqliteIndexDef[] = tIdxRaw
+                .filter((ix) => !ix.is_primary)
+                .map((ix) => {
+                    const exprRaw = String(ix.expressions || '').replace(/^\[|\]$/g, '');
+                    const cols = exprRaw
+                        .split(',')
+                        .map((s) => s.replace(/["`[\]]/g, '').trim())
+                        .filter((c) => Boolean(c) && validColNamesLower.has(c.toLowerCase()));
+                    const idxName = String(ix.index_name || '');
+                    const isUniq = Boolean(ix.is_unique);
+                    const sqliteIdxSql =
+                        idxName && cols.length > 0
+                            ? `CREATE ${isUniq ? 'UNIQUE ' : ''}INDEX "${idxName}" ON "${rt.workspaceName}" (${cols.map((c) => `"${c}"`).join(', ')})`
+                            : '';
+                    return {
+                        name: idxName,
+                        tableName: rt.workspaceName,
+                        columns: cols,
+                        isUnique: isUniq,
+                        rootPage: 0,
+                        sql: sqliteIdxSql,
+                    };
+                })
+                .filter((ix) => ix.name && ix.columns.length > 0);
 
             // Read rows in batches with lossless SQL projections
             const fq = `${quoteDuckIdent(alias)}.${quoteDuckIdent(rt.schemaName)}.${quoteDuckIdent(rt.tableName)}`;

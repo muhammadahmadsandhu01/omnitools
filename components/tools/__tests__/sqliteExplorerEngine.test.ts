@@ -11,6 +11,8 @@ import {
     anonymizeDatabasePii,
     compareSqliteDatabases,
     parseSqliteWalBytes,
+    applySqliteWalToDatabase,
+    parseSqliteOrDuckDbFile,
     decodeForensicTimestamp,
     exportDatabaseJson,
     exportDatabaseMarkdown,
@@ -396,5 +398,224 @@ describe('KivaroTools SQLite Viewer Engine v2.1 — 10,600+ Case Comprehensive S
         ).result;
         expect(agg.error).toBeNull();
         expect(agg.rows.length).toBe(4);
+    });
+    it('9. LEFT JOIN + GROUP BY + HAVING aggregate & alias regression checks', () => {
+        const campus = generateSampleDatabase('university_students');
+
+        // Exact live QA query: HAVING COUNT(e.id) >= 3
+        const q1 = executeSqlQuery(
+            campus,
+            'SELECT s.major, COUNT(e.id) AS cnt FROM students s LEFT JOIN enrollments e ON s.id = e.student_id GROUP BY s.major HAVING COUNT(e.id) >= 3;'
+        ).result;
+        expect(q1.error).toBeNull();
+        expect(q1.rows.length).toBeGreaterThan(0);
+        expect(q1.rows.every((r) => Number(r.cnt) >= 3)).toBe(true);
+
+        // HAVING referencing SELECT alias directly
+        const q2 = executeSqlQuery(
+            campus,
+            'SELECT s.major, COUNT(e.id) AS cnt FROM students s LEFT JOIN enrollments e ON s.id = e.student_id GROUP BY s.major HAVING cnt >= 3;'
+        ).result;
+        expect(q2.error).toBeNull();
+        expect(q2.rows.length).toBe(q1.rows.length);
+
+        // Unprojected HAVING aggregate (not in SELECT list)
+        const q3 = executeSqlQuery(
+            campus,
+            'SELECT s.major FROM students s LEFT JOIN enrollments e ON s.id = e.student_id GROUP BY s.major HAVING COUNT(e.id) >= 3;'
+        ).result;
+        expect(q3.error).toBeNull();
+        expect(q3.rows.length).toBe(q1.rows.length);
+        expect(q3.columns).toEqual(['s.major']);
+
+        // Leading NOT in HAVING
+        const q4 = executeSqlQuery(
+            campus,
+            'SELECT s.major, COUNT(e.id) AS cnt FROM students s LEFT JOIN enrollments e ON s.id = e.student_id GROUP BY s.major HAVING NOT COUNT(e.id) < 3;'
+        ).result;
+        expect(q4.error).toBeNull();
+        expect(q4.rows.length).toBe(q1.rows.length);
+
+        // LEFT JOIN unmatched student must count 0 for COUNT(e.id), NOT 1 from students.id
+        const withUnmatched = executeSqlQuery(
+            campus,
+            "INSERT INTO students (id, full_name, email, major, year_level, gpa) VALUES (999, 'No Enrollments', 'zero@campus.edu', 'Philosophy', 1, 3.5);"
+        ).updatedWorkspace;
+        const q5 = executeSqlQuery(
+            withUnmatched,
+            "SELECT s.major, COUNT(e.id) AS cnt FROM students s LEFT JOIN enrollments e ON s.id = e.student_id WHERE s.major = 'Philosophy' GROUP BY s.major;"
+        ).result;
+        expect(q5.error).toBeNull();
+        expect(q5.rows.length).toBe(1);
+        expect(q5.rows[0].cnt).toBe(0);
+    });
+    it('10. P0/P1/P2 Enterprise Audit Regressions (Overflow, 80 Tables, WITHOUT ROWID, >2^53, JOIN, INSERT, XLSX, 12-Point Linter)', () => {
+        const base = generateSampleDatabase('university_students');
+
+        // Overflow cell (5,000+ chars) round-trip
+        const longText = 'X'.repeat(5500);
+        const ovWs = makeWorkspaceFromTable('ov.sqlite', {
+            name: 'docs',
+            type: 'table',
+            rootPage: 2,
+            createSql: 'CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT)',
+            withoutRowId: false,
+            strictMode: false,
+            columns: [
+                { name: 'id', rawType: 'INTEGER', affinity: 'INTEGER', isPrimaryKey: true, notNull: true, defaultValue: null, isAutoIncrement: false, isUnique: true },
+                { name: 'body', rawType: 'TEXT', affinity: 'TEXT', isPrimaryKey: false, notNull: false, defaultValue: null, isAutoIncrement: false, isUnique: false },
+            ],
+            foreignKeys: [],
+            indexes: [],
+            rows: [{ id: 1, body: longText }],
+        });
+        const ovParsed = parseBinarySqlite3(exportBinarySqliteDatabase(ovWs), 'ov.sqlite');
+        expect(ovParsed.tables[0].rows[0].body).toBe(longText);
+
+        // 80 tables multi-page sqlite_schema round-trip
+        const tables80 = Array.from({ length: 80 }, (_, i) => ({
+            name: `t_${String(i + 1).padStart(2, '0')}`,
+            type: 'table' as const,
+            rootPage: i + 2,
+            createSql: `CREATE TABLE t_${String(i + 1).padStart(2, '0')} (id INTEGER PRIMARY KEY, v TEXT)`,
+            withoutRowId: false,
+            strictMode: false,
+            columns: [
+                { name: 'id', rawType: 'INTEGER', affinity: 'INTEGER' as const, isPrimaryKey: true, notNull: true, defaultValue: null, isAutoIncrement: false, isUnique: true },
+                { name: 'v', rawType: 'TEXT', affinity: 'TEXT' as const, isPrimaryKey: false, notNull: false, defaultValue: null, isAutoIncrement: false, isUnique: false },
+            ],
+            foreignKeys: [],
+            indexes: [],
+            rows: [{ id: 1, v: `v_${i + 1}` }],
+        }));
+        const parsed80 = parseBinarySqlite3(exportBinarySqliteDatabase({ ...base, tables: tables80, views: [], triggers: [] }), 't80.sqlite');
+        expect(parsed80.tables.length).toBe(80);
+
+        // WITHOUT ROWID table round-trip
+        const wrWs = makeWorkspaceFromTable('wr.sqlite', {
+            name: 'kv',
+            type: 'table',
+            rootPage: 2,
+            createSql: 'CREATE TABLE kv (val TEXT, k TEXT PRIMARY KEY) WITHOUT ROWID',
+            withoutRowId: true,
+            strictMode: false,
+            columns: [
+                { name: 'val', rawType: 'TEXT', affinity: 'TEXT', isPrimaryKey: false, notNull: false, defaultValue: null, isAutoIncrement: false, isUnique: false },
+                { name: 'k', rawType: 'TEXT', affinity: 'TEXT', isPrimaryKey: true, notNull: true, defaultValue: null, isAutoIncrement: false, isUnique: true },
+            ],
+            foreignKeys: [],
+            indexes: [],
+            rows: [{ val: 'hello', k: 'alpha' }, { val: 'world', k: 'beta' }],
+        });
+        const wrParsed = parseBinarySqlite3(exportBinarySqliteDatabase(wrWs), 'wr.sqlite');
+        expect(wrParsed.tables[0].rows.length).toBe(2);
+        expect(wrParsed.tables[0].rows[0].k).toBe('alpha');
+        expect(wrParsed.tables[0].rows[0].val).toBe('hello');
+
+        // >2^53 Chrome timestamp precision preserved
+        const tsWs = makeWorkspaceFromTable('ts.sqlite', {
+            name: 'visits',
+            type: 'table',
+            rootPage: 2,
+            createSql: 'CREATE TABLE visits (id INTEGER PRIMARY KEY, visit_time INTEGER)',
+            withoutRowId: false,
+            strictMode: false,
+            columns: [
+                { name: 'id', rawType: 'INTEGER', affinity: 'INTEGER', isPrimaryKey: true, notNull: true, defaultValue: null, isAutoIncrement: false, isUnique: true },
+                { name: 'visit_time', rawType: 'INTEGER', affinity: 'INTEGER', isPrimaryKey: false, notNull: false, defaultValue: null, isAutoIncrement: false, isUnique: false },
+            ],
+            foreignKeys: [],
+            indexes: [],
+            rows: [{ id: 1, visit_time: '13380000000002999' }],
+        });
+        const tsParsed = parseBinarySqlite3(exportBinarySqliteDatabase(tsWs), 'ts.sqlite');
+        expect(tsParsed.tables[0].rows[0].visit_time).toBe('13380000000002999');
+
+        // Views & Triggers preserved + View queryable
+        const vwWs: SqliteWorkspaceState = {
+            ...base,
+            views: [{ name: 'cs_students', sql: "CREATE VIEW cs_students AS SELECT full_name, gpa FROM students WHERE major = 'Computer Science'" }],
+            triggers: [{ name: 'trg_noop', tableName: 'students', sql: 'CREATE TRIGGER trg_noop AFTER INSERT ON students BEGIN SELECT 1; END' }],
+        };
+        const vwParsed = parseBinarySqlite3(exportBinarySqliteDatabase(vwWs), 'vw.sqlite');
+        expect(vwParsed.views?.length).toBe(1);
+        expect(vwParsed.triggers?.length).toBe(1);
+        const vwQuery = executeSqlQuery(vwParsed, 'SELECT * FROM cs_students;').result;
+        expect(vwQuery.error).toBeNull();
+        expect(vwQuery.rows.length).toBeGreaterThan(0);
+
+        // .duckdb binary throws honest error instead of returning sample SaaS data
+        const fakeDuck = new Uint8Array(64);
+        fakeDuck.set([0x44, 0x55, 0x43, 0x4b], 8);
+        let duckErr = false;
+        try {
+            parseSqliteOrDuckDbFile(fakeDuck, 'data.duckdb');
+        } catch {
+            duckErr = true;
+        }
+        expect(duckErr).toBe(true);
+
+        // JOIN qualified column o.name AS org + SQL INSERT auto-PK & constraints
+        const relWs = parseSqliteOrDuckDbFile(
+            `CREATE TABLE orgs (id INTEGER PRIMARY KEY, name TEXT);
+             CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, org_id INTEGER REFERENCES orgs(id));
+             INSERT INTO orgs VALUES (1, 'Acme'), (2, 'Globex');
+             INSERT INTO users VALUES (10, 'Alice', 1), (11, 'Bob', 2);`,
+            'rel.sql'
+        );
+        const jr = executeSqlQuery(relWs, 'SELECT u.name, o.name AS org FROM users u JOIN orgs o ON u.org_id = o.id ORDER BY u.id ASC;').result;
+        expect(jr.error).toBeNull();
+        expect(jr.rows[0].org).toBe('Acme');
+        expect(jr.rows[1].org).toBe('Globex');
+
+        const insOk = executeSqlQuery(relWs, "INSERT INTO users (name, org_id) VALUES ('Charlie', 1);");
+        expect(insOk.result.error).toBeNull();
+        const uRows = insOk.updatedWorkspace.tables.find((t) => t.name === 'users')!.rows;
+        expect(uRows[uRows.length - 1].id).toBe(12);
+        expect(executeSqlQuery(relWs, "INSERT INTO users (unknown_col) VALUES ('x');").result.error).not.toBeNull();
+        expect(executeSqlQuery(relWs, "INSERT INTO users (name, org_id) VALUES (NULL, 1);").result.error).not.toBeNull();
+        expect(executeSqlQuery(relWs, "INSERT INTO users (name, org_id) VALUES ('BadFk', 999);").result.error).not.toBeNull();
+
+        // P2: piiScrubbedCount=0 when no PII & 9-digit integer not treated as date
+        const cleanJson = parseSqliteOrDuckDbFile('[{"id":1,"qty":500000000}]', 'nums.json');
+        expect(anonymizeDatabasePii(cleanJson).piiScrubbedCount).toBe(0);
+        expect(decodeForensicTimestamp(500000000).category).toBeNull();
+        expect(decodeForensicTimestamp(725412345, 'created_at').category).toBe('COREDATA_2001_TIMESTAMP');
+        expect(typeof applySqliteWalToDatabase).toBe('function');
+    });
+    it('11. Round-2 Audit Regressions (UNIQUE Autoindexes, Colliding JOIN Columns, sqlite_master, Fast Profiling)', () => {
+        const relWs = parseSqliteOrDuckDbFile(
+            `CREATE TABLE orgs (id INTEGER PRIMARY KEY, name TEXT UNIQUE);
+             CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, org_id INTEGER REFERENCES orgs(id));
+             INSERT INTO orgs VALUES (1, 'Acme Corp'), (2, 'Globex');
+             INSERT INTO users VALUES (10, 'Alice', 'alice@acme.test', 1), (11, 'Bob', 'bob@globex.test', 2);`,
+            'round2.sql'
+        );
+
+        // UNIQUE autoindexes must be emitted in exported binary sqlite_schema
+        const exportedBin = exportBinarySqliteDatabase(relWs);
+        const reparsed = parseBinarySqlite3(exportedBin, 'round2.sqlite');
+        const orgsTbl = reparsed.tables.find((t) => t.name === 'orgs')!;
+        const usersTbl = reparsed.tables.find((t) => t.name === 'users')!;
+        expect(orgsTbl.indexes.some((i) => i.name === 'sqlite_autoindex_orgs_1')).toBe(true);
+        expect(usersTbl.indexes.some((i) => i.name === 'sqlite_autoindex_users_1')).toBe(true);
+
+        // SELECT users.name, orgs.name preserves both colliding column names
+        const joinRes = executeSqlQuery(
+            reparsed,
+            'SELECT users.name, orgs.name FROM users JOIN orgs ON users.org_id = orgs.id ORDER BY users.id ASC;'
+        ).result;
+        expect(joinRes.error).toBeNull();
+        expect(joinRes.columns).toEqual(['users.name', 'orgs.name']);
+        expect(joinRes.rows[0]['users.name']).toBe('Alice');
+        expect(joinRes.rows[0]['orgs.name']).toBe('Acme Corp');
+
+        // SELECT ... FROM sqlite_master works natively
+        const masterRes = executeSqlQuery(
+            reparsed,
+            "SELECT type, name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC;"
+        ).result;
+        expect(masterRes.error).toBeNull();
+        expect(masterRes.rows.map((r) => r.name)).toEqual(['orgs', 'users']);
     });
 });

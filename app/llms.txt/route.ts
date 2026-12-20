@@ -27,19 +27,22 @@ const COUNTRY_SLUGS = [
 ];
 
 export async function GET() {
-  let markdown = `# KivaroTools — Enterprise-Grade Client-Side Web Utilities
+  const publishedCount = tools.filter((t) => t.status === 'published' && !t.hidden).length;
+  const totalCount = publishedCount + COUNTRY_SLUGS.length;
+
+  let markdown = `# KivaroTools — Browser-Local Web Utilities
 
 `;
-  markdown += `> Powerful Tools. Private by Design. KivaroTools (${SITE_URL}) provides 43 free enterprise-grade online tools and 22 statutory country salary calculators (65 total specialized utilities). 100% of file conversions, binary database inspections, cryptographic token debugging, PDF redaction/signing/Bates stamping, code formatting, and financial calculations execute locally in the user's browser with zero server uploads and zero registration walls.
+  markdown += `> Powerful Tools. Private by Design. KivaroTools (${SITE_URL}) provides ${publishedCount} free online tools and ${COUNTRY_SLUGS.length} statutory country salary calculators (${totalCount} total specialized utilities). File conversions, binary database inspections, cryptographic token debugging, PDF redaction/signing/Bates stamping, code formatting, and financial calculations execute locally in the user's browser with no registration walls; a few optional URL-inspection tools send only the public URL you enter.
 
 `;
 
   markdown += `## Core Architecture & Privacy Guarantees
 
 `;
-  markdown += `- **100% Client-Side Execution:** Built on Web Workers, Web Cryptography API, HTML5 Canvas, OffscreenCanvas, and WebAssembly.
+  markdown += `- **Browser-Local Processing:** Built on Web Workers, Web Cryptography API, HTML5 Canvas, OffscreenCanvas, and WebAssembly so file processing and calculations run locally in client memory.
 `;
-  markdown += `- **Zero Server Data Retention:** Confidential files (PDF contracts, bank statements, SQLite/DuckDB databases, Apache Parquet/Avro/Feather files, HAR network captures, JWT/PASETO/SAML tokens, OpenAPI specs, HEIC/AVIF photos, Word/Excel/PowerPoint OpenXML archives, and salary figures) never leave the client device.
+  markdown += `- **Minimal Data Handling:** Uploaded files (PDF contracts, bank statements, SQLite/DuckDB databases, Apache Parquet/Avro/Feather files, HAR network captures, JWT/PASETO/SAML tokens, OpenAPI specs, HEIC/AVIF photos, Word/Excel/PowerPoint OpenXML archives, and salary figures) stay on your device. Optional URL-lookup tools fetch only the public URL you submit and never store page content.
 `;
   markdown += `- **Deterministic & Standards-Compliant:** Implements ISO 32000-1 PDF 1.7 (/Type /Sig /ByteRange & 12-surface Deep CDR redaction), ECMA-376 OpenXML (.docx, .xlsx, .pptx), RFC 8259 (JSON), RFC 7519/7516/9901 (JWT/JWE/SD-JWT), OASIS SAML 2.0, PASETO v1–v4, SQLite 3 B-Tree, Apache Parquet/Avro/Arrow IPC, RFC 4180 (CSV with CWE-1236 formula injection defense), ISO 4217 (160+ currencies), and 2026–2027 statutory tax schedules.
 
