@@ -46,6 +46,7 @@
     "typescript": "tsc --noEmit"
   },
   "dependencies": {
+    "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
     "@vinext/cloudflare": "^1.1.1",
     "browser-image-compression": "^2.0.2",
     "clsx": "^2.1.1",

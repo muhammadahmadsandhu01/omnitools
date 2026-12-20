@@ -43,6 +43,7 @@ import {
     decodeForensicTimestamp,
     parseSqliteOrDuckDbFile,
     parseSqliteWalBytes,
+    applySqliteWalToDatabase,
     exportBinarySqliteDatabase,
     syncWorkspaceBinaryTelemetry,
     executeSqlQuery,
@@ -183,6 +184,7 @@ export default function SqliteExplorer() {
     const [diffNotice, setDiffNotice] = useState<string | null>(null);
 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const rawDbBytesRef = useRef<Uint8Array | null>(null);
     const walInputRef = useRef<HTMLInputElement | null>(null);
     const diffInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -381,14 +383,28 @@ export default function SqliteExplorer() {
                     setErrorMessage('Please open the main .sqlite or .db file first before attaching a companion .db-wal file.');
                     return;
                 }
-                const walInfo = parseSqliteWalBytes(bytes, file.name);
-                setWorkspace((prev) => (prev ? { ...prev, walSummary: walInfo } : prev));
-                setActiveTab('binary_forensics');
+                const baseBinary = rawDbBytesRef.current || exportBinarySqliteDatabase(workspace);
+                const merged = applySqliteWalToDatabase(baseBinary, bytes, workspace.fileName, file.name);
+                setWorkspace(merged.workspace);
+                setSqlDraft(merged.workspace.activeSqlQuery);
+                setManualQueryResult(null);
+                setActiveTab('sql_runner');
+                setStatusBanner(
+                    merged.mergedFrameCount > 0
+                        ? `Merged WAL "${file.name}": applied ${merged.mergedFrameCount} committed frame(s) across ${merged.committedTransactionCount} transaction(s).`
+                        : `Loaded WAL "${file.name}" (${merged.walSummary.totalFrames} frame(s), 0 new committed transactions).`
+                );
                 setForensicActionNotice(
-                    `Loaded WAL "${file.name}" (${walInfo.totalFrames} frame(s), checkpoint #${walInfo.checkpointSequence}).`
+                    `Loaded WAL "${file.name}" (${merged.walSummary.totalFrames} frame(s), ${merged.mergedFrameCount} merged, checkpoint #${merged.walSummary.checkpointSequence}).`
                 );
             } else {
-                const parsedWs = parseSqliteOrDuckDbFile(bytes, file.name);
+                const hasDuckMagic = bytes.byteLength >= 12 && bytes[8] === 0x44 && bytes[9] === 0x55 && bytes[10] === 0x43 && bytes[11] === 0x4b;
+                const isDuck = hasDuckMagic || /\.duckdb$/i.test(file.name);
+                const parsedWs = isDuck
+                    ? await (await import('@/lib/duckdbBridge')).openDuckDbFile(bytes, file.name, (msg) => setStatusBanner(msg))
+                    : parseSqliteOrDuckDbFile(bytes, file.name);
+                rawDbBytesRef.current =
+                    parsedWs.engineFormat === 'SQLITE3_BINARY' ? bytes : exportBinarySqliteDatabase(parsedWs);
                 setActiveSampleId(null);
                 setWorkspace(parsedWs);
                 setSqlDraft(parsedWs.activeSqlQuery);
@@ -397,7 +413,9 @@ export default function SqliteExplorer() {
                 setRowSearchFilter('');
                 setInspectedCell(null);
                 setActiveTab('sql_runner');
-                setStatusBanner(`Opened "${file.name}" (${parsedWs.tables.length} tables).`);
+                const viewSuffix = parsedWs.views && parsedWs.views.length > 0 ? `, ${parsedWs.views.length} views` : '';
+                const notesSuffix = parsedWs.importNotes && parsedWs.importNotes.length > 0 ? ` — ${parsedWs.importNotes.join(' | ')}` : '';
+                setStatusBanner(`Opened "${file.name}" (${parsedWs.tables.length} tables${viewSuffix})${notesSuffix}.`);
             }
         } catch (err: unknown) {
             setErrorMessage(err instanceof Error ? err.message : 'Unable to parse uploaded database file.');
@@ -606,7 +624,7 @@ export default function SqliteExplorer() {
             <input
                 ref={fileInputRef}
                 type="file"
-                accept=".sqlite,.db,.sqlite3,.db3,.db-wal,.wal,.duckdb,.sql,.csv,.tsv,.json,.jsonl"
+                accept=".sqlite,.db,.sqlite3,.db3,.duckdb,.db-wal,.wal,.sql,.csv,.tsv,.json,.jsonl"
                 onChange={handleFileUpload}
                 className="hidden"
             />
@@ -648,8 +666,8 @@ export default function SqliteExplorer() {
                         </h2>
                         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 max-w-lg mx-auto">
                             Supports <span className="font-mono">.sqlite</span>, <span className="font-mono">.db</span>,{' '}
-                            <span className="font-mono">.sqlite3</span>, <span className="font-mono">.duckdb</span>,{' '}
-                            <span className="font-mono">.sql</span>, and <span className="font-mono">.csv</span>. Processed locally in your browser with zero server upload.
+                            <span className="font-mono">.sqlite3</span>, <span className="font-mono">.duckdb</span>, <span className="font-mono">.db-wal</span>,{' '}
+                            <span className="font-mono">.sql</span>, and <span className="font-mono">.csv</span>. Processed locally in your browser with zero server upload. <span className="font-mono">.duckdb</span> files are read-only imports converted to SQLite-style tables.
                         </p>
                         <div className="mt-5">
                             <span className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-xs transition">
@@ -800,7 +818,7 @@ export default function SqliteExplorer() {
                     {showSpecs && (
                         <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 space-y-1">
                             <p>
-                                <strong>Supported (v{SQLITE_EXPLORER_ENGINE_VERSION}):</strong> <code>.sqlite</code>, <code>.db</code>, <code>.sqlite3</code>, <code>.db-wal</code>, <code>.duckdb</code>, <code>.sql</code>, and <code>.csv</code>. For <code>.parquet</code>, <code>.avro</code>, or <code>.feather</code>, use our{' '}
+                                <strong>Supported (v{SQLITE_EXPLORER_ENGINE_VERSION}):</strong> <code>.sqlite</code>, <code>.db</code>, <code>.sqlite3</code>, <code>.duckdb</code> (read-only import converted to SQLite-style tables), <code>.db-wal</code>, <code>.sql</code>, <code>.csv</code>, and <code>.json</code>. For <code>.parquet</code>, <code>.avro</code>, or <code>.feather</code>, use our{' '}
                                 <Link href="/developer/parquet-viewer" className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">
                                     Parquet Viewer →
                                 </Link>
@@ -956,6 +974,31 @@ export default function SqliteExplorer() {
                                         );
                                     })}
                                 </div>
+
+                                {workspace.views && workspace.views.length > 0 && (
+                                    <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                            Views ({workspace.views.length})
+                                        </span>
+                                        {workspace.views.map((vw) => (
+                                            <button
+                                                key={vw.name}
+                                                type="button"
+                                                onClick={() => {
+                                                    const sql = `SELECT * FROM ${vw.name} LIMIT 100;`;
+                                                    setSqlDraft(sql);
+                                                    handleRunSql(sql);
+                                                }}
+                                                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-left text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition cursor-pointer"
+                                            >
+                                                <span className="font-mono truncate">{vw.name}</span>
+                                                <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300 shrink-0">
+                                                    VIEW
+                                                </span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
 
                                 {/* Daily-Driver Column Quick-Peek (click column to insert into SQL editor) */}
                                 {activeTableObj && (
@@ -1402,24 +1445,35 @@ export default function SqliteExplorer() {
                                                                     : val === null || val === undefined
                                                                         ? 'NULL'
                                                                         : String(val);
-                                                            const isInspectable =
+                                                            const isPriorityInspectable =
                                                                 val instanceof Uint8Array ||
                                                                 strVal.length > 26 ||
                                                                 (strVal.startsWith('{') && strVal.endsWith('}')) ||
                                                                 (strVal.startsWith('[') && strVal.endsWith(']'));
                                                             const isNumericish = typeof val === 'number' || /^(id|.*_id|count|year|credits|score)$/i.test(col);
-                                                            const colWidthClass = isNumericish ? 'min-w-[72px]' : 'min-w-[140px]';
-                                                            const tsDecoded = decodeForensicTimestamp(val);
+                                                            const isWideTextCol = /(email|url|uri|link|address|description|title|message|payload|json|token|hash)/i.test(col);
+                                                            const colWidthClass = isNumericish
+                                                                ? 'min-w-[72px]'
+                                                                : isWideTextCol
+                                                                    ? 'min-w-[215px]'
+                                                                    : 'min-w-[155px]';
+                                                            const tsDecoded = decodeForensicTimestamp(val, col);
                                                             return (
-                                                                <td key={col} className="py-2 px-3 font-mono text-[11px] align-top">
+                                                                <td key={col} className="py-2 px-3 font-mono text-[11px] align-top group/cell">
                                                                     <div className="flex items-start gap-1">
                                                                         {!isEditableTableView ? (
-                                                                            <span className={`block ${colWidthClass} text-slate-900 dark:text-slate-100 break-words`}>
+                                                                            <button
+                                                                                type="button"
+                                                                                title="Click to inspect full cell value"
+                                                                                onClick={() => setInspectedCell({ column: col, rowIndex: rIdx, value: val })}
+                                                                                className={`block text-left ${colWidthClass} text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 break-words cursor-pointer`}
+                                                                            >
                                                                                 {strVal}
-                                                                            </span>
+                                                                            </button>
                                                                         ) : (
                                                                             <input
                                                                                 type="text"
+                                                                                spellCheck={false}
                                                                                 aria-label={`Edit row ${rIdx + 1} ${col}`}
                                                                                 value={strVal}
                                                                                 onChange={(e) => {
@@ -1456,17 +1510,19 @@ export default function SqliteExplorer() {
                                                                                 className={`w-full ${colWidthClass} bg-transparent border-b border-transparent focus:border-indigo-500 outline-none text-slate-900 dark:text-slate-100`}
                                                                             />
                                                                         )}
-                                                                        {isInspectable && (
-                                                                            <button
-                                                                                type="button"
-                                                                                title="Inspect full value / pretty-print JSON"
-                                                                                aria-label={`Inspect row ${rIdx + 1} ${col}`}
-                                                                                onClick={() => setInspectedCell({ column: col, rowIndex: rIdx, value: val })}
-                                                                                className="p-0.5 rounded text-slate-400 hover:text-indigo-500 shrink-0 cursor-pointer"
-                                                                            >
-                                                                                <Maximize2 className="w-3 h-3" />
-                                                                            </button>
-                                                                        )}
+                                                                        <button
+                                                                            type="button"
+                                                                            title="Inspect full value / pretty-print JSON"
+                                                                            aria-label={`Inspect row ${rIdx + 1} ${col}`}
+                                                                            onClick={() => setInspectedCell({ column: col, rowIndex: rIdx, value: val })}
+                                                                            className={`p-0.5 rounded text-slate-400 hover:text-indigo-500 shrink-0 cursor-pointer transition-opacity ${
+                                                                                isPriorityInspectable
+                                                                                    ? 'opacity-100'
+                                                                                    : 'opacity-0 group-hover/cell:opacity-100 focus:opacity-100'
+                                                                            }`}
+                                                                        >
+                                                                            <Maximize2 className="w-3 h-3" />
+                                                                        </button>
                                                                     </div>
                                                                     {tsDecoded.isoString && tsDecoded.category !== 'ISO8601_DATETIME' && (
                                                                         <span
@@ -1599,6 +1655,15 @@ export default function SqliteExplorer() {
                                         <span>Download .svg</span>
                                     </button>
                                 </div>
+
+                                {compiled.svgErDiagram && (
+                                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 p-3 overflow-x-auto">
+                                        <div
+                                            className="[&_svg]:max-w-full [&_svg]:h-auto [&_svg]:mx-auto"
+                                            dangerouslySetInnerHTML={{ __html: compiled.svgErDiagram }}
+                                        />
+                                    </div>
+                                )}
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     {workspace.tables.map((tbl) => (
@@ -1811,6 +1876,11 @@ export default function SqliteExplorer() {
                     ============================================================================ */}
                     {activeTab === 'binary_forensics' && (
                         <div className="p-4 space-y-5">
+                            {workspace.engineFormat === 'DUCKDB_CATALOG' && (
+                                <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200">
+                                    SQLite binary page-level forensics (100-byte header, B-tree page map, freelist carving, and .db-wal logs) do not apply to a DuckDB file. This DuckDB database was imported read-only into SQLite-style tables; PII anonymization still works on the imported rows.
+                                </div>
+                            )}
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
                                     <h3 className="text-sm font-bold flex items-center gap-1.5">
@@ -1901,14 +1971,14 @@ export default function SqliteExplorer() {
 
                                 <div className="min-w-0 lg:col-span-6 space-y-2">
                                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">B-Tree Page Map ({workspace.pageMap.length})</h4>
-                                    <div className="space-y-1.5 max-h-[280px] overflow-y-auto text-xs">
+                                    <div className="space-y-1.5 max-h-[340px] overflow-y-auto pb-3 pr-1 text-xs">
                                         {workspace.pageMap.map((pg) => (
                                             <div key={pg.pageNumber} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                                                 <div>
                                                     <span className="font-mono font-bold">Page #{pg.pageNumber} — {pg.ownerObjectName}</span>
                                                     <div className="text-[11px] text-slate-500">{pg.cellCount} cells · {pg.unallocatedBytes} B slack</div>
                                                 </div>
-                                                <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                                                <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold whitespace-nowrap shrink-0 bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
                                                     {pg.pageTypeLabel}
                                                 </span>
                                             </div>
@@ -1945,7 +2015,7 @@ export default function SqliteExplorer() {
                                             type="button"
                                             onClick={() => {
                                                 const xlsx = exportDatabaseXlsx(workspace);
-                                                triggerDownload(xlsx, `${workspace.activeTableName || 'database'}_export.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                                                triggerDownload(xlsx, `${workspace.fileName.replace(/\.[a-z0-9]+$/i, '')}_export.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
                                             }}
                                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white cursor-pointer"
                                         >
@@ -1979,7 +2049,7 @@ export default function SqliteExplorer() {
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex flex-wrap gap-1">
                                         {[
-                                            { id: 'table_json' as const, label: '4. JSON Preview' },
+                                            { id: 'table_json' as const, label: 'JSON Preview' },
                                             { id: 'drizzle_ts' as const, label: '5. Drizzle' },
                                             { id: 'prisma' as const, label: '6. Prisma' },
                                             { id: 'postgres_sql' as const, label: '7. PostgreSQL' },
@@ -2056,14 +2126,22 @@ export default function SqliteExplorer() {
                                         <input
                                             ref={diffInputRef}
                                             type="file"
-                                            accept=".sqlite,.db,.sqlite3,.sql"
+                                            accept=".sqlite,.db,.sqlite3,.duckdb,.sql"
                                             onChange={async (e) => {
                                                 const f = e.target.files?.[0];
                                                 if (!f) return;
-                                                const buf = await f.arrayBuffer();
-                                                const secondWs = parseSqliteOrDuckDbFile(new Uint8Array(buf), f.name);
-                                                setDiffReport(compareSqliteDatabases(workspace, secondWs));
-                                                setDiffNotice(`Compared "${workspace.fileName}" vs "${f.name}".`);
+                                                try {
+                                                    const buf = await f.arrayBuffer();
+                                                    const secondBytes = new Uint8Array(buf);
+                                                    const hasDuckMagic = secondBytes.byteLength >= 12 && secondBytes[8] === 0x44 && secondBytes[9] === 0x55 && secondBytes[10] === 0x43 && secondBytes[11] === 0x4b;
+                                                    const secondWs = hasDuckMagic || /\.duckdb$/i.test(f.name)
+                                                        ? await (await import('@/lib/duckdbBridge')).openDuckDbFile(secondBytes, f.name, (msg) => setDiffNotice(msg))
+                                                        : parseSqliteOrDuckDbFile(secondBytes, f.name);
+                                                    setDiffReport(compareSqliteDatabases(workspace, secondWs));
+                                                    setDiffNotice(`Compared "${workspace.fileName}" vs "${f.name}".`);
+                                                } catch (err: unknown) {
+                                                    setErrorMessage(err instanceof Error ? err.message : 'Unable to parse comparison database file.');
+                                                }
                                                 e.target.value = '';
                                             }}
                                             className="hidden"

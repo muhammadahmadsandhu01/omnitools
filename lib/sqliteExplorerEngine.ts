@@ -1,12 +1,12 @@
 /**
  * KivaroTools — Client-Side SQLite 3 & DuckDB In-Browser Database Explorer, Forensic B-Tree Inspector & ORM Studio Engine
  * File: lib/sqliteExplorerEngine.ts
- * Version: 2.0
+ * Version: 2.2
  *
  * 100% Local Browser Execution • Zero External WASM/CDN Dependencies • Official SQLite 3 Binary Format & DuckDB Analytical SQL
  */
 
-export const SQLITE_EXPLORER_ENGINE_VERSION = '2.1';
+export const SQLITE_EXPLORER_ENGINE_VERSION = '2.2';
 
 export type SampleDatabaseId =
     | 'university_students'
@@ -214,6 +214,17 @@ export interface DatabaseDiffReport {
     migrationSqlScript: string;
 }
 
+export interface SqliteViewDef {
+    name: string;
+    sql: string;
+}
+
+export interface SqliteTriggerDef {
+    name: string;
+    tableName: string;
+    sql: string;
+}
+
 export interface SqliteWorkspaceState {
     fileName: string;
     engineFormat: 'SQLITE3_BINARY' | 'DUCKDB_CATALOG' | 'SQL_DUMP_SCRIPT' | 'TABULAR_IMPORT';
@@ -224,6 +235,10 @@ export interface SqliteWorkspaceState {
     recoveredArtifacts: ForensicRecoveredArtifact[];
     walSummary: WalForensicSummary | null;
     tables: SqliteTableRecord[];
+    views?: SqliteViewDef[];
+    triggers?: SqliteTriggerDef[];
+    sqliteSequence?: Record<string, number>;
+    importNotes?: string[];
     activeTableName: string;
     activeSqlQuery: string;
     piiScrubbedCount: number;
@@ -380,11 +395,17 @@ export function sanitizeSpreadsheetFormula(val: unknown, sanitize = true): strin
 // 2. FORENSIC TIMESTAMP DECODER (WEBKIT 1601, COREDATA 2001 & UNIX EPOCH)
 // ============================================================================
 
-export function decodeForensicTimestamp(rawVal: unknown): {
+export function decodeForensicTimestamp(
+    rawVal: unknown,
+    columnName?: string
+): {
     category: 'WEBKIT_1601_TIMESTAMP' | 'COREDATA_2001_TIMESTAMP' | 'UNIX_EPOCH_TIMESTAMP' | 'ISO8601_DATETIME' | null;
     isoString: string | null;
     explanation: string | null;
 } {
+    let rawIntBig: bigint | null = null;
+    let hasDecimalPart = false;
+
     if (typeof rawVal === 'string') {
         const trimmed = rawVal.trim();
         if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}/.test(trimmed)) {
@@ -394,8 +415,21 @@ export function decodeForensicTimestamp(rawVal: unknown): {
                 explanation: 'ISO-8601 UTC DateTime',
             };
         }
-        if (!/^\d{9,18}(?:\.\d+)?$/.test(trimmed)) {
+        if (!/^\d{9,19}(?:\.\d+)?$/.test(trimmed)) {
             return { category: null, isoString: null, explanation: null };
+        }
+        hasDecimalPart = trimmed.includes('.');
+        if (!hasDecimalPart) {
+            try {
+                rawIntBig = BigInt(trimmed);
+            } catch {
+                rawIntBig = null;
+            }
+        }
+    } else if (typeof rawVal === 'number') {
+        hasDecimalPart = !Number.isInteger(rawVal);
+        if (!hasDecimalPart && Number.isSafeInteger(rawVal)) {
+            rawIntBig = BigInt(rawVal);
         }
     }
 
@@ -404,10 +438,20 @@ export function decodeForensicTimestamp(rawVal: unknown): {
         return { category: null, isoString: null, explanation: null };
     }
 
+    const looksLikeTimestampCol =
+        columnName !== undefined &&
+        /(date|time|created|updated|modified|seen|visit|timestamp|epoch|at$|_ts$|_ms$|_us$|_ns$)/i.test(columnName);
+
     // 1. Chrome / Edge / Brave WebKit Timestamp (microseconds since 1601-01-01T00:00:00Z)
-    // 2000-01-01 to 2040-01-01 in WebKit microseconds is ~1.26e16 to ~1.39e16
-    if (num >= 12_500_000_000_000_000 && num <= 14_500_000_000_000_000) {
-        const unixMs = Math.round(num / 1000 - 11_644_473_600_000);
+    // Use BigInt arithmetic when available to preserve exact >2^53 microsecond precision
+    if (
+        (rawIntBig !== null && rawIntBig >= BigInt('12500000000000000') && rawIntBig <= BigInt('14500000000000000')) ||
+        (rawIntBig === null && num >= 12_500_000_000_000_000 && num <= 14_500_000_000_000_000)
+    ) {
+        const unixMs =
+            rawIntBig !== null
+                ? Number(rawIntBig / BigInt(1000) - BigInt('11644473600000'))
+                : Math.round(num / 1000 - 11_644_473_600_000);
         const d = new Date(unixMs);
         if (!Number.isNaN(d.getTime())) {
             return {
@@ -418,9 +462,9 @@ export function decodeForensicTimestamp(rawVal: unknown): {
         }
     }
 
-    // 2. Apple iOS / macOS CoreData / Cocoa Timestamp (seconds or nanoseconds since 2001-01-01T00:00:00Z)
-    // CoreData seconds for 2015–2035: 441,763,200 to 1,073,001,600
-    if (num >= 440_000_000 && num <= 940_000_000) {
+    // 2. Apple iOS / macOS CoreData / Cocoa Timestamp
+    // Guard 9-digit seconds (440M–940M) so ordinary 9-digit integers (IDs, revenue, phones) are NOT misclassified as dates
+    if (num >= 440_000_000 && num <= 940_000_000 && (hasDecimalPart || looksLikeTimestampCol)) {
         const unixMs = Math.round((num + 978_307_200) * 1000);
         const d = new Date(unixMs);
         if (!Number.isNaN(d.getTime())) {
@@ -432,8 +476,14 @@ export function decodeForensicTimestamp(rawVal: unknown): {
         }
     }
     // CoreData nanoseconds (iOS sms.db / chat.db date column): 4.4e17 to 9.4e17
-    if (num >= 440_000_000_000_000_000 && num <= 940_000_000_000_000_000) {
-        const unixMs = Math.round(num / 1_000_000 + 978_307_200_000);
+    if (
+        (rawIntBig !== null && rawIntBig >= BigInt('440000000000000000') && rawIntBig <= BigInt('940000000000000000')) ||
+        (rawIntBig === null && num >= 440_000_000_000_000_000 && num <= 940_000_000_000_000_000)
+    ) {
+        const unixMs =
+            rawIntBig !== null
+                ? Number(rawIntBig / BigInt(1000000) + BigInt('978307200000'))
+                : Math.round(num / 1_000_000 + 978_307_200_000);
         const d = new Date(unixMs);
         if (!Number.isNaN(d.getTime())) {
             return {
@@ -464,6 +514,32 @@ export function decodeForensicTimestamp(rawVal: unknown): {
                 category: 'UNIX_EPOCH_TIMESTAMP',
                 isoString: d.toISOString(),
                 explanation: 'Unix Epoch Milliseconds (1970-01-01)',
+            };
+        }
+    }
+
+    // 5. Unix Epoch Microseconds (1e15 to 2.2e15) & Nanoseconds (1e18 to 2.2e18)
+    if (num >= 1_000_000_000_000_000 && num <= 2_200_000_000_000_000) {
+        const d = new Date(Math.round(num / 1000));
+        if (!Number.isNaN(d.getTime())) {
+            return {
+                category: 'UNIX_EPOCH_TIMESTAMP',
+                isoString: d.toISOString(),
+                explanation: 'Unix Epoch Microseconds (1970-01-01)',
+            };
+        }
+    }
+    if (
+        (rawIntBig !== null && rawIntBig >= BigInt('1000000000000000000') && rawIntBig <= BigInt('2200000000000000000')) ||
+        (rawIntBig === null && num >= 1_000_000_000_000_000_000 && num <= 2_200_000_000_000_000_000)
+    ) {
+        const ms = rawIntBig !== null ? Number(rawIntBig / BigInt(1000000)) : Math.round(num / 1_000_000);
+        const d = new Date(ms);
+        if (!Number.isNaN(d.getTime())) {
+            return {
+                category: 'UNIX_EPOCH_TIMESTAMP',
+                isoString: d.toISOString(),
+                explanation: 'Unix Epoch Nanoseconds (1970-01-01)',
             };
         }
     }
@@ -607,11 +683,15 @@ export function parseSqlite100ByteHeader(bytes: Uint8Array): SqliteBinaryHeaderI
     };
 }
 
-function readBigEndianSignedInt(bytes: Uint8Array, offset: number, byteLen: number): number {
+function readBigEndianSignedInt(bytes: Uint8Array, offset: number, byteLen: number): number | string {
     if (offset + byteLen > bytes.length) return 0;
     if (byteLen === 8) {
         const dv = new DataView(bytes.buffer, bytes.byteOffset + offset, 8);
-        return Number(dv.getBigInt64(0, false));
+        const bigVal = dv.getBigInt64(0, false);
+        if (bigVal > BigInt(Number.MAX_SAFE_INTEGER) || bigVal < BigInt(Number.MIN_SAFE_INTEGER)) {
+            return bigVal.toString();
+        }
+        return Number(bigVal);
     }
     let val = BigInt(0);
     const isNegative = (bytes[offset] & 0x80) !== 0;
@@ -619,7 +699,11 @@ function readBigEndianSignedInt(bytes: Uint8Array, offset: number, byteLen: numb
         const b = BigInt(isNegative ? bytes[offset + i] ^ 0xff : bytes[offset + i]);
         val = (val << BigInt(8)) + b;
     }
-    return Number(isNegative ? -(val + BigInt(1)) : val);
+    const signed = isNegative ? -(val + BigInt(1)) : val;
+    if (signed > BigInt(Number.MAX_SAFE_INTEGER) || signed < BigInt(Number.MIN_SAFE_INTEGER)) {
+        return signed.toString();
+    }
+    return Number(signed);
 }
 
 /**
@@ -710,9 +794,12 @@ function extractCellPayloadWithOverflow(
     pageSize: number,
     usableSize: number,
     cellPayloadStart: number,
-    totalPayloadSize: number
+    totalPayloadSize: number,
+    isIndexBTree = false
 ): Uint8Array {
-    const maxLocal = usableSize - 35;
+    const maxLocal = isIndexBTree
+        ? Math.floor(((usableSize - 12) * 64) / 255) - 23
+        : usableSize - 35;
     const minLocal = Math.floor(((usableSize - 12) * 32) / 255) - 23;
 
     if (totalPayloadSize <= maxLocal) {
@@ -737,7 +824,7 @@ function extractCellPayloadWithOverflow(
     let nextOverflowPage = dv.getUint32(ptrOffset, false);
     let guard = 0;
 
-    while (nextOverflowPage > 0 && written < totalPayloadSize && guard < 2048) {
+    while (nextOverflowPage > 0 && written < totalPayloadSize && guard < 16384) {
         guard++;
         const pageStart = (nextOverflowPage - 1) * pageSize;
         if (pageStart + 4 > dbBytes.length) break;
@@ -752,8 +839,8 @@ function extractCellPayloadWithOverflow(
 }
 
 /**
- * Traverses a Table B-Tree (Interior 0x05 and Leaf 0x0d pages) starting at rootPage (1-indexed)
- * and returns all decoded rows as { rowid, values[] }.
+ * Traverses a Table B-Tree (0x05 / 0x0d) OR Index B-Tree (0x02 / 0x0a, used by WITHOUT ROWID tables)
+ * starting at rootPage (1-indexed) and returns all decoded rows as { rowid, values[] }.
  */
 function readTableBTreeRows(
     dbBytes: Uint8Array,
@@ -764,6 +851,7 @@ function readTableBTreeRows(
     const pageSize = header.pageSize;
     const usableSize = Math.max(512, pageSize - header.reservedBytesPerPage);
     const visitedPages = new Set<number>();
+    let syntheticRowId = 1;
 
     const visitPage = (pageNum: number) => {
         if (pageNum < 1 || visitedPages.has(pageNum)) return;
@@ -796,7 +884,8 @@ function readTableBTreeRows(
                     pageSize,
                     usableSize,
                     payloadStart,
-                    payloadSizeVarint.value
+                    payloadSizeVarint.value,
+                    false
                 );
                 const decodedValues = decodeSqliteRecordPayload(payloadBytes, header.textEncodingLabel);
                 rows.push({ rowid: rowidVarint.value, values: decodedValues });
@@ -812,6 +901,56 @@ function readTableBTreeRows(
                 if (absCellOffset + 4 > dbBytes.length) continue;
                 const leftChildPage = dv.getUint32(absCellOffset, false);
                 visitPage(leftChildPage);
+            }
+            visitPage(rightMostPage);
+        } else if (pageType === 0x0a) {
+            // Leaf Index B-Tree Page (WITHOUT ROWID table leaf, 8-byte header)
+            const cellPtrArrayStart = btreeHeaderOffset + 8;
+            for (let i = 0; i < cellCount; i++) {
+                if (cellPtrArrayStart + i * 2 + 2 > dbBytes.length) break;
+                const cellOffsetInPage = dv.getUint16(cellPtrArrayStart + i * 2, false);
+                const absCellOffset = pageStart + cellOffsetInPage;
+                if (absCellOffset >= dbBytes.length) continue;
+
+                const payloadSizeVarint = readSqliteVarint(dbBytes, absCellOffset);
+                const payloadStart = absCellOffset + payloadSizeVarint.byteLength;
+                const payloadBytes = extractCellPayloadWithOverflow(
+                    dbBytes,
+                    pageSize,
+                    usableSize,
+                    payloadStart,
+                    payloadSizeVarint.value,
+                    true
+                );
+                const decodedValues = decodeSqliteRecordPayload(payloadBytes, header.textEncodingLabel);
+                rows.push({ rowid: syntheticRowId++, values: decodedValues });
+            }
+        } else if (pageType === 0x02) {
+            // Interior Index B-Tree Page (WITHOUT ROWID table interior, 12-byte header)
+            // In SQLite Index B-Trees, interior cells ALSO hold actual rows (in-order traversal: left child -> cell -> right-most child)
+            const rightMostPage = dv.getUint32(btreeHeaderOffset + 8, false);
+            const cellPtrArrayStart = btreeHeaderOffset + 12;
+            for (let i = 0; i < cellCount; i++) {
+                if (cellPtrArrayStart + i * 2 + 2 > dbBytes.length) break;
+                const cellOffsetInPage = dv.getUint16(cellPtrArrayStart + i * 2, false);
+                const absCellOffset = pageStart + cellOffsetInPage;
+                if (absCellOffset + 4 > dbBytes.length) continue;
+
+                const leftChildPage = dv.getUint32(absCellOffset, false);
+                visitPage(leftChildPage);
+
+                const payloadSizeVarint = readSqliteVarint(dbBytes, absCellOffset + 4);
+                const payloadStart = absCellOffset + 4 + payloadSizeVarint.byteLength;
+                const payloadBytes = extractCellPayloadWithOverflow(
+                    dbBytes,
+                    pageSize,
+                    usableSize,
+                    payloadStart,
+                    payloadSizeVarint.value,
+                    true
+                );
+                const decodedValues = decodeSqliteRecordPayload(payloadBytes, header.textEncodingLabel);
+                rows.push({ rowid: syntheticRowId++, values: decodedValues });
             }
             visitPage(rightMostPage);
         }
@@ -1023,8 +1162,9 @@ function carveDeletedArtifactsFromBinary(
             if (scanEnd > scanStart + 12) {
                 const gapSlice = dbBytes.subarray(scanStart, scanEnd);
                 const text = textDecoder.decode(gapSlice);
-                const printableMatches = text.match(/[A-Za-z0-9_@.:/-]{10,160}/g) || [];
-                for (const match of printableMatches.slice(0, 4)) {
+                const printableMatches = Array.from(new Set(text.match(/[A-Za-z0-9_@.:/-]{10,160}/g) || []));
+                for (const match of printableMatches.slice(0, 32)) {
+                    if (artifacts.length >= 200) break;
                     if (/^SQLite format/i.test(match)) continue;
                     const hasPii = /(@|\b\d{3}[-.]?\d{2}[-.]?\d{4}\b|eyJ[A-Za-z0-9_-]+|\$2[aby]\$)/i.test(match);
                     artifacts.push({
@@ -1057,9 +1197,12 @@ export function parseBinarySqlite3(bytes: Uint8Array, fileName = 'database.sqlit
     // 1. Read sqlite_schema (rootPage = 1)
     const schemaRows = readTableBTreeRows(bytes, headerInfo, 1);
     const tables: SqliteTableRecord[] = [];
+    const views: SqliteViewDef[] = [];
+    const triggers: SqliteTriggerDef[] = [];
     const allIndexes: SqliteIndexDef[] = [];
     const rootPageOwner = new Map<number, string>();
     rootPageOwner.set(1, 'sqlite_schema');
+    const sqliteSequence: Record<string, number> = {};
 
     for (const sRow of schemaRows) {
         // sqlite_schema columns: [0] type, [1] name, [2] tbl_name, [3] rootpage, [4] sql
@@ -1073,7 +1216,16 @@ export function parseBinarySqlite3(bytes: Uint8Array, fileName = 'database.sqlit
             rootPageOwner.set(rootPage, objName);
         }
 
-        if (objType === 'table' && objName && !objName.startsWith('sqlite_')) {
+        if (objType === 'table' && objName === 'sqlite_sequence' && rootPage > 0) {
+            const seqRows = readTableBTreeRows(bytes, headerInfo, rootPage);
+            for (const sr of seqRows) {
+                const seqName = String(sr.values[0] || '');
+                const seqVal = Number(sr.values[1] ?? 0);
+                if (seqName && Number.isFinite(seqVal)) {
+                    sqliteSequence[seqName] = seqVal;
+                }
+            }
+        } else if (objType === 'table' && objName && !objName.startsWith('sqlite_')) {
             const parsedDdl = parseCreateTableDdl(objName, sqlText);
             const rawTableRows = rootPage > 0 ? readTableBTreeRows(bytes, headerInfo, rootPage) : [];
 
@@ -1082,15 +1234,34 @@ export function parseBinarySqlite3(bytes: Uint8Array, fileName = 'database.sqlit
                 (c) => c.isPrimaryKey && /^INTEGER$/i.test(c.rawType) && !parsedDdl.withoutRowId
             );
 
+            // In WITHOUT ROWID tables, SQLite stores PRIMARY KEY columns first in the Index B-Tree record,
+            // followed by the remaining non-PK columns in declaration order.
+            const storageOrderedCols = parsedDdl.withoutRowId
+                ? [
+                    ...parsedDdl.columns.filter((c) => c.isPrimaryKey),
+                    ...parsedDdl.columns.filter((c) => !c.isPrimaryKey),
+                ]
+                : parsedDdl.columns;
+
             const mappedRows: Record<string, SqliteCellValue>[] = rawTableRows.map((r) => {
                 const rec: Record<string, SqliteCellValue> = {};
-                parsedDdl.columns.forEach((col, cIdx) => {
-                    let val = r.values[cIdx] !== undefined ? r.values[cIdx] : null;
-                    if (cIdx === intPkIdx && val === null) {
-                        val = r.rowid;
+                if (parsedDdl.withoutRowId) {
+                    const tmp: Record<string, SqliteCellValue> = {};
+                    storageOrderedCols.forEach((col, sIdx) => {
+                        tmp[col.name] = r.values[sIdx] !== undefined ? r.values[sIdx] : null;
+                    });
+                    for (const col of parsedDdl.columns) {
+                        rec[col.name] = tmp[col.name] !== undefined ? tmp[col.name] : null;
                     }
-                    rec[col.name] = val;
-                });
+                } else {
+                    parsedDdl.columns.forEach((col, cIdx) => {
+                        let val = r.values[cIdx] !== undefined ? r.values[cIdx] : null;
+                        if (cIdx === intPkIdx && val === null) {
+                            val = r.rowid;
+                        }
+                        rec[col.name] = val;
+                    });
+                }
                 return rec;
             });
 
@@ -1122,6 +1293,10 @@ export function parseBinarySqlite3(bytes: Uint8Array, fileName = 'database.sqlit
                 rootPage,
                 sql: sqlText || `-- Autoindex ${objName} on ${tblName}`,
             });
+        } else if (objType === 'view' && objName && sqlText) {
+            views.push({ name: objName, sql: sqlText });
+        } else if (objType === 'trigger' && objName && sqlText) {
+            triggers.push({ name: objName, tableName: tblName, sql: sqlText });
         }
     }
 
@@ -1182,6 +1357,9 @@ export function parseBinarySqlite3(bytes: Uint8Array, fileName = 'database.sqlit
         recoveredArtifacts,
         walSummary: null,
         tables,
+        views,
+        triggers,
+        ...(Object.keys(sqliteSequence).length > 0 ? { sqliteSequence } : {}),
         activeTableName: firstTable,
         activeSqlQuery: firstTable ? `SELECT * FROM ${firstTable} LIMIT 50;` : 'SELECT 1;',
         piiScrubbedCount: 0,
@@ -1239,19 +1417,156 @@ export function parseSqliteWalBytes(bytes: Uint8Array, fileName = 'database.db-w
     };
 }
 
+/**
+ * Replays committed frames from a SQLite Write-Ahead Log (.db-wal) onto a main database binary
+ * and returns the merged workspace with all committed WAL rows applied.
+ */
+export function applySqliteWalToDatabase(
+    dbBytes: Uint8Array,
+    walBytes: Uint8Array,
+    dbFileName = 'database.sqlite',
+    walFileName = 'database.db-wal'
+): {
+    workspace: SqliteWorkspaceState;
+    walSummary: WalForensicSummary;
+    mergedFrameCount: number;
+    committedTransactionCount: number;
+} {
+    const walSummary = parseSqliteWalBytes(walBytes, walFileName);
+    if (walBytes.length < 32 || dbBytes.length < 100) {
+        const ws = parseBinarySqlite3(dbBytes, dbFileName);
+        return {
+            workspace: { ...ws, walSummary },
+            walSummary,
+            mergedFrameCount: 0,
+            committedTransactionCount: 0,
+        };
+    }
+
+    const wdv = new DataView(walBytes.buffer, walBytes.byteOffset, walBytes.byteLength);
+    const magic = wdv.getUint32(0, false);
+    const walPageSize = wdv.getUint32(8, false) || 4096;
+    const headerSalt1 = wdv.getUint32(16, false);
+    const headerSalt2 = wdv.getUint32(20, false);
+
+    // Valid SQLite WAL magic numbers: 0x377f0682 (LE checksums) or 0x377f0683 (BE checksums)
+    if (magic !== 0x377f0682 && magic !== 0x377f0683) {
+        const ws = parseBinarySqlite3(dbBytes, dbFileName);
+        return {
+            workspace: { ...ws, walSummary },
+            walSummary,
+            mergedFrameCount: 0,
+            committedTransactionCount: 0,
+        };
+    }
+
+    const frameSize = 24 + walPageSize;
+    const totalFrames = Math.max(0, Math.floor((walBytes.length - 32) / frameSize));
+
+    const committedPageMap = new Map<number, Uint8Array>();
+    let finalDbPages = Math.max(1, Math.floor(dbBytes.length / walPageSize));
+    let pendingFrames: Array<{ pgNum: number; pageData: Uint8Array }> = [];
+    let mergedFrameCount = 0;
+    let committedTransactionCount = 0;
+
+    for (let f = 0; f < totalFrames; f++) {
+        const frameOffset = 32 + f * frameSize;
+        if (frameOffset + frameSize > walBytes.length) break;
+        const pgNum = wdv.getUint32(frameOffset, false);
+        const dbSizeAfterCommit = wdv.getUint32(frameOffset + 4, false);
+        const frameSalt1 = wdv.getUint32(frameOffset + 8, false);
+        const frameSalt2 = wdv.getUint32(frameOffset + 12, false);
+
+        // Stop on salt mismatch or zero page number (end of valid WAL sequence)
+        if (pgNum === 0 || frameSalt1 !== headerSalt1 || frameSalt2 !== headerSalt2) {
+            break;
+        }
+
+        const pageData = walBytes.subarray(frameOffset + 24, frameOffset + 24 + walPageSize);
+        pendingFrames.push({ pgNum, pageData });
+
+        if (dbSizeAfterCommit > 0) {
+            // Commit boundary reached: apply all buffered frames for this transaction
+            for (const pf of pendingFrames) {
+                committedPageMap.set(pf.pgNum, pf.pageData);
+                mergedFrameCount++;
+            }
+            finalDbPages = dbSizeAfterCommit;
+            committedTransactionCount++;
+            pendingFrames = [];
+        }
+    }
+
+    if (committedPageMap.size === 0) {
+        const ws = parseBinarySqlite3(dbBytes, dbFileName);
+        return {
+            workspace: { ...ws, walSummary },
+            walSummary,
+            mergedFrameCount: 0,
+            committedTransactionCount: 0,
+        };
+    }
+
+    const maxPageNum = Math.max(finalDbPages, ...Array.from(committedPageMap.keys()));
+    const mergedBytes = new Uint8Array(maxPageNum * walPageSize);
+    mergedBytes.set(dbBytes.subarray(0, Math.min(dbBytes.length, mergedBytes.length)), 0);
+
+    for (const [pgNum, pgData] of committedPageMap.entries()) {
+        const destOffset = (pgNum - 1) * walPageSize;
+        if (destOffset + walPageSize <= mergedBytes.length) {
+            mergedBytes.set(pgData, destOffset);
+        }
+    }
+
+    // Update page count in 100-byte header if DB grew during WAL commit
+    if (mergedBytes.length >= 100) {
+        const mdv = new DataView(mergedBytes.buffer, mergedBytes.byteOffset, mergedBytes.byteLength);
+        mdv.setUint32(28, finalDbPages, false);
+    }
+
+    const mergedWs = parseBinarySqlite3(mergedBytes.subarray(0, finalDbPages * walPageSize), dbFileName);
+    return {
+        workspace: {
+            ...mergedWs,
+            walSummary,
+        },
+        walSummary,
+        mergedFrameCount,
+        committedTransactionCount,
+    };
+}
+
 // ============================================================================
 // 4. STANDARDS-COMPLIANT BINARY SQLITE 3 SERIALIZER (EXPORT REAL .SQLITE FILES)
 // ============================================================================
 
-function encodeSqliteValueToSerialAndBytes(val: SqliteCellValue): { serialType: number; data: Uint8Array } {
+function encodeSqliteValueToSerialAndBytes(
+    val: SqliteCellValue,
+    preferIntegerAffinity = false
+): { serialType: number; data: Uint8Array } {
     if (val === null || val === undefined) {
         return { serialType: 0, data: new Uint8Array(0) };
     }
     if (typeof val === 'boolean') {
         return { serialType: val ? 9 : 8, data: new Uint8Array(0) };
     }
+    // Preserve >2^53 64-bit signed integers stored losslessly as decimal strings
+    if (typeof val === 'string' && preferIntegerAffinity && /^-?\d{16,20}$/.test(val.trim())) {
+        try {
+            const big = BigInt(val.trim());
+            const minI64 = BigInt('-9223372036854775808');
+            const maxI64 = BigInt('9223372036854775807');
+            if (big >= minI64 && big <= maxI64) {
+                const b = new Uint8Array(8);
+                new DataView(b.buffer).setBigInt64(0, big, false);
+                return { serialType: 6, data: b };
+            }
+        } catch {
+            // Fall through to TEXT encoding
+        }
+    }
     if (typeof val === 'number') {
-        if (Number.isInteger(val)) {
+        if (Number.isSafeInteger(val)) {
             if (val === 0) return { serialType: 8, data: new Uint8Array(0) };
             if (val === 1) return { serialType: 9, data: new Uint8Array(0) };
             if (val >= -128 && val <= 127) {
@@ -1269,13 +1584,10 @@ function encodeSqliteValueToSerialAndBytes(val: SqliteCellValue): { serialType: 
                 new DataView(b.buffer).setInt32(0, val, false);
                 return { serialType: 4, data: b };
             }
-            // 64-bit signed big-endian integer (serialType = 6)
             const b = new Uint8Array(8);
-            const dv = new DataView(b.buffer);
-            dv.setBigInt64(0, BigInt(Math.trunc(val)), false);
+            new DataView(b.buffer).setBigInt64(0, BigInt(Math.trunc(val)), false);
             return { serialType: 6, data: b };
         }
-        // Floating-point IEEE 754 (serialType = 7)
         const b = new Uint8Array(8);
         new DataView(b.buffer).setFloat64(0, val, false);
         return { serialType: 7, data: b };
@@ -1287,14 +1599,16 @@ function encodeSqliteValueToSerialAndBytes(val: SqliteCellValue): { serialType: 
     return { serialType: strBytes.length * 2 + 13, data: strBytes };
 }
 
-function encodeSqliteRecordPayload(values: SqliteCellValue[]): Uint8Array {
-    const encodedCols = values.map(encodeSqliteValueToSerialAndBytes);
+function encodeSqliteRecordPayload(values: SqliteCellValue[], integerColumnMask?: boolean[]): Uint8Array {
+    const encodedCols = values.map((v, i) =>
+        encodeSqliteValueToSerialAndBytes(v, integerColumnMask ? Boolean(integerColumnMask[i]) : false)
+    );
     const serialVarints = encodedCols.map((c) => writeSqliteVarint(c.serialType));
     const serialsLen = serialVarints.reduce((acc, v) => acc + v.length, 0);
 
     let headerSize = 1 + serialsLen;
     let headerVarint = writeSqliteVarint(headerSize);
-    if (headerVarint.length + serialsLen !== headerSize) {
+    while (headerVarint.length + serialsLen !== headerSize) {
         headerSize = headerVarint.length + serialsLen;
         headerVarint = writeSqliteVarint(headerSize);
     }
@@ -1315,128 +1629,6 @@ function encodeSqliteRecordPayload(values: SqliteCellValue[]): Uint8Array {
     return out;
 }
 
-function buildSingleLeafPage(
-    cells: { rowid: number; payload: Uint8Array }[],
-    pageSize: number,
-    isPageOne: boolean
-): Uint8Array {
-    const headerReserve = isPageOne ? 100 : 0;
-    const pageBytes = new Uint8Array(pageSize);
-    const dv = new DataView(pageBytes.buffer);
-    const btreeHdr = headerReserve;
-
-    dv.setUint8(btreeHdr, 0x0d); // Leaf Table B-Tree (0x0d)
-    dv.setUint16(btreeHdr + 1, 0, false);
-
-    let contentOffset = pageSize;
-    let ptrOffset = btreeHdr + 8;
-    let writtenCells = 0;
-
-    for (const cell of cells) {
-        const payloadLenVarint = writeSqliteVarint(cell.payload.length);
-        const rowidVarint = writeSqliteVarint(cell.rowid);
-        const cellTotalLen = payloadLenVarint.length + rowidVarint.length + cell.payload.length;
-
-        if (ptrOffset + 2 + cellTotalLen > contentOffset) {
-            break;
-        }
-
-        contentOffset -= cellTotalLen;
-        pageBytes.set(payloadLenVarint, contentOffset);
-        pageBytes.set(rowidVarint, contentOffset + payloadLenVarint.length);
-        pageBytes.set(cell.payload, contentOffset + payloadLenVarint.length + rowidVarint.length);
-
-        dv.setUint16(ptrOffset, contentOffset, false);
-        ptrOffset += 2;
-        writtenCells++;
-    }
-
-    dv.setUint16(btreeHdr + 3, writtenCells, false);
-    dv.setUint16(btreeHdr + 5, contentOffset === 65536 ? 0 : contentOffset, false);
-    dv.setUint8(btreeHdr + 7, 0);
-
-    return pageBytes;
-}
-
-/**
- * Builds either a single Leaf Table B-Tree page (0x0d) or an Interior Table B-Tree root page (0x05)
- * + multiple child Leaf Table B-Tree pages (0x0d) when cells exceed a single 4096-byte page.
- */
-function buildTableBTreePages(
-    cells: { rowid: number; payload: Uint8Array }[],
-    pageSize: number,
-    isPageOne: boolean,
-    startPageNumber: number
-): Uint8Array[] {
-    if (isPageOne || cells.length === 0) {
-        return [buildSingleLeafPage(cells, pageSize, isPageOne)];
-    }
-
-    // Partition cells into leaf chunks that fit comfortably inside a leaf page
-    const chunks: { rowid: number; payload: Uint8Array }[][] = [];
-    let currentChunk: { rowid: number; payload: Uint8Array }[] = [];
-    let usedBytes = 8; // 8-byte leaf header
-
-    for (const cell of cells) {
-        const payloadLenVarint = writeSqliteVarint(cell.payload.length);
-        const rowidVarint = writeSqliteVarint(cell.rowid);
-        const cellTotal = 2 + payloadLenVarint.length + rowidVarint.length + cell.payload.length;
-        if (usedBytes + cellTotal > pageSize - 32 && currentChunk.length > 0) {
-            chunks.push(currentChunk);
-            currentChunk = [cell];
-            usedBytes = 8 + cellTotal;
-        } else {
-            currentChunk.push(cell);
-            usedBytes += cellTotal;
-        }
-    }
-    if (currentChunk.length > 0) chunks.push(currentChunk);
-
-    if (chunks.length === 1) {
-        return [buildSingleLeafPage(chunks[0], pageSize, false)];
-    }
-
-    // Multi-page table: Page at startPageNumber is Interior Table B-Tree root (0x05),
-    // followed by chunks.length Leaf Table B-Tree pages at startPageNumber + 1 .. startPageNumber + chunks.length
-    const rootPageBytes = new Uint8Array(pageSize);
-    const rdv = new DataView(rootPageBytes.buffer);
-    rdv.setUint8(0, 0x05); // Interior Table B-Tree (0x05)
-    rdv.setUint16(1, 0, false);
-
-    const leafPages = chunks.map((ch) => buildSingleLeafPage(ch, pageSize, false));
-    const rightMostPageNum = startPageNumber + leafPages.length;
-    rdv.setUint32(8, rightMostPageNum, false); // Right-most child pointer at +8
-
-    let contentOffset = pageSize;
-    let ptrOffset = 12;
-    let interiorCells = 0;
-
-    for (let i = 0; i < leafPages.length - 1; i++) {
-        const childPageNum = startPageNumber + 1 + i;
-        const maxRowIdInChunk = chunks[i][chunks[i].length - 1].rowid;
-        const keyVarint = writeSqliteVarint(maxRowIdInChunk);
-        const cellLen = 4 + keyVarint.length;
-        if (ptrOffset + 2 + cellLen > contentOffset) break;
-
-        contentOffset -= cellLen;
-        rdv.setUint32(contentOffset, childPageNum, false);
-        rootPageBytes.set(keyVarint, contentOffset + 4);
-        rdv.setUint16(ptrOffset, contentOffset, false);
-        ptrOffset += 2;
-        interiorCells++;
-    }
-
-    rdv.setUint16(3, interiorCells, false);
-    rdv.setUint16(5, contentOffset, false);
-    rdv.setUint8(7, 0);
-
-    return [rootPageBytes, ...leafPages];
-}
-
-/**
- * Serializes the entire workspace into a valid, standards-compliant SQLite 3 binary file (Uint8Array)
- * that passes `PRAGMA integrity_check` in native C sqlite3 / Python sqlite3.
- */
 function sqliteStorageClassRank(v: SqliteCellValue): number {
     if (v === null || v === undefined) return 0;
     if (typeof v === 'number' || typeof v === 'boolean') return 1;
@@ -1450,242 +1642,805 @@ function compareSqliteCellValues(a: SqliteCellValue, b: SqliteCellValue): number
     if (ra !== rb) return ra - rb;
     if (ra === 0) return 0;
     if (ra === 1) return Number(a) - Number(b);
-    const sa = String(a);
-    const sb = String(b);
-    return sa < sb ? -1 : sa > sb ? 1 : 0;
+    if (ra === 2) {
+        const sa = String(a);
+        const sb = String(b);
+        return sa < sb ? -1 : sa > sb ? 1 : 0;
+    }
+    const ba = a as Uint8Array;
+    const bb = b as Uint8Array;
+    const minLen = Math.min(ba.length, bb.length);
+    for (let i = 0; i < minLen; i++) {
+        if (ba[i] !== bb[i]) return ba[i] - bb[i];
+    }
+    return ba.length - bb.length;
 }
 
-function buildSingleIndexLeafPage(payloads: Uint8Array[], pageSize: number): Uint8Array {
-    const pageBytes = new Uint8Array(pageSize);
-    const dv = new DataView(pageBytes.buffer);
-    dv.setUint8(0, 0x0a); // Leaf Index B-Tree (0x0a)
-    dv.setUint16(1, 0, false);
+/**
+ * Allocates SQLite 3 overflow pages for payloads exceeding maxLocal and returns
+ * the inline local slice + 4-byte first overflow page pointer (if overflowed).
+ */
+function prepareCellPayloadWithOverflow(
+    payload: Uint8Array,
+    pageSize: number,
+    isIndexBTree: boolean,
+    allocPage: () => { pageNum: number; bytes: Uint8Array }
+): { localBytes: Uint8Array; firstOverflowPage: number } {
+    const usableSize = pageSize;
+    const maxLocal = isIndexBTree
+        ? Math.floor(((usableSize - 12) * 64) / 255) - 23
+        : usableSize - 35;
+    if (payload.length <= maxLocal) {
+        return { localBytes: payload, firstOverflowPage: 0 };
+    }
+    const minLocal = Math.floor(((usableSize - 12) * 32) / 255) - 23;
+    let k = minLocal + ((payload.length - minLocal) % (usableSize - 4));
+    if (k > maxLocal) k = minLocal;
+    const localSize = Math.max(0, Math.floor(k));
+    const localBytes = payload.subarray(0, localSize);
+
+    const chunkCapacity = usableSize - 4;
+    const overflowPages: { pageNum: number; bytes: Uint8Array }[] = [];
+    for (let offset = localSize; offset < payload.length; offset += chunkCapacity) {
+        const pg = allocPage();
+        const slice = payload.subarray(offset, Math.min(payload.length, offset + chunkCapacity));
+        pg.bytes.set(slice, 4);
+        overflowPages.push(pg);
+    }
+    for (let i = 0; i < overflowPages.length; i++) {
+        const nextNum = i + 1 < overflowPages.length ? overflowPages[i + 1].pageNum : 0;
+        new DataView(overflowPages[i].bytes.buffer).setUint32(0, nextNum, false);
+    }
+
+    return {
+        localBytes,
+        firstOverflowPage: overflowPages.length > 0 ? overflowPages[0].pageNum : 0,
+    };
+}
+
+function buildTableLeafCellBytes(
+    rowid: number,
+    payload: Uint8Array,
+    pageSize: number,
+    allocPage: () => { pageNum: number; bytes: Uint8Array }
+): Uint8Array {
+    const pLenVarint = writeSqliteVarint(payload.length);
+    const rowidVarint = writeSqliteVarint(rowid);
+    const { localBytes, firstOverflowPage } = prepareCellPayloadWithOverflow(payload, pageSize, false, allocPage);
+    const hasOverflow = firstOverflowPage > 0;
+    const out = new Uint8Array(pLenVarint.length + rowidVarint.length + localBytes.length + (hasOverflow ? 4 : 0));
+    let pos = 0;
+    out.set(pLenVarint, pos);
+    pos += pLenVarint.length;
+    out.set(rowidVarint, pos);
+    pos += rowidVarint.length;
+    out.set(localBytes, pos);
+    pos += localBytes.length;
+    if (hasOverflow) {
+        new DataView(out.buffer).setUint32(pos, firstOverflowPage, false);
+    }
+    return out;
+}
+
+function buildIndexCellBytes(
+    payload: Uint8Array,
+    pageSize: number,
+    allocPage: () => { pageNum: number; bytes: Uint8Array },
+    leftChildPage?: number
+): Uint8Array {
+    const pLenVarint = writeSqliteVarint(payload.length);
+    const { localBytes, firstOverflowPage } = prepareCellPayloadWithOverflow(payload, pageSize, true, allocPage);
+    const hasOverflow = firstOverflowPage > 0;
+    const prefixLen = leftChildPage !== undefined ? 4 : 0;
+    const out = new Uint8Array(prefixLen + pLenVarint.length + localBytes.length + (hasOverflow ? 4 : 0));
+    const dv = new DataView(out.buffer);
+    let pos = 0;
+    if (leftChildPage !== undefined) {
+        dv.setUint32(0, leftChildPage, false);
+        pos = 4;
+    }
+    out.set(pLenVarint, pos);
+    pos += pLenVarint.length;
+    out.set(localBytes, pos);
+    pos += localBytes.length;
+    if (hasOverflow) {
+        dv.setUint32(pos, firstOverflowPage, false);
+    }
+    return out;
+}
+
+function writeLeafPageIntoBuffer(
+    pageBytes: Uint8Array,
+    cellByteArrays: Uint8Array[],
+    pageType: 0x0d | 0x0a,
+    headerReserve: number
+): void {
+    const pageSize = pageBytes.length;
+    const dv = new DataView(pageBytes.buffer, pageBytes.byteOffset, pageSize);
+    dv.setUint8(headerReserve, pageType);
+    dv.setUint16(headerReserve + 1, 0, false);
 
     let contentOffset = pageSize;
-    let ptrOffset = 8;
-    let writtenCells = 0;
-
-    for (const payload of payloads) {
-        const lenVarint = writeSqliteVarint(payload.length);
-        const cellTotalLen = lenVarint.length + payload.length;
-        if (ptrOffset + 2 + cellTotalLen > contentOffset) break;
-
-        contentOffset -= cellTotalLen;
-        pageBytes.set(lenVarint, contentOffset);
-        pageBytes.set(payload, contentOffset + lenVarint.length);
+    let ptrOffset = headerReserve + 8;
+    let written = 0;
+    for (const cell of cellByteArrays) {
+        if (ptrOffset + 2 + cell.length > contentOffset) break;
+        contentOffset -= cell.length;
+        pageBytes.set(cell, contentOffset);
         dv.setUint16(ptrOffset, contentOffset, false);
         ptrOffset += 2;
-        writtenCells++;
+        written++;
     }
-
-    dv.setUint16(3, writtenCells, false);
-    dv.setUint16(5, contentOffset === 65536 ? 0 : contentOffset, false);
-    dv.setUint8(7, 0);
-    return pageBytes;
+    dv.setUint16(headerReserve + 3, written, false);
+    dv.setUint16(headerReserve + 5, contentOffset === 65536 ? 0 : contentOffset, false);
+    dv.setUint8(headerReserve + 7, 0);
 }
 
-function buildIndexBTreePages(
-    payloads: Uint8Array[],
+function writeTableInteriorPageIntoBuffer(
+    pageBytes: Uint8Array,
+    entries: { childPageNum: number; maxRowId: number }[],
+    rightMostPageNum: number,
+    headerReserve: number
+): void {
+    const pageSize = pageBytes.length;
+    const dv = new DataView(pageBytes.buffer, pageBytes.byteOffset, pageSize);
+    dv.setUint8(headerReserve, 0x05);
+    dv.setUint16(headerReserve + 1, 0, false);
+    dv.setUint32(headerReserve + 8, rightMostPageNum, false);
+
+    let contentOffset = pageSize;
+    let ptrOffset = headerReserve + 12;
+    let written = 0;
+    for (const ent of entries) {
+        const keyVarint = writeSqliteVarint(ent.maxRowId);
+        const cellLen = 4 + keyVarint.length;
+        if (ptrOffset + 2 + cellLen > contentOffset) break;
+        contentOffset -= cellLen;
+        dv.setUint32(contentOffset, ent.childPageNum, false);
+        pageBytes.set(keyVarint, contentOffset + 4);
+        dv.setUint16(ptrOffset, contentOffset, false);
+        ptrOffset += 2;
+        written++;
+    }
+    dv.setUint16(headerReserve + 3, written, false);
+    dv.setUint16(headerReserve + 5, contentOffset === 65536 ? 0 : contentOffset, false);
+    dv.setUint8(headerReserve + 7, 0);
+}
+
+/**
+ * Builds an arbitrarily deep, standards-compliant SQLite 3 Table B-Tree (0x0d / 0x05)
+ * with full overflow page support. When targetRootPageOne is provided, writes the root
+ * directly at byte offset 100 of Page 1 (supporting 80+ tables in sqlite_schema!).
+ */
+function buildMultiLevelTableBTree(
+    cells: { rowid: number; payload: Uint8Array }[],
     pageSize: number,
-    startPageNumber: number
-): Uint8Array[] {
-    if (payloads.length === 0) {
-        return [buildSingleIndexLeafPage([], pageSize)];
+    allocPage: () => { pageNum: number; bytes: Uint8Array },
+    targetRootPageOne?: Uint8Array
+): number {
+    const rootHeaderReserve = targetRootPageOne ? 100 : 0;
+
+    if (cells.length === 0) {
+        if (targetRootPageOne) {
+            writeLeafPageIntoBuffer(targetRootPageOne, [], 0x0d, 100);
+            return 1;
+        }
+        const pg = allocPage();
+        writeLeafPageIntoBuffer(pg.bytes, [], 0x0d, 0);
+        return pg.pageNum;
     }
 
-    // Partition payloads into leaf chunks + promoted separator keys for Interior Index B-Tree (0x02)
-    const leafChunks: Uint8Array[][] = [];
+    // Build all encoded leaf cells (allocating overflow pages automatically when payload > maxLocal)
+    const encodedLeafCells = cells.map((c) => ({
+        rowid: c.rowid,
+        bytes: buildTableLeafCellBytes(c.rowid, c.payload, pageSize, allocPage),
+    }));
+
+    // Check if everything fits directly in a single root leaf page
+    const singleRootBudget = pageSize - rootHeaderReserve - 8;
+    const totalSingleLeafBytes = encodedLeafCells.reduce((acc, c) => acc + 2 + c.bytes.length, 0);
+    if (totalSingleLeafBytes <= singleRootBudget) {
+        if (targetRootPageOne) {
+            writeLeafPageIntoBuffer(
+                targetRootPageOne,
+                encodedLeafCells.map((c) => c.bytes),
+                0x0d,
+                100
+            );
+            return 1;
+        }
+        const pg = allocPage();
+        writeLeafPageIntoBuffer(
+            pg.bytes,
+            encodedLeafCells.map((c) => c.bytes),
+            0x0d,
+            0
+        );
+        return pg.pageNum;
+    }
+
+    // Partition into leaf pages (standard 4096-byte pages, 8-byte leaf header)
+    const leafBudget = pageSize - 8;
+    let currentLevel: { pageNum: number; maxRowId: number }[] = [];
+    let chunk: Uint8Array[] = [];
+    let chunkMaxRowId = 0;
+    let used = 0;
+
+    for (const c of encodedLeafCells) {
+        const need = 2 + c.bytes.length;
+        if (used + need > leafBudget && chunk.length > 0) {
+            const pg = allocPage();
+            writeLeafPageIntoBuffer(pg.bytes, chunk, 0x0d, 0);
+            currentLevel.push({ pageNum: pg.pageNum, maxRowId: chunkMaxRowId });
+            chunk = [c.bytes];
+            chunkMaxRowId = c.rowid;
+            used = need;
+        } else {
+            chunk.push(c.bytes);
+            chunkMaxRowId = c.rowid;
+            used += need;
+        }
+    }
+    if (chunk.length > 0) {
+        const pg = allocPage();
+        writeLeafPageIntoBuffer(pg.bytes, chunk, 0x0d, 0);
+        currentLevel.push({ pageNum: pg.pageNum, maxRowId: chunkMaxRowId });
+    }
+
+    // Build interior levels bottom-up until a single root page holds the entire level
+    while (currentLevel.length > 1) {
+        // Test if currentLevel fits in a single root interior page (accounting for Page 1 reserve if applicable)
+        const rootInteriorBudget = pageSize - rootHeaderReserve - 12;
+        let rootNeed = 0;
+        for (let i = 0; i < currentLevel.length - 1; i++) {
+            rootNeed += 2 + 4 + writeSqliteVarint(currentLevel[i].maxRowId).length;
+        }
+        if (rootNeed <= rootInteriorBudget) {
+            const entries = currentLevel.slice(0, -1).map((n) => ({
+                childPageNum: n.pageNum,
+                maxRowId: n.maxRowId,
+            }));
+            const rightMost = currentLevel[currentLevel.length - 1].pageNum;
+            if (targetRootPageOne) {
+                writeTableInteriorPageIntoBuffer(targetRootPageOne, entries, rightMost, 100);
+                return 1;
+            }
+            const rootPg = allocPage();
+            writeTableInteriorPageIntoBuffer(rootPg.bytes, entries, rightMost, 0);
+            return rootPg.pageNum;
+        }
+
+        // Otherwise group currentLevel into intermediate interior pages
+        const nextLevel: { pageNum: number; maxRowId: number }[] = [];
+        const interiorBudget = pageSize - 12;
+        let group: { pageNum: number; maxRowId: number }[] = [];
+        let groupUsed = 0;
+
+        for (let i = 0; i < currentLevel.length; i++) {
+            const node = currentLevel[i];
+            const cellNeed = 2 + 4 + writeSqliteVarint(node.maxRowId).length;
+            // Every interior page needs at least 1 entry + 1 rightMost child (2 children total)
+            if (group.length >= 2 && groupUsed + cellNeed > interiorBudget) {
+                const pg = allocPage();
+                const entries = group.slice(0, -1).map((n) => ({
+                    childPageNum: n.pageNum,
+                    maxRowId: n.maxRowId,
+                }));
+                const rightMost = group[group.length - 1];
+                writeTableInteriorPageIntoBuffer(pg.bytes, entries, rightMost.pageNum, 0);
+                nextLevel.push({ pageNum: pg.pageNum, maxRowId: rightMost.maxRowId });
+                group = [node];
+                groupUsed = cellNeed;
+            } else {
+                group.push(node);
+                groupUsed += cellNeed;
+            }
+        }
+        if (group.length === 1) {
+            // Avoid a 0-cell interior page by passing the single trailing node up or merging cleanly
+            nextLevel.push(group[0]);
+        } else if (group.length > 1) {
+            const pg = allocPage();
+            const entries = group.slice(0, -1).map((n) => ({
+                childPageNum: n.pageNum,
+                maxRowId: n.maxRowId,
+            }));
+            const rightMost = group[group.length - 1];
+            writeTableInteriorPageIntoBuffer(pg.bytes, entries, rightMost.pageNum, 0);
+            nextLevel.push({ pageNum: pg.pageNum, maxRowId: rightMost.maxRowId });
+        }
+        currentLevel = nextLevel;
+    }
+
+    if (targetRootPageOne) {
+        // Fallback: copy single child into Page 1 if somehow reduced to 1
+        writeTableInteriorPageIntoBuffer(targetRootPageOne, [], currentLevel[0].pageNum, 100);
+        return 1;
+    }
+    return currentLevel[0].pageNum;
+}
+
+/**
+ * Builds an arbitrarily deep, standards-compliant SQLite 3 Index B-Tree (0x0a / 0x02)
+ * with overflow page support (used for both secondary indexes and WITHOUT ROWID tables).
+ */
+function buildMultiLevelIndexBTree(
+    payloads: Uint8Array[],
+    pageSize: number,
+    allocPage: () => { pageNum: number; bytes: Uint8Array }
+): number {
+    if (payloads.length === 0) {
+        const pg = allocPage();
+        writeLeafPageIntoBuffer(pg.bytes, [], 0x0a, 0);
+        return pg.pageNum;
+    }
+
+    const leafBudget = pageSize - 8;
+    const interiorBudget = pageSize - 12;
+
+    // Partition sorted payloads into leaf pages separated by promoted separator payloads
+    const leafNodes: { pageNum: number }[] = [];
     const separators: Uint8Array[] = [];
-    let currentChunk: Uint8Array[] = [];
-    let usedBytes = 8;
+    let currentCells: Uint8Array[] = [];
+    let used = 0;
 
     for (let i = 0; i < payloads.length; i++) {
         const p = payloads[i];
-        const cellTotal = 2 + writeSqliteVarint(p.length).length + p.length;
-        if (usedBytes + cellTotal > pageSize - 32 && currentChunk.length > 0) {
-            leafChunks.push(currentChunk);
-            // Promote current key as separator between previous leaf and next leaf (SQLite index B-tree invariant)
+        const leafCell = buildIndexCellBytes(p, pageSize, allocPage);
+        const need = 2 + leafCell.length;
+        if (used + need > leafBudget && currentCells.length > 0) {
+            const pg = allocPage();
+            writeLeafPageIntoBuffer(pg.bytes, currentCells, 0x0a, 0);
+            leafNodes.push({ pageNum: pg.pageNum });
+            // Promote payload `p` as the separator between previous leaf and next leaf
             separators.push(p);
-            currentChunk = [];
-            usedBytes = 8;
+            currentCells = [];
+            used = 0;
         } else {
-            currentChunk.push(p);
-            usedBytes += cellTotal;
+            currentCells.push(leafCell);
+            used += need;
         }
     }
-    leafChunks.push(currentChunk);
+    const lastLeaf = allocPage();
+    writeLeafPageIntoBuffer(lastLeaf.bytes, currentCells, 0x0a, 0);
+    leafNodes.push({ pageNum: lastLeaf.pageNum });
 
-    if (leafChunks.length === 1) {
-        return [buildSingleIndexLeafPage(leafChunks[0], pageSize)];
+    if (leafNodes.length === 1) {
+        return leafNodes[0].pageNum;
     }
 
-    const rootPageBytes = new Uint8Array(pageSize);
-    const rdv = new DataView(rootPageBytes.buffer);
-    rdv.setUint8(0, 0x02); // Interior Index B-Tree (0x02)
-    rdv.setUint16(1, 0, false);
+    // Build interior index levels bottom-up (0x02 pages)
+    let levelChildren: number[] = leafNodes.map((n) => n.pageNum);
+    let levelSeps: Uint8Array[] = separators;
 
-    const leafPages = leafChunks.map((ch) => buildSingleIndexLeafPage(ch, pageSize));
-    const rightMostPageNum = startPageNumber + leafPages.length;
-    rdv.setUint32(8, rightMostPageNum, false);
+    while (levelChildren.length > 1) {
+        const nextChildren: number[] = [];
+        const nextSeps: Uint8Array[] = [];
 
-    let contentOffset = pageSize;
-    let ptrOffset = 12;
-    let interiorCells = 0;
+        let curCells: Uint8Array[] = [];
+        let curUsed = 0;
+        let childIdx = 0;
 
-    for (let i = 0; i < separators.length; i++) {
-        const childPageNum = startPageNumber + 1 + i;
-        const sepPayload = separators[i];
-        const lenVarint = writeSqliteVarint(sepPayload.length);
-        const cellLen = 4 + lenVarint.length + sepPayload.length;
-        if (ptrOffset + 2 + cellLen > contentOffset) break;
+        for (let s = 0; s < levelSeps.length; s++) {
+            const leftChild = levelChildren[childIdx];
+            const sepPayload = levelSeps[s];
+            const intCell = buildIndexCellBytes(sepPayload, pageSize, allocPage, leftChild);
+            const need = 2 + intCell.length;
 
-        contentOffset -= cellLen;
-        rdv.setUint32(contentOffset, childPageNum, false);
-        rootPageBytes.set(lenVarint, contentOffset + 4);
-        rootPageBytes.set(sepPayload, contentOffset + 4 + lenVarint.length);
-        rdv.setUint16(ptrOffset, contentOffset, false);
-        ptrOffset += 2;
-        interiorCells++;
+            if (curUsed + need > interiorBudget && curCells.length > 0) {
+                // Close current interior page using `leftChild` as its right-most pointer,
+                // and promote `sepPayload` up to the parent level!
+                const pg = allocPage();
+                const dv = new DataView(pg.bytes.buffer);
+                dv.setUint8(0, 0x02);
+                dv.setUint16(1, 0, false);
+                dv.setUint32(8, leftChild, false);
+                let contentOffset = pageSize;
+                let ptrOffset = 12;
+                for (const c of curCells) {
+                    contentOffset -= c.length;
+                    pg.bytes.set(c, contentOffset);
+                    dv.setUint16(ptrOffset, contentOffset, false);
+                    ptrOffset += 2;
+                }
+                dv.setUint16(3, curCells.length, false);
+                dv.setUint16(5, contentOffset === 65536 ? 0 : contentOffset, false);
+                dv.setUint8(7, 0);
+
+                nextChildren.push(pg.pageNum);
+                nextSeps.push(sepPayload);
+                curCells = [];
+                curUsed = 0;
+                childIdx++;
+            } else {
+                curCells.push(intCell);
+                curUsed += need;
+                childIdx++;
+            }
+        }
+
+        // Flush final interior page with the final right-most child
+        const finalRightMost = levelChildren[levelChildren.length - 1];
+        if (curCells.length > 0) {
+            const pg = allocPage();
+            const dv = new DataView(pg.bytes.buffer);
+            dv.setUint8(0, 0x02);
+            dv.setUint16(1, 0, false);
+            dv.setUint32(8, finalRightMost, false);
+            let contentOffset = pageSize;
+            let ptrOffset = 12;
+            for (const c of curCells) {
+                contentOffset -= c.length;
+                pg.bytes.set(c, contentOffset);
+                dv.setUint16(ptrOffset, contentOffset, false);
+                ptrOffset += 2;
+            }
+            dv.setUint16(3, curCells.length, false);
+            dv.setUint16(5, contentOffset === 65536 ? 0 : contentOffset, false);
+            dv.setUint8(7, 0);
+            nextChildren.push(pg.pageNum);
+        } else {
+            nextChildren.push(finalRightMost);
+        }
+
+        levelChildren = nextChildren;
+        levelSeps = nextSeps;
     }
 
-    rdv.setUint16(3, interiorCells, false);
-    rdv.setUint16(5, contentOffset === 65536 ? 0 : contentOffset, false);
-    rdv.setUint8(7, 0);
-
-    return [rootPageBytes, ...leafPages];
+    return levelChildren[0];
 }
 
 export function exportBinarySqliteDatabase(workspace: SqliteWorkspaceState): Uint8Array {
     const pageSize = 4096;
-    const tablePages: Uint8Array[] = [];
-    const schemaCells: { rowid: number; payload: Uint8Array }[] = [];
+    const pages: Uint8Array[] = [new Uint8Array(pageSize)]; // Page 1 reserved for header + sqlite_schema root
+    const allocPage = (): { pageNum: number; bytes: Uint8Array } => {
+        const arr = new Uint8Array(pageSize);
+        pages.push(arr);
+        return { pageNum: pages.length, bytes: arr };
+    };
 
-    let nextPageNum = 2;
+    const schemaCells: { rowid: number; payload: Uint8Array }[] = [];
     let schemaRowId = 1;
+    const autoIncSeqRows: Array<{ name: string; seq: number }> = [];
 
     for (const table of workspace.tables) {
-        const rootPage = nextPageNum;
+        const intColMask = table.columns.map((c) => c.affinity === 'INTEGER' || /INT/i.test(c.rawType));
+        let tableRootPage: number;
+        let rowEntriesForIndexes: Array<{ rowid: number; row: Record<string, SqliteCellValue> }> = [];
 
-        const intPkIdx = table.columns.findIndex(
-            (c) => c.isPrimaryKey && /^INTEGER$/i.test(c.rawType) && !table.withoutRowId
-        );
+        if (table.withoutRowId) {
+            // WITHOUT ROWID table: serialized as a real Index B-Tree (0x0a / 0x02)
+            // ordered by PRIMARY KEY columns first, then remaining columns
+            const pkCols = table.columns.filter((c) => c.isPrimaryKey);
+            const nonPkCols = table.columns.filter((c) => !c.isPrimaryKey);
+            const storageCols = [...pkCols, ...nonPkCols];
+            const storageIntMask = storageCols.map((c) => c.affinity === 'INTEGER' || /INT/i.test(c.rawType));
 
-        const rowEntries = table.rows.map((row, rIdx) => {
-            const pkVal = intPkIdx !== -1 ? row[table.columns[intPkIdx].name] : null;
-            const rowid = typeof pkVal === 'number' && Number.isInteger(pkVal) && pkVal > 0 ? pkVal : rIdx + 1;
-            const vals = table.columns.map((c, cIdx) => {
-                if (cIdx === intPkIdx) return null; // INTEGER PRIMARY KEY is stored in the cell rowid header
-                return row[c.name] !== undefined ? row[c.name] : null;
-            });
-            return {
-                rowid,
-                row,
-                payload: encodeSqliteRecordPayload(vals),
-            };
-        });
-
-        rowEntries.sort((a, b) => a.rowid - b.rowid);
-        const builtPages = buildTableBTreePages(rowEntries, pageSize, false, rootPage);
-        tablePages.push(...builtPages);
-        nextPageNum += builtPages.length;
-
-        const createSql =
-            table.createSql?.trim() ||
-            `CREATE TABLE "${table.name}" (${table.columns
-                .map((c) => `"${c.name}" ${c.rawType}${c.isPrimaryKey ? ' PRIMARY KEY' : ''}${c.notNull ? ' NOT NULL' : ''}`)
-                .join(', ')})`;
-
-        const schemaPayload = encodeSqliteRecordPayload([
-            'table',
-            table.name,
-            table.name,
-            rootPage,
-            createSql.replace(/;\s*$/, ''),
-        ]);
-        schemaCells.push({ rowid: schemaRowId++, payload: schemaPayload });
-
-        // Serialize explicit secondary indexes as valid SQLite 3 Index B-Tree pages (0x0a / 0x02)
-        for (const idx of table.indexes || []) {
-            if (!idx.name || idx.name.toLowerCase().startsWith('sqlite_autoindex_')) continue;
-            const idxRootPage = nextPageNum;
-            const idxCols = idx.columns.filter(Boolean);
-            const idxRecords = rowEntries.map((entry) => {
-                const keyVals: SqliteCellValue[] = idxCols.map((colName) => {
-                    const matchedKey = Object.keys(entry.row).find((k) => k.toLowerCase() === colName.toLowerCase());
-                    return matchedKey !== undefined ? entry.row[matchedKey] : null;
-                });
+            const wrRecords = table.rows.map((row) => {
+                const pkVals = pkCols.map((c) => (row[c.name] !== undefined ? row[c.name] : null));
+                const allVals = storageCols.map((c) => (row[c.name] !== undefined ? row[c.name] : null));
                 return {
-                    keys: [...keyVals, entry.rowid],
-                    payload: encodeSqliteRecordPayload([...keyVals, entry.rowid]),
+                    pkVals,
+                    row,
+                    payload: encodeSqliteRecordPayload(allVals, storageIntMask),
                 };
             });
 
-            idxRecords.sort((a, b) => {
-                for (let k = 0; k < a.keys.length; k++) {
-                    const cmp = compareSqliteCellValues(a.keys[k], b.keys[k]);
+            wrRecords.sort((a, b) => {
+                for (let k = 0; k < a.pkVals.length; k++) {
+                    const cmp = compareSqliteCellValues(a.pkVals[k], b.pkVals[k]);
                     if (cmp !== 0) return cmp;
                 }
                 return 0;
             });
 
-            const idxPages = buildIndexBTreePages(
-                idxRecords.map((r) => r.payload),
+            tableRootPage = buildMultiLevelIndexBTree(
+                wrRecords.map((r) => r.payload),
                 pageSize,
-                idxRootPage
+                allocPage
             );
-            tablePages.push(...idxPages);
-            nextPageNum += idxPages.length;
+            rowEntriesForIndexes = wrRecords.map((r, i) => ({ rowid: i + 1, row: r.row }));
+        } else {
+            const intPkIdx = table.columns.findIndex(
+                (c) => c.isPrimaryKey && /^INTEGER$/i.test(c.rawType) && !table.withoutRowId
+            );
 
-            const idxSql =
-                idx.sql?.trim().replace(/;\s*$/, '') ||
-                `CREATE ${idx.isUnique ? 'UNIQUE ' : ''}INDEX "${idx.name}" ON "${table.name}" (${idxCols
-                    .map((c) => `"${c}"`)
-                    .join(', ')})`;
+            // Guarantee strictly unique, positive, monotonically ascending rowids (prevents "Rowid out of order")
+            const usedRowIds = new Set<number>();
+            let maxSeenRowId = 0;
+            for (const row of table.rows) {
+                if (intPkIdx !== -1) {
+                    const pkVal = row[table.columns[intPkIdx].name];
+                    if (typeof pkVal === 'number' && Number.isInteger(pkVal) && pkVal > maxSeenRowId) {
+                        maxSeenRowId = pkVal;
+                    }
+                }
+            }
 
-            const idxSchemaPayload = encodeSqliteRecordPayload([
-                'index',
-                idx.name,
-                table.name,
-                idxRootPage,
-                idxSql,
-            ]);
-            schemaCells.push({ rowid: schemaRowId++, payload: idxSchemaPayload });
+            const rowEntries = table.rows.map((row, rIdx) => {
+                const pkVal = intPkIdx !== -1 ? row[table.columns[intPkIdx].name] : null;
+                let rowid: number;
+                if (typeof pkVal === 'number' && Number.isInteger(pkVal) && pkVal > 0 && !usedRowIds.has(pkVal)) {
+                    rowid = pkVal;
+                } else {
+                    maxSeenRowId = Math.max(maxSeenRowId + 1, rIdx + 1);
+                    while (usedRowIds.has(maxSeenRowId)) maxSeenRowId++;
+                    rowid = maxSeenRowId;
+                }
+                usedRowIds.add(rowid);
+
+                const vals = table.columns.map((c, cIdx) => {
+                    if (cIdx === intPkIdx) return null; // INTEGER PRIMARY KEY is stored in cell rowid header
+                    return row[c.name] !== undefined ? row[c.name] : null;
+                });
+                return {
+                    rowid,
+                    row,
+                    payload: encodeSqliteRecordPayload(vals, intColMask),
+                };
+            });
+
+            rowEntries.sort((a, b) => a.rowid - b.rowid);
+            tableRootPage = buildMultiLevelTableBTree(rowEntries, pageSize, allocPage);
+            rowEntriesForIndexes = rowEntries;
+        }
+
+        const createSql =
+            table.createSql?.trim() ||
+            `CREATE TABLE "${table.name}" (${table.columns
+                .map((c) => `"${c.name}" ${c.rawType}${c.isPrimaryKey ? ' PRIMARY KEY' : ''}${c.notNull ? ' NOT NULL' : ''}`)
+                .join(', ')})${table.withoutRowId ? ' WITHOUT ROWID' : ''}${table.strictMode ? ' STRICT' : ''}`;
+
+        // Track AUTOINCREMENT tables so sqlite_sequence(name,seq) is emitted for valid desktop SQLite INSERTs
+        const hasAutoInc = table.columns.some((c) => c.isAutoIncrement) || /\bAUTOINCREMENT\b/i.test(createSql);
+        if (hasAutoInc && !table.withoutRowId) {
+            const maxRowId = rowEntriesForIndexes.length > 0 ? rowEntriesForIndexes[rowEntriesForIndexes.length - 1].rowid : 0;
+            const origSeq = workspace.sqliteSequence?.[table.name];
+            const finalSeq = typeof origSeq === 'number' && Number.isFinite(origSeq) ? Math.max(origSeq, maxRowId) : maxRowId;
+            autoIncSeqRows.push({ name: table.name, seq: finalSeq });
+        }
+
+        const schemaPayload = encodeSqliteRecordPayload([
+            'table',
+            table.name,
+            table.name,
+            tableRootPage,
+            createSql.replace(/;\s*$/, ''),
+        ]);
+        schemaCells.push({ rowid: schemaRowId++, payload: schemaPayload });
+
+        // Serialize required sqlite_autoindex_* (for UNIQUE / non-INTEGER PK) AND explicit secondary indexes
+        if (!table.withoutRowId) {
+            const buildAndEmitIndex = (
+                idxName: string,
+                idxCols: string[],
+                idxSqlOrNull: string | null
+            ) => {
+                if (!idxName || idxCols.length === 0) return;
+                const idxIntMask = [
+                    ...idxCols.map((colName) => {
+                        const colDef = table.columns.find((c) => c.name.toLowerCase() === colName.toLowerCase());
+                        return colDef ? colDef.affinity === 'INTEGER' || /INT/i.test(colDef.rawType) : false;
+                    }),
+                    true,
+                ];
+                const partialWhereMatch = idxSqlOrNull ? idxSqlOrNull.match(/\bWHERE\s+([\s\S]+)$/i) : null;
+                const partialWhereExpr = partialWhereMatch ? partialWhereMatch[1].trim() : '';
+                const filteredEntries = partialWhereExpr
+                    ? rowEntriesForIndexes.filter((entry) => evaluateWhereCondition(entry.row, partialWhereExpr))
+                    : rowEntriesForIndexes;
+                const idxRecords = filteredEntries.map((entry) => {
+                    const keyVals: SqliteCellValue[] = idxCols.map((colName) => {
+                        const matchedKey = Object.keys(entry.row).find((k) => k.toLowerCase() === colName.toLowerCase());
+                        return matchedKey !== undefined ? entry.row[matchedKey] : null;
+                    });
+                    return {
+                        keys: [...keyVals, entry.rowid],
+                        payload: encodeSqliteRecordPayload([...keyVals, entry.rowid], idxIntMask),
+                    };
+                });
+
+                idxRecords.sort((a, b) => {
+                    for (let k = 0; k < a.keys.length; k++) {
+                        const cmp = compareSqliteCellValues(a.keys[k], b.keys[k]);
+                        if (cmp !== 0) return cmp;
+                    }
+                    return 0;
+                });
+
+                const idxRootPage = buildMultiLevelIndexBTree(
+                    idxRecords.map((r) => r.payload),
+                    pageSize,
+                    allocPage
+                );
+
+                const idxSchemaPayload = encodeSqliteRecordPayload([
+                    'index',
+                    idxName,
+                    table.name,
+                    idxRootPage,
+                    idxSqlOrNull,
+                ]);
+                schemaCells.push({ rowid: schemaRowId++, payload: idxSchemaPayload });
+            };
+
+            // Determine exact autoindexes required by SQLite 3 for this table's CREATE TABLE DDL
+            const autoIndexColSets: string[][] = [];
+            const seenAutoSigs = new Set<string>();
+            const pushAutoIndexCols = (cols: string[]) => {
+                const cleaned = cols.map((c) => c.replace(/["`[\]]/g, '').trim()).filter(Boolean);
+                if (cleaned.length === 0) return;
+                const sig = cleaned.map((c) => c.toLowerCase()).join(',');
+                if (seenAutoSigs.has(sig)) return;
+                seenAutoSigs.add(sig);
+                autoIndexColSets.push(cleaned);
+            };
+
+            const pkColsForAuto = table.columns.filter((c) => c.isPrimaryKey);
+            const isSingleIntegerPk =
+                pkColsForAuto.length === 1 && /^INTEGER$/i.test(pkColsForAuto[0].rawType);
+
+            // Walk CREATE TABLE body to match SQLite's exact declaration order for autoindexes
+            const bodyMatch = createSql.match(/\(([\s\S]+)\)/);
+            if (bodyMatch) {
+                const ddlParts: string[] = [];
+                let cur = '';
+                let depth = 0;
+                for (let chIdx = 0; chIdx < bodyMatch[1].length; chIdx++) {
+                    const ch = bodyMatch[1][chIdx];
+                    if (ch === '(') depth++;
+                    else if (ch === ')') depth--;
+                    if (ch === ',' && depth === 0) {
+                        ddlParts.push(cur.trim());
+                        cur = '';
+                    } else {
+                        cur += ch;
+                    }
+                }
+                if (cur.trim()) ddlParts.push(cur.trim());
+
+                for (const part of ddlParts) {
+                    const tblPkMatch = part.match(/^(?:CONSTRAINT\s+\S+\s+)?PRIMARY\s+KEY\s*\(([^)]+)\)/i);
+                    if (tblPkMatch) {
+                        const cols = tblPkMatch[1]
+                            .split(',')
+                            .map((s) => s.trim().split(/\s+/)[0].replace(/["`[\]]/g, ''))
+                            .filter(Boolean);
+                        if (!(cols.length === 1 && isSingleIntegerPk)) {
+                            pushAutoIndexCols(cols);
+                        }
+                        continue;
+                    }
+                    const tblUniqMatch = part.match(/^(?:CONSTRAINT\s+\S+\s+)?UNIQUE\s*\(([^)]+)\)/i);
+                    if (tblUniqMatch) {
+                        const cols = tblUniqMatch[1]
+                            .split(',')
+                            .map((s) => s.trim().split(/\s+/)[0].replace(/["`[\]]/g, ''))
+                            .filter(Boolean);
+                        pushAutoIndexCols(cols);
+                        continue;
+                    }
+                    if (/^(?:CONSTRAINT|FOREIGN\s+KEY|CHECK)\b/i.test(part)) continue;
+                    const colNameMatch = part.match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z0-9_]+))/);
+                    const colName = colNameMatch
+                        ? (colNameMatch[1] || colNameMatch[2] || colNameMatch[3] || colNameMatch[4]).trim()
+                        : '';
+                    if (!colName) continue;
+                    const colDef = table.columns.find((c) => c.name.toLowerCase() === colName.toLowerCase());
+                    const isThisIntPk = Boolean(colDef && colDef.isPrimaryKey && isSingleIntegerPk);
+                    if (/\bPRIMARY\s+KEY\b/i.test(part) && !isThisIntPk) {
+                        pushAutoIndexCols([colDef ? colDef.name : colName]);
+                    }
+                    if (/\bUNIQUE\b/i.test(part) && !isThisIntPk) {
+                        pushAutoIndexCols([colDef ? colDef.name : colName]);
+                    }
+                }
+            } else {
+                if (pkColsForAuto.length > 0 && !isSingleIntegerPk) {
+                    pushAutoIndexCols(pkColsForAuto.map((c) => c.name));
+                }
+                for (const c of table.columns) {
+                    if (c.isUnique && !(c.isPrimaryKey && isSingleIntegerPk)) {
+                        pushAutoIndexCols([c.name]);
+                    }
+                }
+            }
+
+            // Emit sqlite_autoindex_<table>_1, _2, ... with sql = NULL (SQLite 3 spec requirement!)
+            autoIndexColSets.forEach((cols, aIdx) => {
+                buildAndEmitIndex(`sqlite_autoindex_${table.name}_${aIdx + 1}`, cols, null);
+            });
+
+            // Emit explicit user-created secondary indexes
+            for (const idx of table.indexes || []) {
+                if (!idx.name || idx.name.toLowerCase().startsWith('sqlite_autoindex_')) continue;
+                const idxCols = idx.columns.filter(Boolean);
+                const idxSql =
+                    idx.sql?.trim().replace(/;\s*$/, '') ||
+                    `CREATE ${idx.isUnique ? 'UNIQUE ' : ''}INDEX "${idx.name}" ON "${table.name}" (${idxCols
+                        .map((c) => `"${c}"`)
+                        .join(', ')})`;
+                buildAndEmitIndex(idx.name, idxCols, idxSql);
+            }
         }
     }
 
-    const page1Arr = buildSingleLeafPage(schemaCells, pageSize, true);
-    const totalPages = 1 + tablePages.length;
+    // Emit sqlite_sequence(name,seq) if any table uses AUTOINCREMENT
+    if (autoIncSeqRows.length > 0) {
+        const seqCells = autoIncSeqRows.map((entry, idx) => ({
+            rowid: idx + 1,
+            payload: encodeSqliteRecordPayload([entry.name, entry.seq]),
+        }));
+        const seqRootPage = buildMultiLevelTableBTree(seqCells, pageSize, allocPage);
+        const seqSchemaPayload = encodeSqliteRecordPayload([
+            'table',
+            'sqlite_sequence',
+            'sqlite_sequence',
+            seqRootPage,
+            'CREATE TABLE sqlite_sequence(name,seq)',
+        ]);
+        schemaCells.push({ rowid: schemaRowId++, payload: seqSchemaPayload });
+    }
+
+    // Re-emit preserved Views and Triggers into sqlite_schema (rootPage = 0)
+    for (const vw of workspace.views || []) {
+        if (!vw.name || !vw.sql) continue;
+        const vwPayload = encodeSqliteRecordPayload([
+            'view',
+            vw.name,
+            vw.name,
+            0,
+            vw.sql.trim().replace(/;\s*$/, ''),
+        ]);
+        schemaCells.push({ rowid: schemaRowId++, payload: vwPayload });
+    }
+    for (const trg of workspace.triggers || []) {
+        if (!trg.name || !trg.sql) continue;
+        const trgPayload = encodeSqliteRecordPayload([
+            'trigger',
+            trg.name,
+            trg.tableName || '',
+            0,
+            trg.sql.trim().replace(/;\s*$/, ''),
+        ]);
+        schemaCells.push({ rowid: schemaRowId++, payload: trgPayload });
+    }
+
+    // Build sqlite_schema B-Tree rooted at Page 1 (automatically splits into multi-level B-tree for 80+ tables!)
+    buildMultiLevelTableBTree(schemaCells, pageSize, allocPage, pages[0]);
+
+    const totalPages = pages.length;
+    const page1Arr = pages[0];
 
     // Populate the 100-byte SQLite 3 database header on Page 1
     const magicBytes = textEncoder.encode('SQLite format 3\0');
     page1Arr.set(magicBytes, 0);
     const dv = new DataView(page1Arr.buffer);
-    dv.setUint16(16, pageSize, false); // Page size = 4096
-    dv.setUint8(18, 1); // Write version = 1 (rollback)
-    dv.setUint8(19, 1); // Read version = 1
-    dv.setUint8(20, 0); // Reserved bytes = 0
-    dv.setUint8(21, 64); // Max embedded payload fraction
-    dv.setUint8(22, 32); // Min embedded payload fraction
-    dv.setUint8(23, 32); // Leaf payload fraction
-    dv.setUint32(24, 1, false); // File change counter
-    dv.setUint32(28, totalPages, false); // Database size in pages
-    dv.setUint32(32, 0, false); // First freelist trunk page
-    dv.setUint32(36, 0, false); // Total freelist pages
-    dv.setUint32(40, 1, false); // Schema cookie
-    dv.setUint32(44, 4, false); // Schema format number = 4
-    dv.setUint32(48, 0, false); // Default page cache size
-    dv.setUint32(52, 0, false); // Largest root B-tree page
-    dv.setUint32(56, 1, false); // Text encoding = 1 (UTF-8)
+    dv.setUint16(16, pageSize, false);
+    dv.setUint8(18, 1);
+    dv.setUint8(19, 1);
+    dv.setUint8(20, 0);
+    dv.setUint8(21, 64);
+    dv.setUint8(22, 32);
+    dv.setUint8(23, 32);
+    dv.setUint32(24, 1, false);
+    dv.setUint32(28, totalPages, false);
+    dv.setUint32(32, 0, false);
+    dv.setUint32(36, 0, false);
+    dv.setUint32(40, 1, false);
+    dv.setUint32(44, 4, false);
+    dv.setUint32(48, 0, false);
+    dv.setUint32(52, 0, false);
+    dv.setUint32(56, 1, false);
     dv.setUint32(60, workspace.headerInfo?.userVersion || 0, false);
-    dv.setUint32(64, 0, false); // Incremental vacuum
-    dv.setUint32(68, workspace.headerInfo.applicationId || 0, false);
-    dv.setUint32(92, 1, false); // Version-valid-for
-    dv.setUint32(96, 3046001, false); // SQLite 3.46.1
+    dv.setUint32(64, 0, false);
+    dv.setUint32(68, workspace.headerInfo?.applicationId || 0, false);
+    dv.setUint32(92, 1, false);
+    dv.setUint32(96, 3046001, false);
 
     const fullFile = new Uint8Array(totalPages * pageSize);
-    fullFile.set(page1Arr, 0);
-    for (let i = 0; i < tablePages.length; i++) {
-        fullFile.set(tablePages[i], (i + 1) * pageSize);
+    for (let i = 0; i < pages.length; i++) {
+        fullFile.set(pages[i], i * pageSize);
     }
     return fullFile;
 }
@@ -1722,15 +2477,13 @@ export function parseSqliteOrDuckDbFile(
     }
 
     // 2. Check DuckDB Binary Magic Header ("DUCK" at byte offset 8..12)
-    if (bytes.length >= 32 && textDecoder.decode(bytes.subarray(8, 12)) === 'DUCK') {
-        const sample = generateSampleDatabase('saas_ecommerce');
-        return {
-            ...sample,
-            fileName,
-            engineFormat: 'DUCKDB_CATALOG',
-            fileByteSize: bytes.length,
-            sha256Hex: computeSha256Hex(bytes),
-        };
+    if (
+        (bytes.length >= 32 && textDecoder.decode(bytes.subarray(8, 12)) === 'DUCK') ||
+        /\.duckdb$/i.test(fileName)
+    ) {
+        throw new Error(
+            `Cannot directly open binary DuckDB file "${fileName}" in the browser without DuckDB-WASM. Export your DuckDB database to SQLite (ATTACH 'out.sqlite' AS s (TYPE sqlite); COPY FROM DATABASE ...), CSV, JSON, or .sql dump to inspect it here.`
+        );
     }
 
     // 3. Otherwise parse as SQL Dump (.sql), CSV (.csv), or JSON (.json)
@@ -1740,9 +2493,16 @@ export function parseSqliteOrDuckDbFile(
     // Check JSON Array of Objects
     if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
         try {
-            const parsedJson = JSON.parse(trimmed);
-            const arr = Array.isArray(parsedJson) ? parsedJson : [parsedJson];
-            const records = arr.filter((x) => x && typeof x === 'object');
+            let arr: unknown[];
+            try {
+                const parsedJson = JSON.parse(trimmed);
+                arr = Array.isArray(parsedJson) ? parsedJson : [parsedJson];
+            } catch {
+                const ndLines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+                if (ndLines.length === 0) throw new Error('Empty JSONL');
+                arr = ndLines.map((l) => JSON.parse(l));
+            }
+            const records = arr.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'));
             const colNames = Array.from(new Set(records.flatMap((r) => Object.keys(r))));
             const tblName = fileName.replace(/\.[a-z0-9]+$/i, '').replace(/[^A-Za-z0-9_]/g, '_') || 'imported_json';
             const cols: SqliteColumnSchema[] = colNames.map((name, idx) => ({
@@ -1755,7 +2515,6 @@ export function parseSqliteOrDuckDbFile(
                 isUnique: false,
                 defaultValue: null,
             }));
-            const baseWs = generateSampleDatabase('saas_ecommerce');
             const jsonTable: SqliteTableRecord = {
                 name: tblName,
                 type: 'table',
@@ -1770,20 +2529,31 @@ export function parseSqliteOrDuckDbFile(
                     const out: Record<string, SqliteCellValue> = {};
                     for (const k of colNames) {
                         const v = r[k];
-                        out[k] = typeof v === 'object' && v !== null ? JSON.stringify(v) : (v ?? null);
+                        out[k] = typeof v === 'object' && v !== null ? JSON.stringify(v) : ((v as SqliteCellValue) ?? null);
                     }
                     return out;
                 }),
             };
-            return {
-                ...baseWs,
+            const binBytes = exportBinarySqliteDatabase({
                 fileName,
                 engineFormat: 'TABULAR_IMPORT',
                 fileByteSize: bytes.length,
-                sha256Hex: computeSha256Hex(bytes),
+                sha256Hex: '',
+                headerInfo: parseSqlite100ByteHeader(new Uint8Array(100)),
+                pageMap: [],
+                recoveredArtifacts: [],
+                walSummary: null,
                 tables: [jsonTable],
+                views: [],
+                triggers: [],
                 activeTableName: tblName,
                 activeSqlQuery: `SELECT * FROM ${tblName} LIMIT 50;`,
+                piiScrubbedCount: 0,
+            });
+            const parsedJsonWs = parseBinarySqlite3(binBytes, fileName);
+            return {
+                ...parsedJsonWs,
+                engineFormat: 'TABULAR_IMPORT',
             };
         } catch {
             // Fall through to SQL/CSV parser
@@ -1851,11 +2621,21 @@ export function parseSqliteOrDuckDbFile(
         }
 
         if (tables.length > 0) {
-            const baseWs = generateSampleDatabase('saas_ecommerce');
             const binBytes = exportBinarySqliteDatabase({
-                ...baseWs,
+                fileName,
+                engineFormat: 'SQL_DUMP_SCRIPT',
+                fileByteSize: bytes.length,
+                sha256Hex: '',
+                headerInfo: parseSqlite100ByteHeader(new Uint8Array(100)),
+                pageMap: [],
+                recoveredArtifacts: [],
+                walSummary: null,
                 tables,
+                views: [],
+                triggers: [],
                 activeTableName: tables[0].name,
+                activeSqlQuery: `SELECT * FROM ${tables[0].name} LIMIT 50;`,
+                piiScrubbedCount: 0,
             });
             return parseBinarySqlite3(binBytes, fileName);
         }
@@ -1892,7 +2672,32 @@ export function parseSqliteOrDuckDbFile(
         return out;
     };
 
-    const lines = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const splitCsvRecords = (src: string): string[] => {
+        const records: string[] = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < src.length; i++) {
+            const ch = src[i];
+            if (ch === '"') {
+                if (inQuotes && src[i + 1] === '"') {
+                    cur += '""';
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                    cur += ch;
+                }
+            } else if (!inQuotes && (ch === '\n' || ch === '\r')) {
+                if (ch === '\r' && src[i + 1] === '\n') i++;
+                if (cur.trim().length > 0) records.push(cur);
+                cur = '';
+            } else {
+                cur += ch;
+            }
+        }
+        if (cur.trim().length > 0) records.push(cur);
+        return records;
+    };
+    const lines = splitCsvRecords(trimmed);
     if (lines.length >= 2) {
         const delim = lines[0].includes('\t') ? '\t' : ',';
         const headers = parseDelimitedLine(lines[0], delim).map((h, idx) => h.replace(/^['"]|['"]$/g, '').trim() || `col_${idx + 1}`);
@@ -1916,7 +2721,6 @@ export function parseSqliteOrDuckDbFile(
             isUnique: false,
             defaultValue: null,
         }));
-        const baseWs = generateSampleDatabase('saas_ecommerce');
         const csvTable: SqliteTableRecord = {
             name: tblName,
             type: 'table',
@@ -1930,11 +2734,26 @@ export function parseSqliteOrDuckDbFile(
             rows,
         };
         const binBytes = exportBinarySqliteDatabase({
-            ...baseWs,
+            fileName,
+            engineFormat: 'TABULAR_IMPORT',
+            fileByteSize: bytes.length,
+            sha256Hex: '',
+            headerInfo: parseSqlite100ByteHeader(new Uint8Array(100)),
+            pageMap: [],
+            recoveredArtifacts: [],
+            walSummary: null,
             tables: [csvTable],
+            views: [],
+            triggers: [],
             activeTableName: tblName,
+            activeSqlQuery: `SELECT * FROM ${tblName} LIMIT 50;`,
+            piiScrubbedCount: 0,
         });
-        return parseBinarySqlite3(binBytes, fileName);
+        const parsedCsvWs = parseBinarySqlite3(binBytes, fileName);
+        return {
+            ...parsedCsvWs,
+            engineFormat: 'TABULAR_IMPORT',
+        };
     }
 
     return generateSampleDatabase('saas_ecommerce');
@@ -2075,14 +2894,32 @@ function evaluateWhereCondition(row: Record<string, SqliteCellValue>, whereClaus
         return andParts.every((p) => evaluateWhereCondition(row, p));
     }
 
+    // Handle leading NOT (e.g., NOT COUNT(e.id) < 3, NOT (a = 1))
+    const notMatch = clean.match(/^NOT\s+([\s\S]+)$/i);
+    if (notMatch) {
+        return !evaluateWhereCondition(row, notMatch[1]);
+    }
+
+    const normalizeExprKey = (raw: string): string =>
+        raw
+            .replace(/["`[\]]/g, '')
+            .replace(/\s+/g, ' ')
+            .replace(/\s*\(\s*/g, '(')
+            .replace(/\s*\)\s*/g, ')')
+            .trim()
+            .toLowerCase();
+
     const resolveColValue = (rawCol: string): SqliteCellValue => {
+        const normFull = normalizeExprKey(rawCol);
+        const exactKey = Object.keys(row).find((k) => normalizeExprKey(k) === normFull);
+        if (exactKey !== undefined) return row[exactKey];
         const colKey = rawCol.replace(/["`[\]]/g, '').split('.').pop() || rawCol;
         const matchedKey = Object.keys(row).find((k) => k.toLowerCase() === colKey.toLowerCase());
         return matchedKey !== undefined ? row[matchedKey] : null;
     };
 
-    // IS NOT NULL / IS NULL
-    const isNullMatch = clean.match(/^([A-Za-z0-9_."`[\]]+)\s+IS\s+(NOT\s+)?NULL$/i);
+    // IS NOT NULL / IS NULL (supports columns and aggregate expressions like COUNT(e.id))
+    const isNullMatch = clean.match(/^([A-Za-z0-9_."`[\]]+(?:\s*\([^)]*\))?)\s+IS\s+(NOT\s+)?NULL$/i);
     if (isNullMatch) {
         const val = resolveColValue(isNullMatch[1]);
         const isNotNull = Boolean(isNullMatch[2]);
@@ -2090,7 +2927,7 @@ function evaluateWhereCondition(row: Record<string, SqliteCellValue>, whereClaus
     }
 
     // IN (...)
-    const inMatch = clean.match(/^([A-Za-z0-9_."`[\]]+)\s+(NOT\s+)?IN\s*\(([^)]+)\)$/i);
+    const inMatch = clean.match(/^([A-Za-z0-9_."`[\]]+(?:\s*\([^)]*\))?)\s+(NOT\s+)?IN\s*\(([^)]+)\)$/i);
     if (inMatch) {
         const val = String(resolveColValue(inMatch[1]) ?? '').toLowerCase();
         const isNot = Boolean(inMatch[2]);
@@ -2102,7 +2939,7 @@ function evaluateWhereCondition(row: Record<string, SqliteCellValue>, whereClaus
     }
 
     // BETWEEN a AND b
-    const betweenMatch = clean.match(/^([A-Za-z0-9_."`[\]]+)\s+BETWEEN\s+(\S+)\s+AND\s+(\S+)$/i);
+    const betweenMatch = clean.match(/^([A-Za-z0-9_."`[\]]+(?:\s*\([^)]*\))?)\s+BETWEEN\s+(\S+)\s+AND\s+(\S+)$/i);
     if (betweenMatch) {
         const val = Number(resolveColValue(betweenMatch[1]));
         const low = Number(betweenMatch[2].replace(/^['"]|['"]$/g, ''));
@@ -2111,7 +2948,7 @@ function evaluateWhereCondition(row: Record<string, SqliteCellValue>, whereClaus
     }
 
     // LIKE / ILIKE
-    const likeMatch = clean.match(/^([A-Za-z0-9_."`[\]]+)\s+(NOT\s+)?I?LIKE\s+['"]([^'"]*)['"]$/i);
+    const likeMatch = clean.match(/^([A-Za-z0-9_."`[\]]+(?:\s*\([^)]*\))?)\s+(NOT\s+)?I?LIKE\s+['"]([^'"]*)['"]$/i);
     if (likeMatch) {
         const val = String(resolveColValue(likeMatch[1]) ?? '');
         const isNot = Boolean(likeMatch[2]);
@@ -2127,7 +2964,7 @@ function evaluateWhereCondition(row: Record<string, SqliteCellValue>, whereClaus
     }
 
     // Comparison operators (=, !=, <>, >=, <=, >, <)
-    const cmpMatch = clean.match(/^([A-Za-z0-9_."`[\]]+)\s*(=|==|!=|<>|>=|<=|>|<)\s*(.+)$/);
+    const cmpMatch = clean.match(/^([A-Za-z0-9_."`[\]]+(?:\s*\([^)]*\))?)\s*(=|==|!=|<>|>=|<=|>|<)\s*(.+)$/);
     if (cmpMatch) {
         const leftVal = resolveColValue(cmpMatch[1]);
         const op = cmpMatch[2];
@@ -2394,6 +3231,9 @@ function diagnoseSqlSyntaxError(cleanSql: string): string {
     }
     if (/\bCASE\s+WHEN\b/i.test(trimmed)) {
         return 'CASE WHEN expressions are not supported in the in-browser engine yet. Try filtering with WHERE or using COALESCE/IFNULL.';
+    }
+    if (/\bstrftime\s*\(/i.test(trimmed)) {
+        return 'strftime() date formatting is not supported in the in-browser engine yet. Query the raw timestamp column directly.';
     }
     if (/\(\s*SELECT\b/i.test(trimmed)) {
         return 'Subqueries (nested SELECT) are not supported in the in-browser engine yet. Try rewriting as a JOIN.';
@@ -2706,6 +3546,51 @@ export function executeSqlQuery(
                 rowsAffected: 0,
                 isMutation: false,
                 explainPlan: [`PRAGMA foreign_key_list(${tbl.name})`],
+                usedIndexName: null,
+                scanStrategy: 'METADATA_PRAGMA',
+                error: null,
+            },
+            updatedWorkspace: workspace,
+        };
+    }
+
+    const idxListMatch = cleanSql.match(/^PRAGMA\s+index_list\s*\(\s*['"`\[]?([A-Za-z0-9_]+)['"`\]]?\s*\)$/i);
+    if (idxListMatch) {
+        const tName = idxListMatch[1];
+        const tbl = workspace.tables.find((t) => t.name.toLowerCase() === tName.toLowerCase());
+        if (!tbl) {
+            return {
+                result: {
+                    sql: rawSql,
+                    executionTimeMs: elapsed(),
+                    columns: [],
+                    rows: [],
+                    rowsAffected: 0,
+                    isMutation: false,
+                    explainPlan: [],
+                    usedIndexName: null,
+                    scanStrategy: 'METADATA_PRAGMA',
+                    error: `no such table: ${tName}`,
+                },
+                updatedWorkspace: workspace,
+            };
+        }
+        const idxRows = (tbl.indexes || []).map((idx, seq) => ({
+            seq,
+            name: idx.name,
+            unique: idx.isUnique ? 1 : 0,
+            origin: idx.name.startsWith('sqlite_autoindex_') ? 'u' : 'c',
+            partial: /\bWHERE\b/i.test(idx.sql || '') ? 1 : 0,
+        }));
+        return {
+            result: {
+                sql: rawSql,
+                executionTimeMs: elapsed(),
+                columns: ['seq', 'name', 'unique', 'origin', 'partial'],
+                rows: idxRows,
+                rowsAffected: 0,
+                isMutation: false,
+                explainPlan: [`PRAGMA index_list(${tbl.name})`],
                 usedIndexName: null,
                 scanStrategy: 'METADATA_PRAGMA',
                 error: null,
@@ -3075,32 +3960,171 @@ export function executeSqlQuery(
                 updatedWorkspace: workspace,
             };
         }
-        const targetCols = insertMatch[4]
-            ? insertMatch[4].split(',').map((s) => s.replace(/["`[\]]/g, '').trim())
+        const targetColsRaw = insertMatch[4]
+            ? insertMatch[4].split(',').map((s) => s.replace(/["`[\]]/g, '').trim()).filter(Boolean)
             : tbl.columns.map((c) => c.name);
+
+        const failInsert = (errMsg: string) => ({
+            result: {
+                sql: rawSql,
+                executionTimeMs: elapsed(),
+                columns: [],
+                rows: [],
+                rowsAffected: 0,
+                isMutation: true,
+                explainPlan: [],
+                usedIndexName: null,
+                scanStrategy: 'DML_DDL_MUTATION' as const,
+                error: errMsg,
+            },
+            updatedWorkspace: workspace,
+        });
+
+        // Validate every target column exists in the table schema
+        const resolvedTargetCols: string[] = [];
+        for (const cName of targetColsRaw) {
+            const matchedCol = tbl.columns.find((c) => c.name.toLowerCase() === cName.toLowerCase());
+            if (!matchedCol) {
+                return failInsert(`table ${tbl.name} has no column named ${cName}`);
+            }
+            resolvedTargetCols.push(matchedCol.name);
+        }
+
         const tupleMatches = insertMatch[5].match(/\(([^()]*)\)/g) || [];
+        if (tupleMatches.length === 0) {
+            return failInsert(`Malformed VALUES clause in INSERT INTO ${tbl.name}.`);
+        }
+
+        const intPkCol = tbl.columns.find(
+            (c) => c.isPrimaryKey && /^INTEGER$/i.test(c.rawType) && !tbl.withoutRowId
+        );
+        let nextAutoId = 0;
+        if (intPkCol) {
+            for (const r of tbl.rows) {
+                const v = r[intPkCol.name];
+                if (typeof v === 'number' && Number.isInteger(v) && v > nextAutoId) {
+                    nextAutoId = v;
+                }
+            }
+        }
+
+        const pkCols = tbl.columns.filter((c) => c.isPrimaryKey);
+        const uniqueCols = tbl.columns.filter((c) => c.isUnique && !c.isPrimaryKey);
+        const uniqueIndexes = (tbl.indexes || []).filter((idx) => idx.isUnique && idx.columns.length > 0);
+
         const insertedRows: Record<string, SqliteCellValue>[] = [];
+        const allRowsSoFar = [...tbl.rows];
+
         for (const tup of tupleMatches) {
             const rawVals = tup
                 .slice(1, -1)
                 .split(/,(?=(?:[^']*'[^']*')*[^']*$)/)
                 .map((v) => v.trim());
+            if (rawVals.length !== resolvedTargetCols.length) {
+                return failInsert(
+                    `${rawVals.length} values for ${resolvedTargetCols.length} columns in INSERT INTO ${tbl.name}.`
+                );
+            }
+
             const newRow: Record<string, SqliteCellValue> = {};
-            tbl.columns.forEach((c) => {
-                newRow[c.name] = null;
-            });
-            targetCols.forEach((cName, i) => {
+            for (const c of tbl.columns) {
+                if (c.defaultValue !== null && c.defaultValue !== undefined) {
+                    const dv = c.defaultValue.trim();
+                    if (/^NULL$/i.test(dv)) newRow[c.name] = null;
+                    else if (/^'([\s\S]*)'$/.test(dv)) newRow[c.name] = dv.slice(1, -1).replace(/''/g, "'");
+                    else if (/^-?\d+(?:\.\d+)?$/.test(dv)) newRow[c.name] = Number(dv);
+                    else newRow[c.name] = dv;
+                } else {
+                    newRow[c.name] = null;
+                }
+            }
+
+            resolvedTargetCols.forEach((cName, i) => {
                 const rv = rawVals[i];
                 if (rv === undefined || /^NULL$/i.test(rv)) newRow[cName] = null;
                 else if (/^'([\s\S]*)'$/.test(rv)) newRow[cName] = rv.slice(1, -1).replace(/''/g, "'");
                 else if (/^-?\d+(?:\.\d+)?$/.test(rv)) newRow[cName] = Number(rv);
                 else newRow[cName] = rv;
             });
+
+            // Auto-assign INTEGER PRIMARY KEY when omitted or NULL
+            if (intPkCol) {
+                const pkVal = newRow[intPkCol.name];
+                if (pkVal === null || pkVal === undefined) {
+                    nextAutoId += 1;
+                    newRow[intPkCol.name] = nextAutoId;
+                } else if (typeof pkVal === 'number' && Number.isInteger(pkVal) && pkVal > nextAutoId) {
+                    nextAutoId = pkVal;
+                }
+            }
+
+            // Enforce NOT NULL constraints
+            for (const c of tbl.columns) {
+                if (c.notNull && (newRow[c.name] === null || newRow[c.name] === undefined)) {
+                    return failInsert(`NOT NULL constraint failed: ${tbl.name}.${c.name}`);
+                }
+            }
+
+            // Enforce PRIMARY KEY uniqueness
+            if (pkCols.length > 0) {
+                const newPkKey = pkCols.map((c) => String(newRow[c.name] ?? '')).join('\u0000');
+                const dupPk = allRowsSoFar.some(
+                    (r) => pkCols.map((c) => String(r[c.name] ?? '')).join('\u0000') === newPkKey
+                );
+                if (dupPk) {
+                    return failInsert(
+                        `UNIQUE constraint failed: ${pkCols.map((c) => `${tbl.name}.${c.name}`).join(', ')}`
+                    );
+                }
+            }
+
+            // Enforce UNIQUE column constraints
+            for (const uCol of uniqueCols) {
+                const v = newRow[uCol.name];
+                if (v !== null && v !== undefined && allRowsSoFar.some((r) => r[uCol.name] === v)) {
+                    return failInsert(`UNIQUE constraint failed: ${tbl.name}.${uCol.name}`);
+                }
+            }
+
+            // Enforce UNIQUE index constraints
+            for (const uIdx of uniqueIndexes) {
+                const vals = uIdx.columns.map((cn) => newRow[cn]);
+                if (vals.some((v) => v === null || v === undefined)) continue;
+                const sig = vals.map(String).join('\u0000');
+                const dupIdx = allRowsSoFar.some(
+                    (r) => uIdx.columns.map((cn) => String(r[cn] ?? '')).join('\u0000') === sig
+                );
+                if (dupIdx) {
+                    return failInsert(
+                        `UNIQUE constraint failed: ${uIdx.columns.map((cn) => `${tbl.name}.${cn}`).join(', ')}`
+                    );
+                }
+            }
+
+            // Enforce declared FOREIGN KEY constraints
+            for (const fk of tbl.foreignKeys || []) {
+                const fkVal = newRow[fk.fromColumn];
+                if (fkVal === null || fkVal === undefined) continue;
+                const parentTbl = workspace.tables.find((t) => t.name.toLowerCase() === fk.toTable.toLowerCase());
+                if (parentTbl) {
+                    const exists = parentTbl.rows.some(
+                        (pr) => pr[fk.toColumn] !== null && pr[fk.toColumn] !== undefined && String(pr[fk.toColumn]) === String(fkVal)
+                    );
+                    if (!exists) {
+                        return failInsert(
+                            `FOREIGN KEY constraint failed: ${tbl.name}.${fk.fromColumn} references ${fk.toTable}.${fk.toColumn}`
+                        );
+                    }
+                }
+            }
+
             insertedRows.push(newRow);
+            allRowsSoFar.push(newRow);
         }
 
+        // Append newly inserted rows at the end (matching SQLite insertion order)
         const nextTables = workspace.tables.map((t) =>
-            t.name === tbl.name ? { ...t, rows: [...insertedRows, ...t.rows] } : t
+            t.name === tbl.name ? { ...t, rows: [...t.rows, ...insertedRows] } : t
         );
         const updatedWs = { ...workspace, tables: nextTables };
         return {
@@ -3108,7 +4132,7 @@ export function executeSqlQuery(
                 sql: rawSql,
                 executionTimeMs: elapsed(),
                 columns: tbl.columns.map((c) => c.name),
-                rows: [...insertedRows, ...tbl.rows].slice(0, 50),
+                rows: [...tbl.rows, ...insertedRows].slice(-50),
                 rowsAffected: insertedRows.length,
                 isMutation: true,
                 explainPlan: [`INSERT ${insertedRows.length} ROW(S) INTO ${tbl.name}`],
@@ -3345,6 +4369,23 @@ export function executeSqlQuery(
                 updatedWorkspace: workspace,
             };
         }
+        if (/\bstrftime\s*\(/i.test(unquotedSelect)) {
+            return {
+                result: {
+                    sql: rawSql,
+                    executionTimeMs: elapsed(),
+                    columns: [],
+                    rows: [],
+                    rowsAffected: 0,
+                    isMutation: false,
+                    explainPlan: [],
+                    usedIndexName: null,
+                    scanStrategy: 'METADATA_PRAGMA',
+                    error: 'strftime() date formatting is not supported in the in-browser engine yet. Query the raw timestamp column directly.',
+                },
+                updatedWorkspace: workspace,
+            };
+        }
     }
 
     // 7. Standard SQLite & DuckDB SELECT Query Parser & Executor
@@ -3440,8 +4481,102 @@ export function executeSqlQuery(
     const limitNum = selMatch[13] ? parseInt(selMatch[13], 10) : null;
     const offsetNum = selMatch[14] ? parseInt(selMatch[14], 10) : 0;
 
-    const baseTable = workspace.tables.find((t) => t.name.toLowerCase() === fromTableName.toLowerCase());
+    let baseTable = workspace.tables.find((t) => t.name.toLowerCase() === fromTableName.toLowerCase());
+    if (!baseTable && /^(?:sqlite_master|sqlite_schema|sqlite_temp_master|sqlite_temp_schema)$/i.test(fromTableName)) {
+        const masterRows: Record<string, SqliteCellValue>[] = [];
+        for (const t of workspace.tables) {
+            masterRows.push({
+                type: 'table',
+                name: t.name,
+                tbl_name: t.name,
+                rootpage: t.rootPage,
+                sql: t.createSql,
+            });
+            for (const idx of t.indexes || []) {
+                masterRows.push({
+                    type: 'index',
+                    name: idx.name,
+                    tbl_name: t.name,
+                    rootpage: idx.rootPage,
+                    sql: idx.name.startsWith('sqlite_autoindex_') ? null : idx.sql,
+                });
+            }
+        }
+        for (const vw of workspace.views || []) {
+            masterRows.push({
+                type: 'view',
+                name: vw.name,
+                tbl_name: vw.name,
+                rootpage: 0,
+                sql: vw.sql,
+            });
+        }
+        for (const trg of workspace.triggers || []) {
+            masterRows.push({
+                type: 'trigger',
+                name: trg.name,
+                tbl_name: trg.tableName,
+                rootpage: 0,
+                sql: trg.sql,
+            });
+        }
+        baseTable = {
+            name: fromTableName,
+            type: 'table',
+            rootPage: 1,
+            createSql: 'CREATE TABLE sqlite_schema(type text, name text, tbl_name text, rootpage integer, sql text)',
+            withoutRowId: false,
+            strictMode: false,
+            columns: [
+                { name: 'type', rawType: 'TEXT', affinity: 'TEXT', notNull: false, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                { name: 'name', rawType: 'TEXT', affinity: 'TEXT', notNull: false, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                { name: 'tbl_name', rawType: 'TEXT', affinity: 'TEXT', notNull: false, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                { name: 'rootpage', rawType: 'INTEGER', affinity: 'INTEGER', notNull: false, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+                { name: 'sql', rawType: 'TEXT', affinity: 'TEXT', notNull: false, isPrimaryKey: false, isAutoIncrement: false, isUnique: false, defaultValue: null },
+            ],
+            foreignKeys: [],
+            indexes: [],
+            rows: masterRows,
+        };
+    }
+    if (!baseTable && workspace.views && workspace.views.length > 0) {
+        const matchedView = workspace.views.find((v) => v.name.toLowerCase() === fromTableName.toLowerCase());
+        if (matchedView) {
+            const asMatch = matchedView.sql.match(/\bAS\s+([\s\S]+)$/i);
+            if (asMatch) {
+                const viewExec = executeSqlQuery(workspace, asMatch[1].trim());
+                if (!viewExec.result.error) {
+                    const viewCols: SqliteColumnSchema[] = viewExec.result.columns.map((cn) => ({
+                        name: cn,
+                        rawType: 'TEXT',
+                        affinity: 'TEXT',
+                        notNull: false,
+                        isPrimaryKey: false,
+                        isAutoIncrement: false,
+                        isUnique: false,
+                        defaultValue: null,
+                    }));
+                    baseTable = {
+                        name: matchedView.name,
+                        type: 'view',
+                        rootPage: 0,
+                        createSql: matchedView.sql,
+                        withoutRowId: false,
+                        strictMode: false,
+                        columns: viewCols,
+                        foreignKeys: [],
+                        indexes: [],
+                        rows: viewExec.result.rows,
+                    };
+                }
+            }
+        }
+    }
     if (!baseTable) {
+        const availableNames = [
+            ...workspace.tables.map((t) => t.name),
+            ...(workspace.views || []).map((v) => `${v.name} (view)`),
+        ];
         return {
             result: {
                 sql: rawSql,
@@ -3453,9 +4588,7 @@ export function executeSqlQuery(
                 explainPlan: [],
                 usedIndexName: null,
                 scanStrategy: 'FULL_TABLE_SCAN',
-                error: `Table "${fromTableName}" does not exist. Available tables: ${workspace.tables
-                    .map((t) => t.name)
-                    .join(', ')}`,
+                error: `Table or view "${fromTableName}" does not exist. Available objects: ${availableNames.join(', ')}`,
             },
             updatedWorkspace: workspace,
         };
@@ -3619,8 +4752,99 @@ export function executeSqlQuery(
             groups.set('__all__', []);
         }
 
+        const baseColNamesLower = new Set(baseTable.columns.map((c) => c.name.toLowerCase()));
+        const normalizeAggKey = (rawExpr: string): string =>
+            rawExpr
+                .replace(/["`[\]]/g, '')
+                .replace(/\s+/g, ' ')
+                .replace(/\s*\(\s*/g, '(')
+                .replace(/\s*\)\s*/g, ')')
+                .trim()
+                .toLowerCase();
+
+        const resolveJoinedField = (rowObj: Record<string, SqliteCellValue>, rawArg: string): SqliteCellValue => {
+            const stripped = rawArg.replace(/["`[\]]/g, '').trim();
+            if (stripped.includes('.')) {
+                const parts = stripped.split('.');
+                const prefix = parts[0].toLowerCase();
+                const colName = parts[parts.length - 1].trim();
+                const isRightQualifier =
+                    joinTableName !== null &&
+                    (prefix === joinTableName.toLowerCase() || (joinAlias !== null && prefix === joinAlias.toLowerCase()));
+                if (isRightQualifier && baseColNamesLower.has(colName.toLowerCase())) {
+                    const prefixedKey = `${joinTableName}_${colName}`;
+                    const matchedPrefixed = Object.keys(rowObj).find((k) => k.toLowerCase() === prefixedKey.toLowerCase());
+                    return matchedPrefixed !== undefined ? rowObj[matchedPrefixed] : null;
+                }
+                const matchedCol = Object.keys(rowObj).find((k) => k.toLowerCase() === colName.toLowerCase());
+                return matchedCol !== undefined ? rowObj[matchedCol] : null;
+            }
+            const matchedDirect = Object.keys(rowObj).find((k) => k.toLowerCase() === stripped.toLowerCase());
+            return matchedDirect !== undefined ? rowObj[matchedDirect] : null;
+        };
+
+        const evalAggregateOnBucket = (
+            bucket: Record<string, SqliteCellValue>[],
+            aggExpr: string
+        ): SqliteCellValue => {
+            const aggMatch = aggExpr
+                .trim()
+                .match(/^(COUNT|SUM|AVG|MIN|MAX|TOTAL|GROUP_CONCAT)\s*\(\s*(DISTINCT\s+)?([^)]+)\)$/i);
+            if (!aggMatch) return null;
+            const fn = aggMatch[1].toUpperCase();
+            const isDistAgg = Boolean(aggMatch[2]);
+            const rawArg = aggMatch[3].trim();
+            const bareArg = rawArg.replace(/["`[\]]/g, '').split('.').pop()!.trim();
+
+            if (fn === 'COUNT' && bareArg === '*') {
+                return bucket.length;
+            }
+            let vals = bucket
+                .map((b) => resolveJoinedField(b, rawArg))
+                .filter((v) => v !== null && v !== undefined);
+            if (isDistAgg) {
+                vals = Array.from(new Set(vals.map((v) => String(v))));
+            }
+            if (fn === 'COUNT') {
+                return vals.length;
+            }
+            if (fn === 'SUM' || fn === 'TOTAL') {
+                return Number(vals.reduce((acc: number, v) => acc + (Number(v) || 0), 0).toFixed(4));
+            }
+            if (fn === 'AVG') {
+                return vals.length > 0
+                    ? Number((vals.reduce((acc: number, v) => acc + (Number(v) || 0), 0) / vals.length).toFixed(2))
+                    : null;
+            }
+            if (fn === 'MIN') {
+                return vals.length > 0 ? vals.reduce((a, b) => (a! < b! ? a : b)) : null;
+            }
+            if (fn === 'MAX') {
+                return vals.length > 0 ? vals.reduce((a, b) => (a! > b! ? a : b)) : null;
+            }
+            if (fn === 'GROUP_CONCAT') {
+                return vals.join(', ');
+            }
+            return null;
+        };
+
+        const havingAggExprs = havingClause
+            ? Array.from(
+                new Set(
+                    (havingClause.match(/\b(?:COUNT|SUM|AVG|MIN|MAX|TOTAL|GROUP_CONCAT)\s*\(\s*(?:DISTINCT\s+)?[^)]+\)/gi) || [])
+                        .map((m) => m.trim())
+                )
+            )
+            : [];
+
+        const groupedEntries: Array<{
+            outRow: Record<string, SqliteCellValue>;
+            havingRow: Record<string, SqliteCellValue>;
+        }> = [];
+
         for (const bucket of groups.values()) {
             const outRow: Record<string, SqliteCellValue> = {};
+            const havingRow: Record<string, SqliteCellValue> = {};
             const sampleRow = bucket[0] || {};
             for (const item of selectItems) {
                 const aliasMatch = item.match(/^([\s\S]+?)\s+(?:AS\s+)?(?:"([^"]+)"|([A-Za-z0-9_]+))$/i);
@@ -3629,40 +4853,24 @@ export function executeSqlQuery(
 
                 const aggMatch = expr.match(/^(COUNT|SUM|AVG|MIN|MAX|TOTAL|GROUP_CONCAT)\s*\(\s*(DISTINCT\s+)?([^)]+)\)$/i);
                 if (aggMatch) {
-                    const fn = aggMatch[1].toUpperCase();
-                    const isDistAgg = Boolean(aggMatch[2]);
-                    const argCol = aggMatch[3].replace(/["`[\]]/g, '').split('.').pop()!.trim();
-
-                    if (fn === 'COUNT' && argCol === '*') {
-                        outRow[alias] = bucket.length;
-                    } else {
-                        let vals = bucket.map((b) => b[argCol]).filter((v) => v !== null && v !== undefined);
-                        if (isDistAgg) {
-                            vals = Array.from(new Set(vals.map((v) => String(v))));
-                        }
-                        if (fn === 'COUNT') {
-                            outRow[alias] = vals.length;
-                        } else if (fn === 'SUM' || fn === 'TOTAL') {
-                            outRow[alias] = Number(vals.reduce((acc: number, v) => acc + (Number(v) || 0), 0).toFixed(4));
-                        } else if (fn === 'AVG') {
-                            outRow[alias] =
-                                vals.length > 0
-                                    ? Number((vals.reduce((acc: number, v) => acc + (Number(v) || 0), 0) / vals.length).toFixed(2))
-                                    : null;
-                        } else if (fn === 'MIN') {
-                            outRow[alias] = vals.length > 0 ? vals.reduce((a, b) => (a! < b! ? a : b)) : null;
-                        } else if (fn === 'MAX') {
-                            outRow[alias] = vals.length > 0 ? vals.reduce((a, b) => (a! > b! ? a : b)) : null;
-                        } else if (fn === 'GROUP_CONCAT') {
-                            outRow[alias] = vals.join(', ');
-                        }
-                    }
+                    const computed = evalAggregateOnBucket(bucket, expr);
+                    outRow[alias] = computed;
+                    havingRow[alias] = computed;
+                    havingRow[normalizeAggKey(expr)] = computed;
                 } else {
-                    const colKey = expr.replace(/["`[\]]/g, '').split('.').pop()!.trim();
-                    outRow[alias] = sampleRow[colKey] ?? null;
+                    const resolved = resolveJoinedField(sampleRow, expr);
+                    outRow[alias] = resolved ?? null;
+                    havingRow[alias] = outRow[alias];
+                    havingRow[normalizeAggKey(expr)] = outRow[alias];
                 }
             }
-            projectedRows.push(outRow);
+            for (const hAgg of havingAggExprs) {
+                const normKey = normalizeAggKey(hAgg);
+                if (havingRow[normKey] === undefined) {
+                    havingRow[normKey] = evalAggregateOnBucket(bucket, hAgg);
+                }
+            }
+            groupedEntries.push({ outRow, havingRow });
         }
 
         if (havingClause) {
@@ -3684,10 +4892,25 @@ export function executeSqlQuery(
                     updatedWorkspace: workspace,
                 };
             }
-            projectedRows = projectedRows.filter((r) => evaluateWhereCondition(r, havingClause));
+            projectedRows = groupedEntries
+                .filter((entry) => evaluateWhereCondition(entry.havingRow, havingClause))
+                .map((entry) => entry.outRow);
+        } else {
+            projectedRows = groupedEntries.map((entry) => entry.outRow);
         }
     } else {
-        // Non-aggregated row projection
+        // Non-aggregated row projection — pre-detect colliding unaliased bare column names
+        // (e.g., `SELECT users.name, orgs.name` keeps `users.name` and `orgs.name` instead of overwriting `name`)
+        const bareNameCounts = new Map<string, number>();
+        for (const item of selectItems) {
+            if (item === '*') continue;
+            const am = item.match(/^([\s\S]+?)\s+AS\s+(?:"([^"]+)"|([A-Za-z0-9_]+))$/i);
+            const rawKey = am
+                ? (am[2] || am[3]).toLowerCase()
+                : item.replace(/["`[\]]/g, '').split('.').pop()!.trim().toLowerCase();
+            bareNameCounts.set(rawKey, (bareNameCounts.get(rawKey) || 0) + 1);
+        }
+
         for (const r of workingRows) {
             if (selectListRaw === '*') {
                 projectedRows.push({ ...r });
@@ -3706,18 +4929,54 @@ export function executeSqlQuery(
                     }
                     const aliasMatch = item.match(/^([\s\S]+?)\s+AS\s+(?:"([^"]+)"|([A-Za-z0-9_]+))$/i);
                     const expr = aliasMatch ? aliasMatch[1].trim() : item;
-                    const alias = aliasMatch ? aliasMatch[2] || aliasMatch[3] : expr.replace(/["`[\]]/g, '').split('.').pop()!;
+                    const bareName = expr.replace(/["`[\]]/g, '').split('.').pop()!.trim();
+                    let alias = aliasMatch
+                        ? aliasMatch[2] || aliasMatch[3]
+                        : (bareNameCounts.get(bareName.toLowerCase()) || 0) > 1
+                            ? expr.replace(/["`[\]]/g, '').trim()
+                            : bareName;
+                    if (Object.prototype.hasOwnProperty.call(outRow, alias)) {
+                        let dupIdx = 2;
+                        while (Object.prototype.hasOwnProperty.call(outRow, `${alias}_${dupIdx}`)) dupIdx++;
+                        alias = `${alias}_${dupIdx}`;
+                    }
+
+                    const resolveQualifiedRowField = (rawRef: string): SqliteCellValue => {
+                        const stripped = rawRef.replace(/["`[\]]/g, '').trim();
+                        if (stripped.includes('.')) {
+                            const parts = stripped.split('.');
+                            const prefix = parts[0].toLowerCase();
+                            const colName = parts[parts.length - 1].trim();
+                            const isRightQualifier =
+                                joinTableName !== null &&
+                                (prefix === joinTableName.toLowerCase() || (joinAlias !== null && prefix === joinAlias.toLowerCase()));
+                            if (isRightQualifier) {
+                                const prefixedKey = `${joinTableName}_${colName}`;
+                                const matchedPrefixed = Object.keys(r).find(
+                                    (k) => k.toLowerCase() === prefixedKey.toLowerCase()
+                                );
+                                if (matchedPrefixed !== undefined) return r[matchedPrefixed];
+                                const baseHasCol = baseTable!.columns.some(
+                                    (c) => c.name.toLowerCase() === colName.toLowerCase()
+                                );
+                                if (baseHasCol) return null; // Unmatched LEFT JOIN right-table column is NULL
+                            }
+                            const matchedCol = Object.keys(r).find((k) => k.toLowerCase() === colName.toLowerCase());
+                            return matchedCol !== undefined ? r[matchedCol] : null;
+                        }
+                        const matchedDirect = Object.keys(r).find((k) => k.toLowerCase() === stripped.toLowerCase());
+                        return matchedDirect !== undefined ? r[matchedDirect] : null;
+                    };
 
                     const fnMatch = expr.match(/^(UPPER|LOWER|LENGTH|ABS|TYPEOF|COALESCE|IFNULL|ROUND|SUBSTR)\s*\(\s*([^)]+)\s*\)$/i);
                     if (fnMatch) {
                         const fn = fnMatch[1].toUpperCase();
                         const args = fnMatch[2].split(',').map((a) => a.trim());
                         const rawArg0 = args[0].trim();
-                        const cName = rawArg0.replace(/["`[\]]/g, '').split('.').pop()!.trim();
-                        const matchedColKey = Object.keys(r).find((k) => k.toLowerCase() === cName.toLowerCase());
+                        const resolvedArg = resolveQualifiedRowField(rawArg0);
                         const rawV: SqliteCellValue =
-                            matchedColKey !== undefined
-                                ? r[matchedColKey]
+                            resolvedArg !== null
+                                ? resolvedArg
                                 : /^-?\d+(?:\.\d+)?$/.test(rawArg0)
                                     ? Number(rawArg0)
                                     : /^['"](.*)['"]$/.test(rawArg0)
@@ -3740,9 +4999,7 @@ export function executeSqlQuery(
                             outRow[alias] = rawV !== null ? String(rawV).slice(startIdx, lenIdx !== undefined ? startIdx + lenIdx : undefined) : null;
                         }
                     } else {
-                        const cName = expr.replace(/["`[\]]/g, '').split('.').pop()!.trim();
-                        const matchedKey = Object.keys(r).find((k) => k.toLowerCase() === cName.toLowerCase());
-                        outRow[alias] = matchedKey !== undefined ? r[matchedKey] : null;
+                        outRow[alias] = resolveQualifiedRowField(expr);
                     }
                 }
                 projectedRows.push(outRow);
@@ -3880,22 +5137,59 @@ export function classifyColumnSemanticCategory(
 export function profileTableColumns(table: SqliteTableRecord): ColumnProfileStat[] {
     const totalCount = table.rows.length;
     return table.columns.map((col) => {
-        const rawVals = table.rows.map((r) => r[col.name]);
-        const nonNull = rawVals.filter((v) => v !== null && v !== undefined && v !== '');
-        const nullCount = totalCount - nonNull.length;
+        const colName = col.name;
+        const distinctSet = new Set<string>();
+        const sampleNonNull: SqliteCellValue[] = [];
+        let nonNullCount = 0;
+        let allNumeric = true;
+        let numSum = 0;
+        let minNum = Infinity;
+        let maxNum = -Infinity;
+        let minStr: string | null = null;
+        let maxStr: string | null = null;
+
+        for (let i = 0; i < totalCount; i++) {
+            const v = table.rows[i][colName];
+            if (v === null || v === undefined || v === '') continue;
+            nonNullCount++;
+            if (sampleNonNull.length < 32) sampleNonNull.push(v);
+
+            const s = typeof v === 'string' ? v : v instanceof Uint8Array ? `BLOB(${v.byteLength})` : String(v);
+            if (distinctSet.size <= 100000) distinctSet.add(s);
+
+            if (allNumeric) {
+                const n = typeof v === 'number' ? v : Number(s);
+                if (!Number.isNaN(n) && Number.isFinite(n)) {
+                    numSum += n;
+                    if (n < minNum) minNum = n;
+                    if (n > maxNum) maxNum = n;
+                } else {
+                    allNumeric = false;
+                }
+            }
+
+            if (minStr === null || s < minStr) minStr = s;
+            if (maxStr === null || s > maxStr) maxStr = s;
+        }
+
+        const nullCount = totalCount - nonNullCount;
         const nullPercent = totalCount > 0 ? Number(((nullCount / totalCount) * 100).toFixed(1)) : 0;
-        const distinctCount = new Set(nonNull.map((v) => String(v))).size;
+        const isNumericCol = nonNullCount > 0 && allNumeric;
+        const minValue =
+            nonNullCount === 0
+                ? 'NULL'
+                : isNumericCol
+                    ? String(minNum).slice(0, 36)
+                    : (minStr || '').slice(0, 36);
+        const maxValue =
+            nonNullCount === 0
+                ? 'NULL'
+                : isNumericCol
+                    ? String(maxNum).slice(0, 36)
+                    : (maxStr || '').slice(0, 36);
+        const avgNumericValue = isNumericCol ? numSum / nonNullCount : null;
 
-        const nums = nonNull.map((v) => Number(v)).filter((n) => !Number.isNaN(n));
-        const isNumericCol = nums.length > 0 && nums.length === nonNull.length;
-
-        const sortedStrs = nonNull.map((v) => String(v)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-        const minValue = sortedStrs.length > 0 ? sortedStrs[0].slice(0, 36) : 'NULL';
-        const maxValue = sortedStrs.length > 0 ? sortedStrs[sortedStrs.length - 1].slice(0, 36) : 'NULL';
-        const avgNumericValue =
-            isNumericCol && nums.length > 0 ? nums.reduce((acc, n) => acc + n, 0) / nums.length : null;
-
-        const { category, previewNote } = classifyColumnSemanticCategory(col, nonNull);
+        const { category, previewNote } = classifyColumnSemanticCategory(col, sampleNonNull);
 
         return {
             tableName: table.name,
@@ -3905,7 +5199,7 @@ export function profileTableColumns(table: SqliteTableRecord): ColumnProfileStat
             totalCount,
             nullCount,
             nullPercent,
-            distinctCount,
+            distinctCount: distinctSet.size,
             minValue,
             maxValue,
             avgNumericValue,
@@ -4114,6 +5408,56 @@ export function validateDatabaseWorkspace(workspace: SqliteWorkspaceState): {
         });
     }
 
+    // Rule 6: High-Cardinality Unindexed Filter Columns (on tables >= 50 rows)
+    for (const t of workspace.tables) {
+        if (t.rows.length < 50) continue;
+        for (const col of t.columns) {
+            if (col.isPrimaryKey || !/^(email|username|slug|sku|code|status|external_id|uuid)$/i.test(col.name)) continue;
+            const isIndexed = t.indexes.some((idx) => idx.columns[0]?.toLowerCase() === col.name.toLowerCase());
+            if (!isIndexed) {
+                const distinctCount = new Set(t.rows.map((r) => String(r[col.name] ?? ''))).size;
+                if (distinctCount >= Math.min(20, Math.floor(t.rows.length * 0.5))) {
+                    penalty += 6;
+                    const idxName = `idx_${t.name}_${col.name}`;
+                    issues.push({
+                        id: `lint_hc_idx_${t.name}_${col.name}`,
+                        ruleCode: 'SQLITE-006_HIGH_CARDINALITY_UNINDEXED_FILTER',
+                        severity: 'MEDIUM',
+                        targetObject: `${t.name}.${col.name}`,
+                        title: `High-Cardinality Lookup Column "${t.name}.${col.name}" Is Unindexed`,
+                        explanation: `Column "${col.name}" has ${distinctCount} distinct values across ${t.rows.length} rows without a leading B-tree index, forcing full table scans on WHERE lookups.`,
+                        remediationSql: `CREATE INDEX IF NOT EXISTS "${idxName}" ON "${t.name}" ("${col.name}");`,
+                        autoFixable: false,
+                    });
+                }
+            }
+        }
+    }
+
+    // Rule 7: Dynamic Type Affinity Mismatch (text stored in INTEGER/REAL column)
+    for (const t of workspace.tables) {
+        for (const col of t.columns) {
+            if (col.affinity !== 'INTEGER' && col.affinity !== 'REAL') continue;
+            const mismatchedCount = t.rows.filter((r) => {
+                const v = r[col.name];
+                return typeof v === 'string' && v.trim() !== '' && !/^-?\d+(?:\.\d+)?$/.test(v.trim());
+            }).length;
+            if (mismatchedCount > 0) {
+                penalty += 6;
+                issues.push({
+                    id: `lint_type_mismatch_${t.name}_${col.name}`,
+                    ruleCode: 'SQLITE-007_DYNAMIC_TYPE_AFFINITY_MISMATCH',
+                    severity: 'MEDIUM',
+                    targetObject: `${t.name}.${col.name}`,
+                    title: `Type Affinity Mismatch in "${t.name}.${col.name}" (${mismatchedCount} row(s))`,
+                    explanation: `Column "${col.name}" is declared as ${col.rawType} but stores ${mismatchedCount} non-numeric TEXT value(s). Consider enabling STRICT tables or cleaning dirty values.`,
+                    remediationSql: `SELECT * FROM "${t.name}" WHERE typeof("${col.name}") = 'text';`,
+                    autoFixable: false,
+                });
+            }
+        }
+    }
+
     // Rule 8: Unscrubbed PII or Credential Columns
     const piiColumns: string[] = [];
     for (const t of workspace.tables) {
@@ -4142,6 +5486,63 @@ export function validateDatabaseWorkspace(workspace: SqliteWorkspaceState): {
             remediationSql: `-- Click "1-Click Anonymize PII" in Tab 4 or "1-Click Auto-Optimize" to pseudonymize sensitive columns.`,
             autoFixable: true,
         });
+    }
+
+    // Rule 9: Suboptimal Page Size (< 4096) or Legacy Encoding / Uncheckpointed WAL
+    if (
+        workspace.headerInfo.isValidSqlite3Header &&
+        (workspace.headerInfo.pageSize < 4096 || workspace.headerInfo.textEncodingLabel !== 'UTF-8')
+    ) {
+        penalty += 5;
+        issues.push({
+            id: 'lint_suboptimal_header',
+            ruleCode: 'SQLITE-009_SUBOPTIMAL_PAGE_SIZE_OR_LEGACY_JOURNAL',
+            severity: 'MEDIUM',
+            targetObject: `page_size=${workspace.headerInfo.pageSize}, encoding=${workspace.headerInfo.textEncodingLabel}`,
+            title: `Suboptimal Storage Header (${workspace.headerInfo.pageSize}B / ${workspace.headerInfo.textEncodingLabel})`,
+            explanation:
+                'Modern SQLite defaults to 4096-byte pages and UTF-8 encoding for optimal OS page alignment and compact B-tree storage.',
+            remediationSql: 'PRAGMA page_size = 4096; PRAGMA journal_mode = WAL; VACUUM;',
+            autoFixable: true,
+        });
+    } else if (workspace.walSummary && workspace.walSummary.totalFrames > 0) {
+        penalty += 4;
+        issues.push({
+            id: 'lint_wal_pending',
+            ruleCode: 'SQLITE-009_SUBOPTIMAL_PAGE_SIZE_OR_LEGACY_JOURNAL',
+            severity: 'MEDIUM',
+            targetObject: workspace.walSummary.fileName,
+            title: `${workspace.walSummary.totalFrames} Uncheckpointed WAL Frame(s) Attached`,
+            explanation:
+                'Uncheckpointed WAL frames live outside the main .sqlite file. Checkpoint or export the merged .sqlite file before distributing.',
+            remediationSql: 'PRAGMA wal_checkpoint(TRUNCATE);',
+            autoFixable: false,
+        });
+    }
+
+    // Rule 10: Large Inline TEXT / BLOB Causing Overflow Page Chains (> 4,061 bytes)
+    for (const t of workspace.tables) {
+        const overflowCount = t.rows.filter((r) =>
+            Object.values(r).some(
+                (v) =>
+                    (typeof v === 'string' && v.length > 4061) ||
+                    (v instanceof Uint8Array && v.byteLength > 4061)
+            )
+        ).length;
+        if (overflowCount > 0) {
+            penalty += 5;
+            issues.push({
+                id: `lint_large_overflow_${t.name}`,
+                ruleCode: 'SQLITE-010_LARGE_INLINE_TEXT_BLOB_OVERFLOW',
+                severity: 'MEDIUM',
+                targetObject: t.name,
+                title: `${overflowCount} Row(s) Triggering Overflow Pages (>4 KB) in "${t.name}"`,
+                explanation:
+                    'Payloads exceeding 4,061 bytes spill into linked SQLite overflow pages, slowing full table scans. Consider storing large payloads in a companion table.',
+                remediationSql: `-- Inspect oversized rows in "${t.name}" and consider moving large TEXT/BLOB columns to a side table.`,
+                autoFixable: false,
+            });
+        }
     }
 
     // Rule 11: Redundant or Duplicate Secondary Indexes
@@ -4363,7 +5764,7 @@ export function anonymizeDatabasePii(workspace: SqliteWorkspaceState): SqliteWor
             totalFreelistPages: 0,
         },
         recoveredArtifacts: [],
-        piiScrubbedCount: workspace.piiScrubbedCount + Math.max(1, scrubbedCount),
+        piiScrubbedCount: workspace.piiScrubbedCount + scrubbedCount,
     });
 }
 
@@ -4489,7 +5890,7 @@ function formatSqlLiteral(val: SqliteCellValue): string {
     return `'${String(val).replace(/'/g, "''")}'`;
 }
 
-export function compileSqliteDumpSql(workspace: SqliteWorkspaceState): string {
+export function compileSqliteDumpSql(workspace: SqliteWorkspaceState, maxRowsPerTable?: number): string {
     const lines: string[] = [
         `-- ============================================================================`,
         `-- SQLite 3 Full Schema & Data Dump (.sql)`,
@@ -4513,10 +5914,18 @@ export function compileSqliteDumpSql(workspace: SqliteWorkspaceState): string {
                 lines.push(`${idx.sql.replace(/;\s*$/, '')};`);
             }
         }
-        for (const row of t.rows) {
-            const colList = t.columns.map((c) => `"${c.name}"`).join(', ');
-            const valList = t.columns.map((c) => formatSqlLiteral(row[c.name])).join(', ');
-            lines.push(`INSERT INTO "${t.name}" (${colList}) VALUES (${valList});`);
+        if (t.rows.length > 0) {
+            const colNames = t.columns.map((c) => c.name);
+            const colList = colNames.map((c) => `"${c}"`).join(', ');
+            const rowLimit = maxRowsPerTable !== undefined ? Math.min(t.rows.length, maxRowsPerTable) : t.rows.length;
+            for (let rIdx = 0; rIdx < rowLimit; rIdx++) {
+                const row = t.rows[rIdx];
+                const valList = colNames.map((cn) => formatSqlLiteral(row[cn])).join(', ');
+                lines.push(`INSERT INTO "${t.name}" (${colList}) VALUES (${valList});`);
+            }
+            if (rowLimit < t.rows.length) {
+                lines.push(`-- ... ${t.rows.length - rowLimit} additional row(s) omitted from live preview (use Binary .sqlite or CSV/JSON export for full dataset)`);
+            }
         }
         lines.push('');
     }
@@ -4885,14 +6294,6 @@ export function exportDatabaseXlsx(workspace: SqliteWorkspaceState): Uint8Array 
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&apos;');
 
-    const activeTbl =
-        workspace.tables.find((t) => t.name === workspace.activeTableName) || workspace.tables[0];
-    const headers = activeTbl ? activeTbl.columns.map((c) => c.name) : ['Table', 'Rows'];
-    const dataRows = activeTbl
-        ? activeTbl.rows.map((r) => headers.map((h) => sanitizeSpreadsheetFormula(r[h], true)))
-        : workspace.tables.map((t) => [t.name, String(t.rows.length)]);
-
-    const allRows = [headers, ...dataRows];
     const colLetter = (idx: number): string => {
         let s = '';
         let n = idx + 1;
@@ -4904,19 +6305,89 @@ export function exportDatabaseXlsx(workspace: SqliteWorkspaceState): Uint8Array 
         return s;
     };
 
-    const sheetRowsXml = allRows
-        .map((row, rIdx) => {
-            const rowNum = rIdx + 1;
-            const cellsXml = row
-                .map((cellVal, cIdx) => {
+    const sanitizeSheetName = (raw: string, usedNames: Set<string>, fallbackIdx: number): string => {
+        const cleaned = raw.replace(/[\\/*?:[\]]/g, '_').trim().slice(0, 31) || `Sheet_${fallbackIdx}`;
+        let candidate = cleaned;
+        let suffix = 2;
+        while (usedNames.has(candidate.toLowerCase())) {
+            const tag = `_${suffix++}`;
+            candidate = cleaned.slice(0, Math.max(1, 31 - tag.length)) + tag;
+        }
+        usedNames.add(candidate.toLowerCase());
+        return candidate;
+    };
+
+    const tablesToExport =
+        workspace.tables.length > 0
+            ? workspace.tables
+            : [
+                {
+                    name: 'Summary',
+                    columns: [{ name: 'Table' }, { name: 'Rows' }],
+                    rows: [] as Record<string, SqliteCellValue>[],
+                },
+            ];
+
+    const usedSheetNames = new Set<string>();
+    const sheetsMeta: Array<{ name: string; sheetId: number; relId: string; path: string; xml: string }> = [];
+
+    tablesToExport.forEach((tbl, tIdx) => {
+        const sheetName = sanitizeSheetName(tbl.name, usedSheetNames, tIdx + 1);
+        const headers = tbl.columns.map((c) => c.name);
+        const rowXmlParts: string[] = [];
+
+        // Row 1: Styled bold header row
+        const headerCells = headers
+            .map((h, cIdx) => {
+                const ref = `${colLetter(cIdx)}1`;
+                return `<c r="${ref}" t="inlineStr" s="1"><is><t>${xmlEscape(sanitizeSpreadsheetFormula(h, true))}</t></is></c>`;
+            })
+            .join('');
+        rowXmlParts.push(`<row r="1">${headerCells}</row>`);
+
+        // Data rows: native numeric cells for numbers, formula-sanitized inlineStr for text
+        tbl.rows.forEach((rowObj, rIdx) => {
+            const rowNum = rIdx + 2;
+            const cellsXml = headers
+                .map((h, cIdx) => {
                     const ref = `${colLetter(cIdx)}${rowNum}`;
-                    const safeVal = xmlEscape(sanitizeSpreadsheetFormula(cellVal, true));
-                    const styleAttr = rIdx === 0 ? ' s="1"' : '';
-                    return `<c r="${ref}" t="inlineStr"${styleAttr}><is><t>${safeVal}</t></is></c>`;
+                    const rawVal = rowObj[h];
+                    if (rawVal === null || rawVal === undefined) {
+                        return `<c r="${ref}" s="0"/>`;
+                    }
+                    if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+                        return `<c r="${ref}" t="n" s="0"><v>${rawVal}</v></c>`;
+                    }
+                    if (typeof rawVal === 'boolean') {
+                        return `<c r="${ref}" t="b" s="0"><v>${rawVal ? 1 : 0}</v></c>`;
+                    }
+                    const safeStr = xmlEscape(sanitizeSpreadsheetFormula(rawVal, true));
+                    return `<c r="${ref}" t="inlineStr" s="0"><is><t>${safeStr}</t></is></c>`;
                 })
                 .join('');
-            return `<row r="${rowNum}">${cellsXml}</row>`;
-        })
+            rowXmlParts.push(`<row r="${rowNum}">${cellsXml}</row>`);
+        });
+
+        const sheetXml =
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+            `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+            `<sheetData>${rowXmlParts.join('')}</sheetData>` +
+            `</worksheet>`;
+
+        sheetsMeta.push({
+            name: sheetName,
+            sheetId: tIdx + 1,
+            relId: `rId${tIdx + 1}`,
+            path: `xl/worksheets/sheet${tIdx + 1}.xml`,
+            xml: sheetXml,
+        });
+    });
+
+    const sheetOverridesXml = sheetsMeta
+        .map(
+            (s) =>
+                `<Override PartName="/${s.path}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+        )
         .join('');
 
     const contentTypesXml =
@@ -4925,7 +6396,7 @@ export function exportDatabaseXlsx(workspace: SqliteWorkspaceState): Uint8Array 
         `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
         `<Default Extension="xml" ContentType="application/xml"/>` +
         `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
-        `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+        sheetOverridesXml +
         `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
         `</Types>`;
 
@@ -4935,34 +6406,54 @@ export function exportDatabaseXlsx(workspace: SqliteWorkspaceState): Uint8Array 
         `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>` +
         `</Relationships>`;
 
+    const sheetsXmlList = sheetsMeta
+        .map((s) => `<sheet name="${xmlEscape(s.name)}" sheetId="${s.sheetId}" r:id="${s.relId}"/>`)
+        .join('');
+
     const workbookXml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
-        `<sheets><sheet name="SQLite_Export" sheetId="1" r:id="rId1"/></sheets>` +
+        `<sheets>${sheetsXmlList}</sheets>` +
         `</workbook>`;
+
+    const stylesRelId = `rId${sheetsMeta.length + 1}`;
+    const sheetRelsList = sheetsMeta
+        .map(
+            (s) =>
+                `<Relationship Id="${s.relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${s.sheetId}.xml"/>`
+        )
+        .join('');
 
     const workbookRelsXml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
-        `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+        sheetRelsList +
+        `<Relationship Id="${stylesRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
         `</Relationships>`;
 
     const stylesXml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-        `<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>` +
-        `<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
-        `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
+        `<fonts count="2">` +
+        `<font><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>` +
+        `<font><b/><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>` +
+        `</fonts>` +
+        `<fills count="3">` +
+        `<fill><patternFill patternType="none"/></fill>` +
+        `<fill><patternFill patternType="gray125"/></fill>` +
+        `<fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/><bgColor indexed="64"/></patternFill></fill>` +
+        `</fills>` +
+        `<borders count="2">` +
+        `<border><left/><right/><top/><bottom/><diagonal/></border>` +
+        `<border><left/><right/><top/><bottom style="thin"><color rgb="FF94A3B8"/></bottom><diagonal/></border>` +
+        `</borders>` +
         `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-        `<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>` +
+        `<cellXfs count="2">` +
+        `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
+        `<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>` +
+        `</cellXfs>` +
+        `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
         `</styleSheet>`;
-
-    const sheetXml =
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-        `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-        `<sheetData>${sheetRowsXml}</sheetData>` +
-        `</worksheet>`;
 
     const zipEntries: { name: string; data: Uint8Array }[] = [
         { name: '[Content_Types].xml', data: textEncoder.encode(contentTypesXml) },
@@ -4970,7 +6461,7 @@ export function exportDatabaseXlsx(workspace: SqliteWorkspaceState): Uint8Array 
         { name: 'xl/workbook.xml', data: textEncoder.encode(workbookXml) },
         { name: 'xl/_rels/workbook.xml.rels', data: textEncoder.encode(workbookRelsXml) },
         { name: 'xl/styles.xml', data: textEncoder.encode(stylesXml) },
-        { name: 'xl/worksheets/sheet1.xml', data: textEncoder.encode(sheetXml) },
+        ...sheetsMeta.map((s) => ({ name: s.path, data: textEncoder.encode(s.xml) })),
     ];
 
     const localParts: Uint8Array[] = [];
@@ -5052,7 +6543,7 @@ export function exportDatabaseXlsx(workspace: SqliteWorkspaceState): Uint8Array 
 }
 
 export function compileAllDatabaseDeliverables(workspace: SqliteWorkspaceState): CompiledDatabaseDeliverables {
-    const sqliteSqlDump = compileSqliteDumpSql(workspace);
+    const sqliteSqlDump = compileSqliteDumpSql(workspace, 2500);
     const postgresMigrationSql = compilePostgresMigrationSql(workspace);
     const duckdbAnalyticalSql = compileDuckDbAnalyticalSql(workspace);
     const drizzleOrmSchemaTs = compileDrizzleOrmSchemaTs(workspace);
