@@ -277,7 +277,7 @@ export default function ContactPage() {
                 1. Can KivaroTools recover a PDF, SQLite file, or invoice I processed earlier?
               </h3>
               <p className="mt-1">
-                No. Because all 42 tools on KivaroTools execute 100% locally inside your browser&apos;s volatile memory (RAM) with
+                No. Because KivaroTools&apos; client-side file processors, converters, and code utilities execute locally inside your browser&apos;s volatile memory (RAM) with
                 zero server uploads, your files and inputs never touch our servers. Once you close your browser tab, the in-memory
                 buffer is permanently destroyed.
               </p>

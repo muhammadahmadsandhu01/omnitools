@@ -3,18 +3,22 @@ import HomeClient from '@/components/home/HomeClient';
 import { HOME_FAQS } from '@/config/homeFaqs';
 import { SITE_URL, CONTACT_EMAIL, OFFICIAL_SOCIAL_LINKS, DEFAULT_OG_IMAGE } from '@/config/site';
 import { getPublicTools } from '@/config/toolsData';
+import { SALARY_COUNTRIES } from '@/config/salaryCountries';
+
+const TOOL_COUNT = getPublicTools().length;
+const COUNTRY_COUNT = SALARY_COUNTRIES.length;
 
 export const metadata: Metadata = {
   title: 'Free Online Tools — PDF, JSON, Finance & SEO',
   description:
-    'Use 42 free browser tools and 22 country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.',
+    `Use ${TOOL_COUNT} free browser tools and ${COUNTRY_COUNT} country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.`,
   alternates: {
     canonical: SITE_URL,
   },
   openGraph: {
     title: 'Free Online Tools — PDF, JSON, Finance & SEO | KivaroTools',
     description:
-      'Use 42 free browser tools and 22 country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.',
+      `Use ${TOOL_COUNT} free browser tools and ${COUNTRY_COUNT} country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.`,
     url: SITE_URL,
     type: 'website',
     images: [DEFAULT_OG_IMAGE],
@@ -25,7 +29,7 @@ export const metadata: Metadata = {
     creator: '@kivarotools',
     title: 'Free Online Tools — PDF, JSON, Finance & SEO | KivaroTools',
     description:
-      'Use 42 free browser tools and 22 country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.',
+      `Use ${TOOL_COUNT} free browser tools and ${COUNTRY_COUNT} country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.`,
     images: [`${SITE_URL}/og-image.png`],
   },
 };
@@ -59,7 +63,7 @@ export default function HomePage() {
       url: 'https://www.linkedin.com/in/muhammad-ahmad-b81794291/',
     },
     disambiguatingDescription:
-      'KivaroTools (https://kivarotools.com) is an independent, free browser-based utility platform founded by software engineer Muhammad Ahmad, providing 42 developer, financial, PDF, media, and SEO tools plus 22 country salary calculators with zero user registration. KivaroTools operates independently and is not affiliated with Kivaro Tech, Kivaro AI, or Kivaro Home.',
+      `KivaroTools (https://kivarotools.com) is an independent, free browser-based utility platform founded by software engineer Muhammad Ahmad, providing ${TOOL_COUNT} developer, financial, PDF, media, and SEO tools plus ${COUNTRY_COUNT} country salary calculators with zero user registration. KivaroTools operates independently and is not affiliated with Kivaro Tech, Kivaro AI, or Kivaro Home.`,
     logo: {
       '@type': 'ImageObject',
       url: `${SITE_URL}/kivaro-logo-512.png`,

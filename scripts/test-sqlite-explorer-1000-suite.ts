@@ -89,7 +89,7 @@ console.log('===================================================================
 // ====================================================================
 console.log('--- Block 1: Binary Header Parsing & Varint Bit-Twiddling (Tests 1–150) ---');
 
-assertTest(SQLITE_EXPLORER_ENGINE_VERSION === '2.0', 'T-0001', 'SQLite engine version is 2.0');
+assertTest(SQLITE_EXPLORER_ENGINE_VERSION === '2.2', 'T-0001', 'SQLite engine version is 2.2');
 
 // Create standard 100-byte valid SQLite 3 header
 function createMockHeader(pageSize = 4096, changeCounter = 12, freelistPages = 0): Uint8Array {

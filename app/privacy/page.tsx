@@ -13,6 +13,11 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { SITE_URL, CONTACT_EMAIL, OPERATOR_LOCATION, DEFAULT_OG_IMAGE } from '@/config/site';
+import { getPublicTools } from '@/config/toolsData';
+import { SALARY_COUNTRIES } from '@/config/salaryCountries';
+
+const TOOL_COUNT = getPublicTools().length;
+const COUNTRY_COUNT = SALARY_COUNTRIES.length;
 
 export const metadata: Metadata = {
   title: 'Privacy Policy — Zero Upload Browser Tools',
@@ -137,7 +142,7 @@ export default function PrivacyPolicyPage() {
           <p className="mt-4 max-w-3xl text-base leading-7 text-slate-600 sm:text-lg dark:text-slate-300">
             This Privacy Policy describes how KivaroTools (&ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;),
             an independent digital utility website operated from {OPERATOR_LOCATION} and serving
-            a worldwide audience at <strong>{SITE_URL}</strong>, handles information when you visit and use our 42 client-side web applications and 22 country salary calculators.
+            a worldwide audience at <strong>{SITE_URL}</strong>, handles information when you visit and use our {TOOL_COUNT} browser-based web applications and {COUNTRY_COUNT} country salary calculators.
           </p>
         </header>
 

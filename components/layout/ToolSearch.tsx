@@ -15,6 +15,7 @@ import { categories, tools } from '@/config/toolsData';
 import { SALARY_COUNTRIES } from '@/config/salaryCountries';
 
 const RECENT_STORAGE_KEY = 'kivarotools_recent_tools_v1';
+const PUBLISHED_TOOL_COUNT = tools.filter((tool) => tool.status === 'published' && !tool.hidden).length;
 
 function recordRecentTool(href: string, name: string) {
   try {
@@ -247,7 +248,7 @@ export default function ToolSearch({
             if (query.trim()) setIsOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search 42 tools & 22 countries..."
+          placeholder={`Search ${PUBLISHED_TOOL_COUNT} tools & ${SALARY_COUNTRIES.length} countries...`}
           autoComplete="off"
           spellCheck={false}
           role="combobox"

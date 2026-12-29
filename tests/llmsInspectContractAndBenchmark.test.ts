@@ -38,7 +38,7 @@ describe('D2 — Fail-Closed In-Isolate Rate Limiter & Client IP Resolution', ()
 
   it('ignores x-forwarded-for in production when cf-connecting-ip is absent', () => {
     const prevEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
     try {
       const req = new NextRequest('https://kivarotools.com/api/llms-inspect', {
         method: 'POST',
@@ -46,7 +46,7 @@ describe('D2 — Fail-Closed In-Isolate Rate Limiter & Client IP Resolution', ()
       });
       expect(resolveClientIp(req)).toBe('unknown-edge-client');
     } finally {
-      process.env.NODE_ENV = prevEnv;
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
     }
   });
 });

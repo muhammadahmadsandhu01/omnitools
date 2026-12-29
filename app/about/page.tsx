@@ -13,20 +13,25 @@ import {
   BookOpen,
   Scale,
 } from 'lucide-react';
-import { categories } from '@/config/toolsData';
+import { categories, getPublicTools } from '@/config/toolsData';
+import { SALARY_COUNTRIES } from '@/config/salaryCountries';
+
+const TOOL_COUNT = getPublicTools().length;
+const COUNTRY_COUNT = SALARY_COUNTRIES.length;
+const TOTAL_TOOL_COUNT = TOOL_COUNT + COUNTRY_COUNT;
 import { SITE_URL, CONTACT_EMAIL, OPERATOR_LOCATION, OFFICIAL_SOCIAL_LINKS, DEFAULT_OG_IMAGE } from '@/config/site';
 
 export const metadata: Metadata = {
   title: 'About KivaroTools — Privacy & Architecture',
   description:
-    'Learn how KivaroTools builds 42 free client-side browser utilities and 22 country salary calculators with Web Workers, WebAssembly, and zero server uploads.',
+    `Learn how KivaroTools builds ${TOOL_COUNT} free client-side browser utilities and ${COUNTRY_COUNT} country salary calculators with Web Workers, WebAssembly, and zero server uploads.`,
   alternates: {
     canonical: `${SITE_URL}/about`,
   },
   openGraph: {
     title: 'About KivaroTools — Privacy & Architecture | KivaroTools',
     description:
-      'Learn how KivaroTools builds 42 free client-side browser utilities and 22 country salary calculators with Web Workers, WebAssembly, and zero server uploads.',
+      `Learn how KivaroTools builds ${TOOL_COUNT} free client-side browser utilities and ${COUNTRY_COUNT} country salary calculators with Web Workers, WebAssembly, and zero server uploads.`,
     url: `${SITE_URL}/about`,
     type: 'website',
     images: [DEFAULT_OG_IMAGE],
@@ -37,7 +42,7 @@ export const metadata: Metadata = {
     creator: '@kivarotools',
     title: 'About KivaroTools — Privacy & Architecture | KivaroTools',
     description:
-      'Learn how KivaroTools builds 42 free client-side browser utilities and 22 country salary calculators with Web Workers, WebAssembly, and zero server uploads.',
+      `Learn how KivaroTools builds ${TOOL_COUNT} free client-side browser utilities and ${COUNTRY_COUNT} country salary calculators with Web Workers, WebAssembly, and zero server uploads.`,
     images: [`${SITE_URL}/og-image.png`],
   },
 };
@@ -50,7 +55,7 @@ export default function AboutPage() {
     name: 'About KivaroTools',
     url: `${SITE_URL}/about`,
     description:
-      'Overview of KivaroTools client-side software architecture, editorial & mathematical accuracy verification standards, and privacy model across 42 browser tools and 22 country tax calculators.',
+      `Overview of KivaroTools client-side software architecture, editorial & mathematical accuracy verification standards, and privacy model across ${TOOL_COUNT} browser tools and ${COUNTRY_COUNT} country tax calculators.`,
     mainEntity: {
       '@type': 'Organization',
       '@id': `${SITE_URL}/#organization`,
@@ -65,7 +70,7 @@ export default function AboutPage() {
         url: 'https://www.linkedin.com/in/muhammad-ahmad-b81794291/',
       },
       disambiguatingDescription:
-        'KivaroTools (https://kivarotools.com) is an independent, 100% free browser-based utility platform founded by software engineer Muhammad Ahmad, providing 42 client-side developer, financial, PDF, image, and SEO tools plus 22 statutory country salary calculators (64 specialized tools total) with zero user registration, zero login forms, and zero credential collection. KivaroTools operates independently and is not affiliated with Kivaro Tech (kivarotech.com), Kivaro AI (kivaroai.com), or Kivaro Home.',
+        `KivaroTools (https://kivarotools.com) is an independent, 100% free browser-based utility platform founded by software engineer Muhammad Ahmad, providing ${TOOL_COUNT} client-side developer, financial, PDF, image, and SEO tools plus ${COUNTRY_COUNT} statutory country salary calculators (${TOTAL_TOOL_COUNT} specialized tools total) with zero user registration, zero login forms, and zero credential collection. KivaroTools operates independently and is not affiliated with Kivaro Tech (kivarotech.com), Kivaro AI (kivaroai.com), or Kivaro Home.`,
       logo: {
         '@type': 'ImageObject',
         url: `${SITE_URL}/kivaro-logo-512.png`,
@@ -136,8 +141,8 @@ export default function AboutPage() {
           </h1>
 
           <p className="mt-4 max-w-3xl text-base leading-7 text-slate-600 sm:text-lg dark:text-slate-300">
-            KivaroTools provides <strong>42 free, enterprise-grade browser-based utilities</strong> and{' '}
-            <strong>22 statutory country salary calculators</strong> (64 specialized tools in total) for software engineers,
+            KivaroTools provides <strong>{TOOL_COUNT} free, enterprise-grade browser-based utilities</strong> and{' '}
+            <strong>{COUNTRY_COUNT} statutory country salary calculators</strong> ({TOTAL_TOOL_COUNT} specialized tools in total) for software engineers,
             financial planners, legal operations teams, creators, and businesses worldwide. We believe essential computational
             tools should be fast, deterministic, and private—without registration walls, watermarks, or server data uploads.
           </p>
@@ -256,7 +261,7 @@ export default function AboutPage() {
           <div className="flex items-center gap-2">
             <Layers className="h-5 w-5 text-blue-600" />
             <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Tool Catalogue (5 Core Suites • 64 Specialized Utilities)
+              Tool Catalogue (5 Core Suites • {TOTAL_TOOL_COUNT} Specialized Utilities)
             </h2>
           </div>
 
@@ -306,7 +311,7 @@ export default function AboutPage() {
               href="/"
               className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
             >
-              <span>Explore All 42 Tools</span>
+              <span>Explore All {TOOL_COUNT} Tools</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
