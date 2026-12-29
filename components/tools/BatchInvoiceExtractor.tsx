@@ -178,7 +178,7 @@ async function extractTextFromUploadedFile(
             throw new Error('Browser PDF.js engine failed to load.');
         }
         const buf = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf), useSystemFonts: true }).promise;
+        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, isEvalSupported: false }).promise;
         try {
             const pageTexts: string[] = [];
             const maxPages = Math.min(pdf.numPages, MAX_DIGITAL_PDF_PAGES);

@@ -33,7 +33,7 @@ declare global {
   interface Window {
     pdfjsLib?: {
       GlobalWorkerOptions: { workerSrc: string };
-      getDocument: (params: { data: Uint8Array; useSystemFonts?: boolean }) => {
+      getDocument: (params: { data: Uint8Array; useSystemFonts?: boolean; isEvalSupported?: boolean }) => {
         promise: Promise<PdfJsDocument>;
       };
     };
@@ -354,7 +354,7 @@ export async function extractPdfPages(
   const pdfjs = await loadBrowserPdfJs();
   if (pdfjs) {
     try {
-      const loadingTask = pdfjs.getDocument({ data: pdfBytes.slice(), useSystemFonts: true });
+      const loadingTask = pdfjs.getDocument({ data: pdfBytes.slice(), useSystemFonts: true, isEvalSupported: false });
       const doc = await loadingTask.promise;
       const total = doc.numPages;
       const pagesToRead =
@@ -432,7 +432,7 @@ export async function renderPdfPageToDataUrl(
   const pdfjs = await loadBrowserPdfJs();
   if (pdfjs && typeof document !== 'undefined') {
     try {
-      const loadingTask = pdfjs.getDocument({ data: pdfBytes.slice(), useSystemFonts: true });
+      const loadingTask = pdfjs.getDocument({ data: pdfBytes.slice(), useSystemFonts: true, isEvalSupported: false });
       const doc = await loadingTask.promise;
       const page = await doc.getPage(pageNumberOneBased);
       const viewport = page.getViewport({ scale });

@@ -755,6 +755,7 @@ export async function extractPdfPagesForBankStatement(
                 data: pdfBytes.slice(),
                 password: password || undefined,
                 useSystemFonts: true,
+                isEvalSupported: false,
             });
 
             const doc = await loadingTask.promise;
@@ -979,6 +980,7 @@ export async function runLocalWasmOcrOnScannedPages(
         data: pdfBytes.slice(),
         password: options.password || undefined,
         useSystemFonts: true,
+        isEvalSupported: false,
     });
 
     let doc: Awaited<typeof loadingTask.promise> | null = null;

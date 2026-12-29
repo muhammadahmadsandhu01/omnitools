@@ -214,7 +214,7 @@ export interface PdfJsDocumentProxy {
 }
 
 export interface PdfJsModuleLike {
-    getDocument: (src: { data: Uint8Array; useSystemFonts?: boolean }) => {
+    getDocument: (src: { data: Uint8Array; useSystemFonts?: boolean; isEvalSupported?: boolean }) => {
         promise: Promise<PdfJsDocumentProxy>;
     };
 }
@@ -534,7 +534,7 @@ export async function parsePdfWithPdfJs(
     const pdfCopy = new Uint8Array(bytes.byteLength);
     pdfCopy.set(bytes);
 
-    const doc = await pdfjsLib.getDocument({ data: pdfCopy, useSystemFonts: true }).promise;
+    const doc = await pdfjsLib.getDocument({ data: pdfCopy, useSystemFonts: true, isEvalSupported: false }).promise;
     const warnings: string[] = [];
     const totalPages = Math.min(doc.numPages, MAX_PDF_PAGES);
     if (doc.numPages > MAX_PDF_PAGES) {
