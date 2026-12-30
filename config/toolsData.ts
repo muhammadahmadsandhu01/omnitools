@@ -1510,6 +1510,9 @@ export const tools: Tool[] = [
       'Create zero-bias CSPRNG passwords, multi-word passphrases, Hex/Base64URL developer secrets, HMAC digests, and 1 GB streaming file checksums locally in your browser.',
     isPopular: true,
     status: 'published',
+    processingMode: 'hybrid',
+    processingNotice:
+      'Password, passphrase, API secret, and hash generation run in your browser via Web Crypto. The optional Have I Been Pwned breach check sends only a 5-character SHA-1 hash prefix (k-anonymity) over the network.',
     seoTitle: "Random Password & Passphrase Generator",
     seoDescription:
       "Generate cryptographically secure random passwords, EFF Diceware passphrases, API secrets, and SHA-256 hashes locally in your browser with breach checks.",

@@ -1,17 +1,6 @@
 import type { Metadata } from 'next';
-import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
+import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import Link from 'next/link';
-import {
-  Calculator,
-  Code2,
-  FileText,
-  Image as ImageIcon,
-  Info,
-  Mail,
-  Scale,
-  Search,
-  ShieldCheck,
-} from 'lucide-react';
 
 import './globals.css';
 
@@ -22,25 +11,18 @@ import { KtMonogram } from '@/components/brand/KivaroLogo';
 import { getPublicTools } from '@/config/toolsData';
 import { SALARY_COUNTRIES } from '@/config/salaryCountries';
 
-const inter = Inter({
+const ibmPlexSans = IBM_Plex_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+  variable: '--font-ibm-plex-sans',
+});
+
+const ibmPlexMono = IBM_Plex_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '600'],
   display: 'swap',
-  variable: '--font-inter',
-});
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['600', '700', '800'],
-  display: 'swap',
-  variable: '--font-jakarta',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  display: 'swap',
-  variable: '--font-jetbrains',
+  variable: '--font-ibm-plex-mono',
 });
 
 const adsenseId = process.env.NEXT_PUBLIC_ADSENSE_ID;
@@ -61,42 +43,6 @@ export const metadata: Metadata = {
   description: SITE_META_DESCRIPTION,
 
   applicationName: 'KivaroTools',
-
-  keywords: [
-    'online tools',
-    'free web tools',
-    'developer tools',
-    'financial calculators',
-    'salary calculator take home pay',
-    'mortgage calculator PITI PMI',
-    'loan EMI calculator',
-    'compound interest calculator',
-    'SIP calculator',
-    'JSON formatter validator',
-    'JSON to CSV Excel converter',
-    'SQL formatter linter',
-    'Regex tester debugger',
-    'SVG optimizer',
-    'PDF merge split',
-    'image to PDF converter',
-    'image compressor 20kb 50kb',
-    'WebP to JPG PNG converter',
-    'QR code generator with logo',
-    'word counter readability grammar checker',
-    'text case converter',
-    'meta tag open graph generator',
-    'llms.txt generator',
-    'ai crawler robots.txt generator',
-    'llms-full.txt generator',
-    'llms.txt & ai crawler generator',
-    'har file analyzer',
-    'har file analyzer and viewer online free',
-    'har file scrubber',
-    'pdf scrubber',
-    'parquet, avro & feather viewer',
-    'parquet, avro & feather inspector',
-    'parquet, avro & feather converter',
-  ],
 
   authors: [
     {
@@ -178,29 +124,22 @@ export const metadata: Metadata = {
 };
 
 const footerCategories = [
-  { id: 'document', name: 'Document & PDF', href: '/document', icon: FileText },
-  { id: 'developer', name: 'Developer Tools', href: '/developer', icon: Code2 },
-  { id: 'finance', name: 'Finance & Tax', href: '/finance', icon: Calculator },
-  { id: 'media', name: 'Media & Images', href: '/media', icon: ImageIcon },
-  { id: 'seo', name: 'SEO & Text', href: '/seo', icon: Search },
+  { id: 'document', name: 'Document & PDF', href: '/document' },
+  { id: 'developer', name: 'Developer', href: '/developer' },
+  { id: 'finance', name: 'Finance', href: '/finance' },
+  { id: 'media', name: 'Media', href: '/media' },
+  { id: 'seo', name: 'SEO & Text', href: '/seo' },
 ] as const;
 
-const featuredFooterTools = [
+const footerTools = [
   { name: 'Compress PDF', href: '/document/compress-pdf' },
   { name: 'PDF Merge & Split', href: '/document/pdf-merge-split' },
   { name: 'PDF PII Scrubber', href: '/document/pdf-scrubber' },
-  { name: 'PDF Sign & Bates Stamper', href: '/document/pdf-signer-bates-stamper' },
   { name: 'SQLite & DuckDB Studio', href: '/developer/sqlite-viewer' },
-  { name: 'Parquet, Avro & Feather', href: '/developer/parquet-viewer' },
   { name: 'JSON Formatter & Tree', href: '/developer/json-formatter' },
-  { name: 'HAR Analyzer & Sanitizer', href: '/developer/har-analyzer' },
-  { name: 'JWT, PASETO & SAML Debugger', href: '/developer/jwt-debugger' },
   { name: 'Global Salary Calculator', href: '/finance/salary-calculator' },
-  { name: 'Mortgage Calculator', href: '/finance/mortgage-calculator' },
-  { name: 'PDF Invoice Generator', href: '/finance/invoice-generator' },
   { name: 'HEIC & AVIF Converter', href: '/media/heic-to-jpg' },
-  { name: 'llms.txt & AI Robots Studio', href: '/seo/llms-txt-generator' },
-];
+] as const;
 
 function GitHubIcon({ className }: { className?: string }) {
   return (
@@ -256,38 +195,28 @@ const officialSocialLinks = [
 
 function SiteFooter() {
   return (
-    <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)]">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+    <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)]">
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
         <h2 className="sr-only">Site Footer Navigation</h2>
 
         <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-12">
-          {/* Brand & Privacy Architecture */}
+          {/* Brand */}
           <div className="lg:col-span-5">
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              className="inline-flex min-h-[44px] items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
               <KtMonogram className="h-8 w-8 shrink-0" />
-              <span className="font-display text-xl font-extrabold tracking-tight">
+              <span className="font-sans text-xl font-bold tracking-tight">
                 <span className="text-[var(--ink-primary)]">Kivaro</span>
                 <span className="text-[var(--accent-primary)]">Tools</span>
               </span>
             </Link>
 
-            <p className="mt-2 font-mono text-[11px] font-medium uppercase tracking-widest text-[var(--ink-muted)]">
-              PRIVATE BY DESIGN · BROWSER-LOCAL WEB UTILITIES
+            <p className="mt-3 max-w-sm text-sm leading-6 text-[var(--ink-secondary)]">
+              File conversions and calculations run locally in your browser; a few tools send only
+              the URL or query you enter.
             </p>
-
-            <p className="mt-3 max-w-md text-sm leading-6 text-[var(--ink-secondary)]">
-              Free online tools for software engineers, financial planners, creators, and global
-              businesses. File conversions and calculations run locally in your browser; a few tools
-              send only the URL or query you enter.
-            </p>
-
-            <div className="mt-4 inline-flex items-center gap-2 rounded-lg border border-[var(--signal-local-border)] bg-[var(--signal-local-bg)] px-3 py-1.5 font-mono text-xs font-medium text-[var(--signal-local-ink)]">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Browser-local processing · Optional live URL fetches where noted</span>
-            </div>
 
             <div className="mt-5 flex flex-wrap items-center gap-2">
               {officialSocialLinks.map((item) => {
@@ -299,7 +228,7 @@ function SiteFooter() {
                     target="_blank"
                     rel="me noopener noreferrer"
                     aria-label={item.ariaLabel}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--accent-border)] hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{item.name}</span>
@@ -311,40 +240,30 @@ function SiteFooter() {
 
           {/* Categories */}
           <div className="lg:col-span-2">
-            <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Hubs
-            </h3>
-            <ul className="mt-4 space-y-2.5">
-              {footerCategories.map((category) => {
-                const Icon = category.icon;
-                const count = PUBLIC_TOOLS.filter((t) => t.categoryId === category.id).length;
-                return (
-                  <li key={category.href}>
-                    <Link
-                      href={category.href}
-                      className="group inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
-                    >
-                      <Icon className="h-4 w-4 shrink-0 text-[var(--ink-muted)] transition-colors group-hover:text-[var(--accent-primary)]" aria-hidden="true" />
-                      <span>{category.name}</span>
-                      <span className="font-mono text-[11px] text-[var(--ink-muted)]">{count}</span>
-                    </Link>
-                  </li>
-                );
-              })}
+            <h3 className="text-xs font-semibold text-[var(--ink-primary)]">Categories</h3>
+            <ul className="mt-3 space-y-2">
+              {footerCategories.map((category) => (
+                <li key={category.href}>
+                  <Link
+                    href={category.href}
+                    className="text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
+                  >
+                    {category.name}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </div>
 
-          {/* Popular Tools (2 compact sub-columns on desktop) */}
+          {/* Featured Tools (7) */}
           <div className="lg:col-span-3">
-            <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Popular Tools
-            </h3>
-            <ul className="mt-4 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-1">
-              {featuredFooterTools.map((item) => (
+            <h3 className="text-xs font-semibold text-[var(--ink-primary)]">Popular Tools</h3>
+            <ul className="mt-3 space-y-2">
+              {footerTools.map((item) => (
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    className="text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
+                    className="text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
                   >
                     {item.name}
                   </Link>
@@ -355,51 +274,30 @@ function SiteFooter() {
 
           {/* Company & Legal */}
           <div className="lg:col-span-2">
-            <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Company
-            </h3>
-            <ul className="mt-4 space-y-2.5">
+            <h3 className="text-xs font-semibold text-[var(--ink-primary)]">Company</h3>
+            <ul className="mt-3 space-y-2">
               <li>
-                <Link
-                  href="/about"
-                  className="group inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
-                >
-                  <Info className="h-4 w-4 text-[var(--ink-muted)] group-hover:text-[var(--accent-primary)]" aria-hidden="true" />
+                <Link href="/about" className="text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)]">
                   About
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/contact"
-                  className="group inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
-                >
-                  <Mail className="h-4 w-4 text-[var(--ink-muted)] group-hover:text-[var(--accent-primary)]" aria-hidden="true" />
+                <Link href="/contact" className="text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)]">
                   Contact
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/privacy"
-                  className="group inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
-                >
-                  <ShieldCheck className="h-4 w-4 text-[var(--ink-muted)] group-hover:text-[var(--accent-primary)]" aria-hidden="true" />
+                <Link href="/privacy" className="text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)]">
                   Privacy Policy
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/terms"
-                  className="group inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
-                >
-                  <Scale className="h-4 w-4 text-[var(--ink-muted)] group-hover:text-[var(--accent-primary)]" aria-hidden="true" />
+                <Link href="/terms" className="text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)]">
                   Terms of Service
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/llms.txt"
-                  className="inline-flex items-center gap-2 font-mono text-xs text-[var(--ink-muted)] transition-colors hover:text-[var(--accent-primary)] motion-reduce:transition-none"
-                >
+                <Link href="/llms.txt" className="font-mono text-xs text-[var(--ink-muted)] transition-colors hover:text-[var(--accent-primary)]">
                   /llms.txt
                 </Link>
               </li>
@@ -407,9 +305,7 @@ function SiteFooter() {
           </div>
         </div>
 
-        <div className="my-8 border-t border-[var(--border-subtle)]" />
-
-        <div className="flex flex-col gap-3 text-xs text-[var(--ink-muted)] sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-10 flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-6 text-xs text-[var(--ink-muted)] sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} KivaroTools. All rights reserved.</p>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
             <Link href="/about" className="transition-colors hover:text-[var(--accent-primary)]">About</Link>
@@ -432,7 +328,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+      className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}
     >
       <head>
         {/* Google tag (gtag.js) */}
@@ -462,7 +358,7 @@ gtag('config', 'G-263WZKH2LL');`,
           />
         )}
       </head>
-      <body className="min-h-screen bg-[var(--surface-canvas)] font-sans text-[var(--ink-primary)] antialiased transition-colors duration-200">
+      <body className="min-h-screen bg-[var(--surface-canvas)] font-sans text-[var(--ink-primary)] antialiased">
         <ThemeProvider>
           <div className="flex min-h-screen flex-col">
             <Navbar />

@@ -56,25 +56,23 @@ export default function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-[var(--border-subtle)] bg-[var(--surface-card)]/92 backdrop-blur-md">
+    <header className="sticky top-0 z-50 w-full border-b border-[var(--border-subtle)] bg-[var(--surface-canvas)]/95 backdrop-blur-sm">
       <nav
         aria-label="Main navigation"
-        className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8"
+        className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8"
       >
-        {/* Brand */}
         <Link
           href="/"
           aria-label="KivaroTools home"
-          className="group flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          className="flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         >
-          <KtMonogram className="h-8 w-8 shrink-0 transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none" />
-          <span className="font-display text-xl font-extrabold tracking-tight sm:text-[22px]">
+          <KtMonogram className="h-8 w-8 shrink-0" />
+          <span className="font-sans text-xl font-bold tracking-tight">
             <span className="text-[var(--ink-primary)]">Kivaro</span>
             <span className="text-[var(--accent-primary)]">Tools</span>
           </span>
         </Link>
 
-        {/* Desktop Hub Links */}
         <div className="hidden items-center gap-1 lg:flex">
           {visibleCategories.map((category) => {
             const href = `/${category.id}`;
@@ -84,7 +82,7 @@ export default function Navbar() {
                 key={category.id}
                 href={href}
                 aria-current={isActive ? 'page' : undefined}
-                className={`inline-flex min-h-[40px] items-center rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none ${
+                className={`inline-flex min-h-[40px] items-center rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none ${
                   isActive
                     ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-primary)]'
                     : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)]'
@@ -96,19 +94,17 @@ export default function Navbar() {
           })}
         </div>
 
-        {/* Desktop Search */}
-        <div className="hidden w-full max-w-xs md:block lg:max-w-[300px]">
-          <ToolSearch />
+        <div className="hidden w-full max-w-xs md:block lg:max-w-[260px]">
+          <ToolSearch size="sm" enableShortcut />
         </div>
 
-        {/* Utility Controls (44x44px touch targets) */}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            onClick={() => setMobileSearchOpen((current) => !current)}
+            onClick={() => setMobileSearchOpen((c) => !c)}
             aria-label={mobileSearchOpen ? 'Close search' : 'Search tools'}
             aria-expanded={mobileSearchOpen}
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none md:hidden"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] md:hidden"
           >
             {mobileSearchOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -123,7 +119,7 @@ export default function Navbar() {
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
               {theme === 'dark' ? (
                 <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -137,10 +133,10 @@ export default function Navbar() {
 
           <button
             type="button"
-            onClick={() => setMobileMenuOpen((current) => !current)}
+            onClick={() => setMobileMenuOpen((c) => !c)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none lg:hidden"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] lg:hidden"
           >
             {mobileMenuOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -151,34 +147,25 @@ export default function Navbar() {
         </div>
       </nav>
 
-      {/* Mobile Search Panel */}
       {mobileSearchOpen && (
-        <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3 md:hidden">
-          <ToolSearch onNavigate={() => setMobileSearchOpen(false)} />
+        <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-3 md:hidden">
+          <ToolSearch size="sm" onNavigate={() => setMobileSearchOpen(false)} />
         </div>
       )}
 
-      {/* Mobile / Tablet Category Drawer */}
       {mobileMenuOpen && (
-        <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-4 lg:hidden">
-          <div className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Tool Hubs
-          </div>
+        <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-3 lg:hidden">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {visibleCategories.map((category) => {
-              const Icon = category.icon;
-              return (
-                <Link
-                  key={category.id}
-                  href={`/${category.id}`}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2.5 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
-                >
-                  <Icon className={`h-4 w-4 shrink-0 ${category.color}`} aria-hidden="true" />
-                  <span className="truncate">{DESKTOP_SHORT_LABELS[category.id] || category.name}</span>
-                </Link>
-              );
-            })}
+            {visibleCategories.map((category) => (
+              <Link
+                key={category.id}
+                href={`/${category.id}`}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-[44px] items-center rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+              >
+                {DESKTOP_SHORT_LABELS[category.id] || category.name}
+              </Link>
+            ))}
           </div>
         </div>
       )}

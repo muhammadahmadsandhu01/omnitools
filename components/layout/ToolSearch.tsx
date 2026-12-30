@@ -2,48 +2,48 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Search, ArrowRight, X } from 'lucide-react';
+import { ArrowRight, Search, X } from 'lucide-react';
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
 } from 'react';
 
-import { categories, tools } from '@/config/toolsData';
+import { categories, getPublicTools, type Tool } from '@/config/toolsData';
 import { SALARY_COUNTRIES } from '@/config/salaryCountries';
-import { getToolShortName, isHybridTool } from '@/config/toolPresentation';
-
-const RECENT_STORAGE_KEY = 'kivarotools_recent_tools_v1';
-const PUBLISHED_TOOL_COUNT = tools.filter((tool) => tool.status === 'published' && !tool.hidden).length;
-
-function recordRecentTool(href: string, name: string) {
-  try {
-    const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
-    const prev = raw ? JSON.parse(raw) : [];
-    const list = Array.isArray(prev)
-      ? prev.filter((item: { href?: string }) => item && item.href !== href)
-      : [];
-    window.localStorage.setItem(
-      RECENT_STORAGE_KEY,
-      JSON.stringify([{ href, name }, ...list].slice(0, 5))
-    );
-  } catch {
-    // Ignore storage errors in private browsing
-  }
-}
+import { getToolShortName, getToolSummary, isHybridTool } from '@/config/toolPresentation';
 
 interface ToolSearchProps {
   className?: string;
   onNavigate?: () => void;
+  size?: 'sm' | 'lg';
+  enableShortcut?: boolean;
+  placeholder?: string;
 }
+
+interface SearchItem {
+  id: string;
+  href: string;
+  label: string;
+  sublabel: string;
+  network: boolean;
+  score: number;
+}
+
+const PUBLISHED_TOOLS = getPublicTools();
 
 export default function ToolSearch({
   className = '',
   onNavigate,
+  size = 'sm',
+  enableShortcut = false,
+  placeholder,
 }: ToolSearchProps) {
   const router = useRouter();
+  const listId = useId();
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -51,105 +51,86 @@ export default function ToolSearch({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const normalizedQuery = query.trim().toLowerCase();
-
-  // Global Ctrl+K / Cmd+K shortcut to focus search
   useEffect(() => {
-    function handleGlobalKeyDown(event: globalThis.KeyboardEvent) {
+    if (!enableShortcut) return;
+    function handleShortcut(event: globalThis.KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         inputRef.current?.focus();
         inputRef.current?.select();
-        setIsOpen(true);
       }
     }
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [enableShortcut]);
 
-    document.addEventListener('keydown', handleGlobalKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleGlobalKeyDown);
-    };
-  }, []);
+  const normalizedQuery = query.trim().toLowerCase();
 
-  const results = useMemo(() => {
+  const results = useMemo<SearchItem[]>(() => {
     if (!normalizedQuery) return [];
+    const tokens = normalizedQuery.split(/\s+/).filter((t) => t.length >= 2);
 
-    const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
-    const financeCategory = categories.find((item) => item.id === 'finance');
+    const toolMatches: SearchItem[] = PUBLISHED_TOOLS.map((tool: Tool) => {
+      const category = categories.find((c) => c.id === tool.categoryId);
+      const shortName = getToolShortName(tool);
+      const summary = getToolSummary(tool);
+      const nameL = tool.name.toLowerCase();
+      const shortL = shortName.toLowerCase();
+      const slugL = tool.slug.toLowerCase();
+      const descL = `${summary} ${tool.description}`.toLowerCase();
+      const kwL = (tool.keywords || []).join(' ').toLowerCase();
 
-    const countryMatches = SALARY_COUNTRIES.map((c) => {
-      const name = c.searchName.toLowerCase();
-      const kw = c.searchKeywords.toLowerCase();
       let score = 0;
-      if (name.includes(normalizedQuery)) score += 55;
-      if (kw.includes(normalizedQuery)) score += 35;
-      if (queryTokens.length > 1) {
-        const combined = `${name} ${kw} salary calculator take home pay`;
-        const matched = queryTokens.filter((t) => combined.includes(t));
-        if (matched.length === queryTokens.length) score += 50;
+      if (shortL === normalizedQuery || slugL === normalizedQuery) score += 120;
+      else if (shortL.startsWith(normalizedQuery) || nameL.startsWith(normalizedQuery)) score += 90;
+      else if (shortL.includes(normalizedQuery) || nameL.includes(normalizedQuery)) score += 65;
+      if (slugL.includes(normalizedQuery)) score += 50;
+      if (kwL.includes(normalizedQuery)) score += 35;
+      if (descL.includes(normalizedQuery)) score += 20;
+
+      if (tokens.length > 1) {
+        const hay = `${shortL} ${nameL} ${slugL} ${kwL} ${descL}`;
+        const hits = tokens.filter((t) => hay.includes(t)).length;
+        if (hits === tokens.length) score += 45;
+        else if (hits > 0) score += hits * 8;
       }
+
       return {
-        tool: {
-          id: `country-${c.slug}`,
-          name: c.searchName,
-          slug: `salary-calculator/${c.slug}`,
-          categoryId: 'finance' as const,
-          description: 'Dedicated statutory tax & net take-home pay calculator',
-          status: 'published' as const,
-        },
-        category: financeCategory,
+        id: tool.id,
+        href: `/${tool.categoryId}/${tool.slug}`,
+        label: shortName,
+        sublabel: category?.name ?? 'Tool',
+        network: isHybridTool(tool),
         score,
       };
     }).filter((item) => item.score > 0);
 
-    const toolMatches = tools
-      .filter((tool) => tool.status === 'published' && !tool.hidden)
-      .map((tool) => {
-        const category = categories.find(
-          (item) => item.id === tool.categoryId
-        );
-
-        const name = tool.name.toLowerCase();
-        const slug = tool.slug.toLowerCase();
-        const description = tool.description.toLowerCase();
-        const seoTitle = (tool.seoTitle || '').toLowerCase();
-        const categoryName = category?.name.toLowerCase() ?? '';
-        const keywordsJoined = (tool.keywords || []).join(' ').toLowerCase();
-        const featuresJoined = (tool.featureList || []).join(' ').toLowerCase();
-
-        let score = 0;
-
-        if (name === normalizedQuery || slug === normalizedQuery) score += 120;
-        if (name.startsWith(normalizedQuery) || slug.startsWith(normalizedQuery)) score += 70;
-        if (name.includes(normalizedQuery)) score += 45;
-        if (seoTitle.includes(normalizedQuery)) score += 30;
-        if (keywordsJoined.includes(normalizedQuery)) score += 35;
-        if (categoryName.includes(normalizedQuery)) score += 20;
-        if (description.includes(normalizedQuery)) score += 15;
-        if (featuresJoined.includes(normalizedQuery)) score += 10;
-
-        if (queryTokens.length > 1) {
-          const combined = `${name} ${slug} ${seoTitle} ${keywordsJoined} ${description} ${featuresJoined}`;
-          const matchedTokens = queryTokens.filter((tok) => combined.includes(tok));
-          if (matchedTokens.length === queryTokens.length) {
-            score += 40;
-          } else if (matchedTokens.length > 0) {
-            score += matchedTokens.length * 8;
-          }
-        }
-
-        return {
-          tool,
-          category,
-          score,
-        };
-      })
-      .filter((item) => item.score > 0);
+    const countryMatches: SearchItem[] = SALARY_COUNTRIES.map((country) => {
+      const cName = country.name.toLowerCase();
+      const cSlug = country.slug.toLowerCase();
+      const cCurr = country.currency.toLowerCase();
+      let score = 0;
+      if (cName === normalizedQuery || cSlug === normalizedQuery) score += 110;
+      else if (cName.includes(normalizedQuery) || cCurr === normalizedQuery) score += 60;
+      else if (
+        tokens.length > 1 &&
+        tokens.some((t) => cName.includes(t) || cCurr.includes(t)) &&
+        tokens.some((t) => ['salary', 'tax', 'pay', 'income', 'take'].includes(t))
+      ) {
+        score += 55;
+      }
+      return {
+        id: `salary-${country.slug}`,
+        href: `/finance/salary-calculator/${country.slug}`,
+        label: `${country.name} Salary Calculator`,
+        sublabel: `Finance · ${country.currency}`,
+        network: false,
+        score,
+      };
+    }).filter((item) => item.score > 0);
 
     return [...toolMatches, ...countryMatches]
-      .sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        return a.tool.name.localeCompare(b.tool.name);
-      })
+      .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.label.localeCompare(b.label)))
       .slice(0, 8);
   }, [normalizedQuery]);
 
@@ -161,19 +142,12 @@ export default function ToolSearch({
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
     }
-
     document.addEventListener('mousedown', handleOutsideClick);
-
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-    };
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -182,38 +156,25 @@ export default function ToolSearch({
         setIsOpen(true);
         setActiveIndex(0);
       }
-
       return;
     }
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((current) =>
-        current < results.length - 1 ? current + 1 : 0
-      );
-    }
-
-    if (event.key === 'ArrowUp') {
+      setActiveIndex((c) => (c < results.length - 1 ? c + 1 : 0));
+    } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((current) =>
-        current > 0 ? current - 1 : results.length - 1
-      );
-    }
-
-    if (event.key === 'Enter') {
+      setActiveIndex((c) => (c > 0 ? c - 1 : results.length - 1));
+    } else if (event.key === 'Enter') {
       event.preventDefault();
       const selected = activeIndex >= 0 ? results[activeIndex] : results[0];
       if (selected) {
-        const href = `/${selected.tool.categoryId}/${selected.tool.slug}`;
-        recordRecentTool(href, getToolShortName(selected.tool));
         setIsOpen(false);
         setQuery('');
         onNavigate?.();
-        router.push(href);
+        router.push(selected.href);
       }
-    }
-
-    if (event.key === 'Escape') {
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       setIsOpen(false);
       setActiveIndex(-1);
@@ -228,36 +189,46 @@ export default function ToolSearch({
     inputRef.current?.focus();
   }
 
+  const isLarge = size === 'lg';
+  const defaultPlaceholder = isLarge
+    ? `Search ${PUBLISHED_TOOLS.length} tools and ${SALARY_COUNTRIES.length} country salary calculators (e.g. compress PDF, SQLite, UK salary)...`
+    : `Search ${PUBLISHED_TOOLS.length} tools...`;
+
   return (
     <div ref={containerRef} className={`relative w-full ${className}`}>
-      {/* Search input */}
-      <div className="group relative">
+      <div className="relative">
         <Search
           aria-hidden="true"
-          className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600 dark:text-slate-500 dark:group-focus-within:text-blue-400"
+          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-[var(--ink-muted)] ${
+            isLarge ? 'left-4 h-5 w-5' : 'left-3 h-4 w-4'
+          }`}
         />
 
         <input
           ref={inputRef}
           type="search"
           value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
+          onChange={(e) => {
+            setQuery(e.target.value);
             setIsOpen(true);
           }}
           onFocus={() => {
             if (query.trim()) setIsOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          placeholder={`Search ${PUBLISHED_TOOL_COUNT} tools & ${SALARY_COUNTRIES.length} countries...`}
+          placeholder={placeholder ?? defaultPlaceholder}
           autoComplete="off"
           spellCheck={false}
           role="combobox"
           aria-expanded={showDropdown}
           aria-autocomplete="list"
-          aria-controls="tool-search-results"
+          aria-controls={listId}
           aria-label="Search tools"
-          className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] pl-9 pr-14 text-sm text-[var(--ink-primary)] outline-none transition-colors placeholder:text-[var(--ink-muted)] hover:border-[var(--border-strong)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-card)] focus:ring-2 focus:ring-[var(--accent-soft)]"
+          className={`w-full border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-primary)] outline-none transition-colors placeholder:text-[var(--ink-muted)] hover:border-[var(--border-strong)] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-soft)] ${
+            isLarge
+              ? 'h-14 rounded-xl pl-12 pr-12 text-base'
+              : 'h-10 rounded-lg bg-[var(--surface-subtle)] pl-9 pr-14 text-sm focus:bg-[var(--surface-canvas)]'
+          }`}
         />
 
         {query ? (
@@ -265,99 +236,79 @@ export default function ToolSearch({
             type="button"
             onClick={clearSearch}
             aria-label="Clear search"
-            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+            className={`absolute top-1/2 flex -translate-y-1/2 items-center justify-center rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] ${
+              isLarge ? 'right-3 h-9 w-9' : 'right-2 h-7 w-7'
+            }`}
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
-        ) : (
+        ) : enableShortcut && !isLarge ? (
           <kbd
             aria-hidden="true"
-            className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-muted)] sm:inline-block"
+            className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-muted)] sm:inline-block"
           >
             Ctrl K
           </kbd>
-        )}
+        ) : null}
       </div>
 
-      {/* Results */}
       {showDropdown && (
         <div
-          id="tool-search-results"
+          id={listId}
           role="listbox"
-          className="absolute left-0 right-0 top-[calc(100%+8px)] z-[70] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 shadow-xl shadow-black/10 dark:shadow-black/40"
+          className="absolute left-0 right-0 top-[calc(100%+6px)] z-[70] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1.5 shadow-lg shadow-black/10 dark:shadow-black/40"
         >
           {results.length > 0 ? (
             <>
-              <div className="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Matching Tools ({results.length})
-              </div>
-
-              {results.map(({ tool, category }, index) => (
+              {results.map((item, index) => (
                 <Link
-                  key={tool.id}
-                  href={`/${tool.categoryId}/${tool.slug}`}
+                  key={item.id}
+                  href={item.href}
                   role="option"
                   aria-selected={activeIndex === index}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => {
-                    recordRecentTool(`/${tool.categoryId}/${tool.slug}`, getToolShortName(tool));
                     setIsOpen(false);
                     setQuery('');
                     onNavigate?.();
                   }}
-                  className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors ${activeIndex === index
-                      ? 'bg-blue-50 dark:bg-blue-950/40'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800'
-                    }`}
+                  className={`flex min-h-[44px] items-center justify-between gap-3 rounded-lg px-3 py-2 transition-colors ${
+                    activeIndex === index
+                      ? 'bg-[var(--accent-soft)]'
+                      : 'hover:bg-[var(--surface-subtle)]'
+                  }`}
                 >
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${activeIndex === index
-                        ? 'bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-400'
-                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                      }`}
-                  >
-                    {category?.icon ? (
-                      <category.icon className="h-4 w-4" />
-                    ) : (
-                      <Search className="h-4 w-4" />
-                    )}
-                  </div>
-
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {getToolShortName(tool)}
-                    </p>
-
-                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                      {category?.name ?? 'Tool'} · {isHybridTool(tool) ? 'Local + API' : 'In-Browser'}
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium text-[var(--ink-primary)]">
+                        {item.label}
+                      </span>
+                      {item.network && (
+                        <span className="shrink-0 rounded border border-[var(--signal-network-border)] bg-[var(--signal-network-bg)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--signal-network-ink)]">
+                          Network
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate text-xs text-[var(--ink-muted)]">
+                      {item.sublabel}
                     </p>
                   </div>
-
                   <ArrowRight
-                    className={`h-4 w-4 shrink-0 transition-all ${activeIndex === index
-                        ? 'translate-x-0 text-blue-600 opacity-100 dark:text-blue-400'
-                        : '-translate-x-1 text-slate-400 opacity-0 group-hover:translate-x-0 group-hover:opacity-100'
-                      }`}
+                    className={`h-4 w-4 shrink-0 ${
+                      activeIndex === index
+                        ? 'text-[var(--accent-primary)]'
+                        : 'text-[var(--ink-muted)]'
+                    }`}
+                    aria-hidden="true"
                   />
                 </Link>
               ))}
-
-              <div className="mt-1 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
-                Use ↑ ↓ to navigate · Enter to open · Esc to close
-              </div>
             </>
           ) : (
-            <div className="px-4 py-6 text-center">
-              <div className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
-                <Search className="h-4 w-4 text-slate-400" />
-              </div>
-
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                No tools found
-              </p>
-
-              <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
-                Try searching by format or feature (e.g. JSON, SQLite, Parquet, PDF, EMI, UK tax).
+            <div className="px-4 py-5 text-center">
+              <p className="text-sm font-medium text-[var(--ink-primary)]">No matching tools</p>
+              <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                Try PDF, JSON, SQLite, Parquet, HEIC, EMI, or UK salary.
               </p>
             </div>
           )}
