@@ -194,7 +194,7 @@ export default function PrivacyPolicyPage() {
                 Where a tool is marked with a <strong>Browser-Local + Optional URL Fetch</strong> badge—including{' '}
                 <em>Auto-fill from my website</em> and <em>Check my site</em> in the <code>llms.txt</code> tool (
                 <code>/api/llms-inspect</code>), live URL auditing in the Meta Tag Generator (<code>/api/inspect-meta</code>),
-                and live market rate lookups in our Precious Metals and Currency &amp; Crypto tools—the public URL or query you
+                live market rate lookups in our Precious Metals and Currency &amp; Crypto tools, and the optional Have I Been Pwned k-anonymity 5-character SHA-1 hash prefix check in the Password Generator—the public URL or query you
                 enter is sent to our server so it can fetch the requested public resource. Request logs record only the inspected hostname, result status, and response timing—<strong>never fetched page content, titles, or query strings</strong>. Fetched content is{' '}
                 <strong>not stored</strong> (draft Auto-fill results may sit briefly in a ~2-minute edge cache before being dropped; live Check my site results are never cached), and all server-side inspection endpoints are{' '}
                 <strong>subject to rate limiting</strong>.
@@ -208,6 +208,40 @@ export default function PrivacyPolicyPage() {
               </p>
             </div>
           </section>
+
+
+            <div
+              id="verify-local-processing"
+              className="mt-6 scroll-mt-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-5"
+            >
+              <h3 className="text-base font-semibold text-[var(--ink-primary)] mb-2">
+                How to Verify Local Processing in DevTools (F12)
+              </h3>
+              <p className="text-sm leading-6 text-[var(--ink-secondary)]">
+                Before loading sensitive PDFs, images, databases, or code snippets into any local tool,
+                you can confirm zero file uploads directly in your browser:
+              </p>
+              <ol className="mt-3 list-decimal pl-5 space-y-1.5 text-sm leading-6 text-[var(--ink-secondary)]">
+                <li>
+                  <strong>Open the Network tab:</strong> Open any local tool, press <code>F12</code>{' '}
+                  (or <code>Cmd+Opt+I</code> on macOS), open <strong>Network</strong>, and enable{' '}
+                  <strong>Preserve log</strong>.
+                </li>
+                <li>
+                  <strong>Clear and load your file:</strong> Click <strong>Clear</strong> once the page
+                  finishes loading, then drop your local PDF, image, SQLite/Parquet file, or text.
+                </li>
+                <li>
+                  <strong>Confirm zero file uploads:</strong> Run the tool. Static parser scripts (such as{' '}
+                  <code>pdf.js</code>) may load once, while zero <code>POST</code> or <code>PUT</code>{' '}
+                  requests transmit your file bytes.
+                </li>
+                <li>
+                  <strong>Download locally:</strong> Output files are created as browser Blob URLs in RAM
+                  and saved directly to disk; closing the tab clears memory.
+                </li>
+              </ol>
+            </div>
 
           {/* Section 2 */}
           <section className="space-y-4">

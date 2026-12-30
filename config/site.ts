@@ -10,7 +10,7 @@ export const DEFAULT_OG_IMAGE = {
   url: `${SITE_URL}/og-image.png`,
   width: 1200,
   height: 630,
-  alt: 'KivaroTools — Free Browser-Local Online Tools (Private by Design)',
+  alt: 'KivaroTools — Free Browser-Local Online Tools',
   type: 'image/png',
 };
 

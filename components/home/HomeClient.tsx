@@ -81,11 +81,11 @@ export default function HomeClient() {
 
   return (
     <main className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)]">
-      {/* 1. Short One-Color Heading + Large Search */}
+      {/* 1. Short One-Color Balanced Heading + Large Search (Ctrl+K) */}
       <section className="border-b border-[var(--border-subtle)] bg-[var(--surface-canvas)]">
         <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-          <h1 className="max-w-2xl text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl lg:text-[42px] lg:leading-[1.15]">
-            Browser tools for files, code, and finance.
+          <h1 className="max-w-3xl text-balance text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl lg:text-[42px] lg:leading-[1.15]">
+            Browser tools for files, code, and&nbsp;finance.
           </h1>
           <p className="mt-3 max-w-2xl text-base leading-6 text-[var(--ink-secondary)]">
             {publishedTools.length} free utilities and {SALARY_COUNTRIES.length} country salary
@@ -93,12 +93,12 @@ export default function HomeClient() {
           </p>
 
           <div className="mt-6 max-w-2xl">
-            <ToolSearch size="lg" />
+            <ToolSearch size="lg" enableShortcut placeholder="Search tools" />
           </div>
         </div>
       </section>
 
-      {/* 2. 8 Featured Tools */}
+      {/* 2. 8 Featured Tools (Full Summary, No Ellipsis) */}
       <section
         aria-labelledby="featured-tools-heading"
         className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8"
@@ -120,20 +120,18 @@ export default function HomeClient() {
                 className="group flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 transition-colors hover:border-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
               >
                 <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-sm font-semibold leading-snug text-[var(--ink-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
-                      {getToolShortName(tool)}
-                    </h3>
-                    {network && (
-                      <span className="shrink-0 rounded border border-[var(--signal-network-border)] bg-[var(--signal-network-bg)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--signal-network-ink)]">
-                        Network
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-2 line-clamp-2 text-xs leading-5 text-[var(--ink-secondary)]">
+                  <h3 className="text-sm font-semibold leading-snug text-[var(--ink-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
+                    {getToolShortName(tool)}
+                  </h3>
+                  <p className="mt-2 text-xs leading-5 text-[var(--ink-secondary)]">
                     {getToolSummary(tool)}
                   </p>
                 </div>
+                {network && (
+                  <p className="mt-3 font-mono text-[11px] text-[var(--ink-muted)]">
+                    Uses network
+                  </p>
+                )}
               </Link>
             );
           })}
@@ -176,12 +174,12 @@ export default function HomeClient() {
                       <li key={tool.id}>
                         <Link
                           href={`/${tool.categoryId}/${tool.slug}`}
-                          className="inline-flex min-h-[32px] items-center gap-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                          className="inline-flex min-h-[32px] flex-wrap items-baseline gap-x-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                         >
                           <span>{getToolShortName(tool)}</span>
                           {network && (
-                            <span className="rounded border border-[var(--signal-network-border)] bg-[var(--signal-network-bg)] px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-[var(--signal-network-ink)]">
-                              Network
+                            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                              Uses network
                             </span>
                           )}
                         </Link>
@@ -261,7 +259,7 @@ export default function HomeClient() {
         </div>
       </section>
 
-      {/* 5. One Short Data Paragraph */}
+      {/* 5. Two-Sentence Data Paragraph (Mentions Analytics & Ads) */}
       <section
         aria-labelledby="data-handling-heading"
         className="border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]"
@@ -274,12 +272,18 @@ export default function HomeClient() {
             How Your Data Is Handled
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--ink-secondary)]">
-            {localOnlyCount} of {publishedTools.length} tools run entirely in your browser memory
-            with no file uploads. {networkTools.length} tools marked{' '}
-            <span className="font-mono text-xs text-[var(--signal-network-ink)]">Network</span>{' '}
-            make optional or live outbound requests when you use their lookup features (
-            {networkToolNames.join(', ')}), including the Password Generator&apos;s optional
-            k-anonymity breach check. Standard web analytics also load on the site.
+            {localOnlyCount} of {publishedTools.length} tools run entirely in your browser with no
+            file uploads, while {networkTools.length} tools marked Uses network (
+            {networkToolNames.join(', ')}) send only the query, public URL, or 5-character hash
+            prefix needed for their lookup. The site also loads web analytics and Google AdSense
+            ads—see our{' '}
+            <Link
+              href="/privacy"
+              className="font-medium text-[var(--accent-primary)] underline underline-offset-2"
+            >
+              Privacy Policy
+            </Link>{' '}
+            for details and DevTools verification steps.
           </p>
         </div>
       </section>

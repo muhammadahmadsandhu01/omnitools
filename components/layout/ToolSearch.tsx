@@ -40,7 +40,7 @@ export default function ToolSearch({
   onNavigate,
   size = 'sm',
   enableShortcut = false,
-  placeholder,
+  placeholder = 'Search tools',
 }: ToolSearchProps) {
   const router = useRouter();
   const listId = useId();
@@ -190,9 +190,6 @@ export default function ToolSearch({
   }
 
   const isLarge = size === 'lg';
-  const defaultPlaceholder = isLarge
-    ? `Search ${PUBLISHED_TOOLS.length} tools and ${SALARY_COUNTRIES.length} country salary calculators (e.g. compress PDF, SQLite, UK salary)...`
-    : `Search ${PUBLISHED_TOOLS.length} tools...`;
 
   return (
     <div ref={containerRef} className={`relative w-full ${className}`}>
@@ -216,7 +213,7 @@ export default function ToolSearch({
             if (query.trim()) setIsOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder ?? defaultPlaceholder}
+          placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
           role="combobox"
@@ -226,7 +223,7 @@ export default function ToolSearch({
           aria-label="Search tools"
           className={`w-full border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-primary)] outline-none transition-colors placeholder:text-[var(--ink-muted)] hover:border-[var(--border-strong)] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-soft)] ${
             isLarge
-              ? 'h-14 rounded-xl pl-12 pr-12 text-base'
+              ? 'h-14 rounded-xl pl-12 pr-20 text-base'
               : 'h-10 rounded-lg bg-[var(--surface-subtle)] pl-9 pr-14 text-sm focus:bg-[var(--surface-canvas)]'
           }`}
         />
@@ -242,10 +239,12 @@ export default function ToolSearch({
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
-        ) : enableShortcut && !isLarge ? (
+        ) : enableShortcut ? (
           <kbd
             aria-hidden="true"
-            className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-muted)] sm:inline-block"
+            className={`pointer-events-none absolute top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-muted)] sm:inline-block ${
+              isLarge ? 'right-3.5' : 'right-2.5'
+            }`}
           >
             Ctrl K
           </kbd>
@@ -284,8 +283,8 @@ export default function ToolSearch({
                         {item.label}
                       </span>
                       {item.network && (
-                        <span className="shrink-0 rounded border border-[var(--signal-network-border)] bg-[var(--signal-network-bg)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--signal-network-ink)]">
-                          Network
+                        <span className="shrink-0 font-mono text-[11px] text-[var(--ink-muted)]">
+                          Uses network
                         </span>
                       )}
                     </div>

@@ -19,18 +19,18 @@ const DESKTOP_SHORT_LABELS: Record<string, string> = {
 };
 
 export default function Navbar() {
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const pathname = usePathname();
+  const isHome = pathname === '/';
 
-  const [mounted, setMounted] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const visibleCategories = categories.filter((category) => !category.hidden);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (isHome) setMobileSearchOpen(false);
+  }, [isHome]);
 
   useEffect(() => {
     if (mobileSearchOpen) setMobileMenuOpen(false);
@@ -52,7 +52,10 @@ export default function Navbar() {
   }, []);
 
   function toggleTheme() {
-    setTheme(theme === 'dark' ? 'light' : 'dark');
+    const currentlyDark =
+      resolvedTheme === 'dark' ||
+      (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
+    setTheme(currentlyDark ? 'light' : 'dark');
   }
 
   return (
@@ -94,60 +97,59 @@ export default function Navbar() {
           })}
         </div>
 
-        <div className="hidden w-full max-w-xs md:block lg:max-w-[260px]">
-          <ToolSearch size="sm" enableShortcut />
-        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {!isHome && (
+            <div className="hidden w-56 md:block lg:w-60">
+              <ToolSearch size="sm" enableShortcut />
+            </div>
+          )}
 
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setMobileSearchOpen((c) => !c)}
-            aria-label={mobileSearchOpen ? 'Close search' : 'Search tools'}
-            aria-expanded={mobileSearchOpen}
-            className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] md:hidden"
-          >
-            {mobileSearchOpen ? (
-              <X className="h-5 w-5" aria-hidden="true" />
-            ) : (
-              <Search className="h-5 w-5" aria-hidden="true" />
+          <div className="flex items-center gap-1">
+            {!isHome && (
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen((c) => !c)}
+                aria-label={mobileSearchOpen ? 'Close search' : 'Search tools'}
+                aria-expanded={mobileSearchOpen}
+                className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] md:hidden"
+              >
+                {mobileSearchOpen ? (
+                  <X className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Search className="h-5 w-5" aria-hidden="true" />
+                )}
+              </button>
             )}
-          </button>
 
-          {mounted ? (
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label="Toggle color theme"
+              title="Toggle color theme"
               className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
-              {theme === 'dark' ? (
-                <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
+              <Moon className="h-[18px] w-[18px] dark:hidden" aria-hidden="true" />
+              <Sun className="hidden h-[18px] w-[18px] dark:block" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((c) => !c)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] lg:hidden"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-5 w-5" aria-hidden="true" />
               ) : (
-                <Moon className="h-[18px] w-[18px]" aria-hidden="true" />
+                <Menu className="h-5 w-5" aria-hidden="true" />
               )}
             </button>
-          ) : (
-            <div aria-hidden="true" className="h-11 w-11" />
-          )}
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((c) => !c)}
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={mobileMenuOpen}
-            className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] lg:hidden"
-          >
-            {mobileMenuOpen ? (
-              <X className="h-5 w-5" aria-hidden="true" />
-            ) : (
-              <Menu className="h-5 w-5" aria-hidden="true" />
-            )}
-          </button>
+          </div>
         </div>
       </nav>
 
-      {mobileSearchOpen && (
+      {!isHome && mobileSearchOpen && (
         <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-3 md:hidden">
           <ToolSearch size="sm" onNavigate={() => setMobileSearchOpen(false)} />
         </div>

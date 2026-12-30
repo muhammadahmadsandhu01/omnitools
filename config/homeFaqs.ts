@@ -19,7 +19,7 @@ export const HOME_FAQS: HomeFaqItem[] = [
   },
   {
     question: 'Which tools run locally in my browser, and which ones use the network?',
-    answer: `${localToolCount} of ${publishedTools.length} tools run entirely in your browser memory without uploading files. ${networkTools.length} tools marked Network make targeted outbound requests when you use their lookup features (${networkNames})—including live market quotes, public URL inspection, and the Password Generator's optional Have I Been Pwned k-anonymity breach check. Standard web analytics also load on the site.`,
+    answer: `${localToolCount} of ${publishedTools.length} tools run entirely in your browser memory without uploading files. ${networkTools.length} tools marked "Uses network" (${networkNames}) send only the query, public URL, or 5-character SHA-1 breach-check prefix needed for their lookup. The site also loads web analytics and Google AdSense ads.`,
   },
   {
     question: 'What file size limits apply to browser-based tools?',
