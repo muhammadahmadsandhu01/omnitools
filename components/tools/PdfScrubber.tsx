@@ -243,6 +243,7 @@ async function renderVisualBurnInFlattenedPdf(
         const srcPdf = await pdfjsLib.getDocument({
             data: new Uint8Array(originalPdfBytes),
             useSystemFonts: true,
+            isEvalSupported: false,
         }).promise;
 
         try {
@@ -549,6 +550,7 @@ export default function PdfScrubber() {
                 srcPdf = await pdfjsLib.getDocument({
                     data: new Uint8Array(rawBytes),
                     useSystemFonts: true,
+                    isEvalSupported: false,
                 }).promise;
                 if (cancelled || !srcPdf) return;
                 const pageNum = Math.min(Math.max(1, selectedPageIdx + 1), srcPdf.numPages);

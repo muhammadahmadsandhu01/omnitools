@@ -125,7 +125,7 @@ async function rasterizePageToCanvas(
         try {
             const copy = new Uint8Array(doc.rawBytes.byteLength);
             copy.set(doc.rawBytes);
-            const pdfDoc = await pdfjs.getDocument({ data: copy, useSystemFonts: true }).promise;
+            const pdfDoc = await pdfjs.getDocument({ data: copy, useSystemFonts: true, isEvalSupported: false }).promise;
             const pdfPage = (await pdfDoc.getPage(page.pageNumber)) as unknown as {
                 getViewport: (p: { scale: number }) => { width: number; height: number };
                 render: (p: { canvasContext: CanvasRenderingContext2D; viewport: { width: number; height: number } }) => {
