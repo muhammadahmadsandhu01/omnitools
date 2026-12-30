@@ -167,7 +167,7 @@ export default function PrivacyPolicyPage() {
                 watermarks and legal eDiscovery Bates stamps, scrubbing bank statement/invoice PII across 12 PDF surfaces, or converting
                 between PDF, Word (<code>.docx</code>), Excel (<code>.xlsx</code>), and PowerPoint (<code>.pptx</code>), all parsing,
                 rasterization, and serialization occur in local browser RAM via HTML5 Canvas, OffscreenCanvas, Web Workers, and WebAssembly.
-                Your files are never transmitted to our servers.
+                Opening a PDF utility may load static <code>pdf.js</code> parser and worker scripts on demand from <code>cdnjs.cloudflare.com</code>; your document files remain in local browser memory and are never transmitted to our servers.
               </li>
               <li>
                 <strong>Financial, Tax &amp; Startup Calculators:</strong> Gross-to-net salary deductions across 22 statutory country tax
