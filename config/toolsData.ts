@@ -27,6 +27,8 @@ export type ToolStatus = 'published' | 'coming-soon' | 'draft';
 export interface Tool {
   id: string;
   name: string;
+  shortName?: string;
+  summary?: string;
   slug: string;
   categoryId: CategoryId;
   description: string;

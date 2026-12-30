@@ -12,7 +12,7 @@ export const HOME_FAQS: HomeFaqItem[] = [
   {
     question: 'Which tools run locally in my browser, and which ones make network requests?',
     answer:
-      'Document processors, image converters, code formatters, database/columnar viewers, and standard financial calculators execute locally in your browser memory without uploading your files to KivaroTools servers. Tools that explicitly fetch live external data—Precious Metals (indicative futures/spot quotes), Currency & Crypto Converter (exchange rates), and Meta Tag URL Auditor (fetching the public URL you enter)—make outbound requests only for those specific lookups. The website itself may also load standard analytics.',
+      'Document processors, image converters, code formatters, database/columnar viewers, and standard financial calculators execute locally in your browser memory without uploading your files to KivaroTools servers. Four tools marked Local + API make targeted outbound requests only when needed: Precious Metals (live spot/futures quotes), Currency & Crypto Converter (exchange rates), Meta Tag URL Auditor (fetching a public URL you submit), and llms.txt Validator (inspecting a public site URL you enter; pasted drafts stay in your browser). The site itself also loads standard web analytics.',
   },
   {
     question: 'Do I need to install browser extensions or desktop software?',

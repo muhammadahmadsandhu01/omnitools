@@ -11,7 +11,6 @@ import {
   Database,
   FileText,
   Globe,
-  Image as ImageIcon,
   LayoutGrid,
   LockKeyhole,
   Search,
@@ -20,6 +19,7 @@ import {
 } from 'lucide-react';
 
 import { categories, tools, type CategoryId } from '@/config/toolsData';
+import { getToolShortName, getToolSummary, isHybridTool } from '@/config/toolPresentation';
 import { SALARY_COUNTRIES, type SalaryRegion } from '@/config/salaryCountries';
 import { HOME_FAQS } from '@/config/homeFaqs';
 
@@ -35,73 +35,62 @@ interface RecentToolEntry {
 
 const RECENT_STORAGE_KEY = 'kivarotools_recent_tools_v1';
 
-/** Tools that explicitly call external/server APIs for live data or URL inspection */
-const LIVE_API_TOOL_SLUGS = new Set([
-  'precious-metals',
-  'crypto-converter',
-  'meta-generator',
-]);
+const CATEGORY_SHORT_LABELS: Record<string, string> = {
+  document: 'Document & PDF',
+  developer: 'Developer',
+  finance: 'Finance & Tax',
+  media: 'Media & Images',
+  seo: 'SEO & Text',
+};
 
-/**
- * 4 Task-First Workflow Lanes resolved dynamically from toolsData.ts
- * so no hardcoded slug can ever become a 404 broken link.
- */
+const CATEGORY_DOT_COLORS: Record<string, string> = {
+  document: 'bg-[var(--cat-document)]',
+  developer: 'bg-[var(--cat-developer)]',
+  finance: 'bg-[var(--cat-finance)]',
+  media: 'bg-[var(--cat-media)]',
+  seo: 'bg-[var(--cat-seo)]',
+};
+
 const WORKFLOW_LANE_DEFS = [
-  {
-    id: 'inspect-data',
-    title: 'Inspect & Query Data',
-    subtitle: 'Open binary databases, columnar files, and network traces locally.',
-    icon: Database,
-    accent: 'text-emerald-600 dark:text-emerald-400',
-    categoryFallback: 'developer' as CategoryId,
-    preferredSlugs: [
-      'sqlite-viewer',
-      'parquet-viewer',
-      'json-formatter',
-      'har-analyzer',
-    ],
-  },
   {
     id: 'documents-pdf',
     title: 'Edit & Sanitize PDFs',
-    subtitle: 'Merge, compress, redact, sign, and convert documents in browser RAM.',
+    subtitle: 'Merge, compress, redact PII, sign, and convert documents locally.',
     icon: FileText,
-    accent: 'text-orange-600 dark:text-orange-400',
+    dotClass: 'bg-[var(--cat-document)]',
+    iconClass: 'text-[var(--cat-document)]',
     categoryFallback: 'document' as CategoryId,
-    preferredSlugs: [
-      'pdf-merge-split',
-      'compress-pdf',
-      'pdf-scrubber',
-      'pdf-signer-bates-stamper',
-    ],
+    preferredSlugs: ['compress-pdf', 'pdf-merge-split', 'pdf-scrubber', 'pdf-signer-bates-stamper'],
   },
   {
-    id: 'code-media',
-    title: 'Transform Code, Media & SEO',
-    subtitle: 'Compile API schemas, optimize images, and generate static QR or meta tags.',
-    icon: Code2,
-    accent: 'text-blue-600 dark:text-blue-400',
-    categoryFallback: 'media' as CategoryId,
-    preferredSlugs: [
-      'openapi-to-typescript',
-      'image-compressor',
-      'heic-to-jpg',
-      'qr-generator',
-    ],
+    id: 'inspect-data',
+    title: 'Inspect & Query Data',
+    subtitle: 'Open SQLite, DuckDB, Parquet, JSON, and HAR captures in browser RAM.',
+    icon: Database,
+    dotClass: 'bg-[var(--cat-developer)]',
+    iconClass: 'text-[var(--cat-developer)]',
+    categoryFallback: 'developer' as CategoryId,
+    preferredSlugs: ['sqlite-viewer', 'parquet-viewer', 'json-formatter', 'har-analyzer'],
   },
   {
     id: 'finance-tax',
-    title: 'Calculate Salaries & Finance',
-    subtitle: 'Model take-home pay, mortgages, loans, investments, and clean PDF invoices.',
+    title: 'Model Salaries & Finance',
+    subtitle: 'Estimate take-home pay, mortgages, EMIs, and watermark-free PDF invoices.',
     icon: Calculator,
-    accent: 'text-indigo-600 dark:text-indigo-400',
+    dotClass: 'bg-[var(--cat-finance)]',
+    iconClass: 'text-[var(--cat-finance)]',
     categoryFallback: 'finance' as CategoryId,
-    preferredSlugs: [
-      'salary-calculator',
-      'mortgage-calculator',
-      'emi-calculator',
-      'invoice-generator',
-    ],
+    preferredSlugs: ['salary-calculator', 'mortgage-calculator', 'emi-calculator', 'invoice-generator'],
+  },
+  {
+    id: 'code-media',
+    title: 'Optimize Media & SEO',
+    subtitle: 'Transcode HEIC/WebP images, generate static QRs, and validate llms.txt.',
+    icon: Code2,
+    dotClass: 'bg-[var(--cat-media)]',
+    iconClass: 'text-[var(--cat-media)]',
+    categoryFallback: 'media' as CategoryId,
+    preferredSlugs: ['heic-to-jpg', 'image-compressor', 'llms-txt-generator', 'qr-generator'],
   },
 ] as const;
 
@@ -162,12 +151,13 @@ export default function HomeClient() {
     []
   );
 
-  const localOnlyCount = useMemo(
-    () => publishedTools.filter((tool) => !LIVE_API_TOOL_SLUGS.has(tool.slug)).length,
+  const hybridTools = useMemo(
+    () => publishedTools.filter((tool) => isHybridTool(tool)),
     [publishedTools]
   );
 
-  // Dynamically resolve workflow lane links from publishedTools (zero 404 risk)
+  const localOnlyCount = publishedTools.length - hybridTools.length;
+
   const resolvedWorkflowLanes = useMemo(() => {
     const bySlug = new Map(publishedTools.map((t) => [t.slug, t]));
 
@@ -176,7 +166,6 @@ export default function HomeClient() {
         .map((slug) => bySlug.get(slug))
         .filter((t): t is (typeof publishedTools)[number] => Boolean(t));
 
-      // Backfill up to 4 real tools from the lane's category if any preferred slug changed
       if (matched.length < 4) {
         const used = new Set(matched.map((t) => t.slug));
         for (const candidate of publishedTools) {
@@ -191,8 +180,9 @@ export default function HomeClient() {
       return {
         ...lane,
         links: matched.map((tool) => ({
-          label: tool.name,
+          label: getToolShortName(tool),
           href: `/${tool.categoryId}/${tool.slug}`,
+          hybrid: isHybridTool(tool),
         })),
       };
     });
@@ -205,7 +195,11 @@ export default function HomeClient() {
         return false;
       }
       if (!q) return true;
+      const shortName = getToolShortName(tool).toLowerCase();
+      const summary = getToolSummary(tool).toLowerCase();
       return (
+        shortName.includes(q) ||
+        summary.includes(q) ||
         tool.name.toLowerCase().includes(q) ||
         tool.slug.toLowerCase().includes(q) ||
         tool.description.toLowerCase().includes(q)
@@ -218,87 +212,100 @@ export default function HomeClient() {
     return SALARY_COUNTRIES.filter((c) => c.region === activeRegion);
   }, [activeRegion]);
 
-  const getCategory = (categoryId: CategoryId) =>
-    categories.find((category) => category.id === categoryId);
-
   return (
-    <main className="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-white">
+    <main className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)]">
       {/* =====================================================================
-          1. COMPACT TECHNICAL WORKBENCH HERO (SINGLE H1 + SPEC STRIP)
+         1. PRECISION WORKBENCH HERO
          ===================================================================== */}
-      <section className="relative border-b border-slate-200 bg-slate-50/70 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:22px_22px] dark:border-slate-800 dark:bg-slate-950 dark:bg-[radial-gradient(#1e293b_1px,transparent_1px)]">
+      <section className="workbench-grid-bg border-b border-[var(--border-subtle)]">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
           <div className="max-w-3xl">
-            <h1 className="text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl lg:text-5xl dark:text-white">
-              Powerful Browser Tools.
-              <span className="mt-1 block text-blue-600 dark:text-blue-400">
-                Private by Design.
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--ink-secondary)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-local-ink)]" aria-hidden="true" />
+              <span>{localOnlyCount} In-Browser</span>
+              <span className="text-[var(--border-strong)]" aria-hidden="true">·</span>
+              <span>{hybridTools.length} Local + API</span>
+              <span className="text-[var(--border-strong)]" aria-hidden="true">·</span>
+              <span>No Signup</span>
+            </div>
+
+            <h1 className="mt-5 font-display text-3xl font-extrabold tracking-tight text-[var(--ink-primary)] sm:text-4xl lg:text-[46px] lg:leading-[1.12]">
+              Fast browser utilities.
+              <span className="mt-1 block text-[var(--accent-primary)]">
+                Built to keep files on your device.
               </span>
             </h1>
-            <p className="mt-4 text-base leading-7 text-slate-700 sm:text-lg dark:text-slate-300">
-              Run {publishedTools.length} fast utilities for code, documents, media, and{' '}
-              {SALARY_COUNTRIES.length} country salary calculators directly in your browser—no
-              account, no paywall, and no watermarks.
+
+            <p className="mt-4 max-w-2xl text-base leading-7 text-[var(--ink-secondary)] sm:text-lg">
+              {publishedTools.length} free tools for PDFs, developer data, media, SEO, and{' '}
+              {SALARY_COUNTRIES.length} country salary calculators—no account walls, no watermarks,
+              and clear labels wherever a live API lookup is used.
             </p>
 
-            {/* Precision Workbench Spec Strip */}
-            <dl className="mt-6 grid max-w-2xl grid-cols-2 gap-x-6 gap-y-3 border-y border-slate-200/90 py-3.5 font-mono text-xs sm:grid-cols-4 dark:border-slate-800">
-              <div>
-                <dt className="text-slate-500 dark:text-slate-400">Utilities</dt>
-                <dd className="mt-0.5 font-semibold text-slate-900 dark:text-white">
-                  {publishedTools.length} Published
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500 dark:text-slate-400">Salary Models</dt>
-                <dd className="mt-0.5 font-semibold text-slate-900 dark:text-white">
-                  {SALARY_COUNTRIES.length} Countries
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500 dark:text-slate-400">Local Engine</dt>
-                <dd className="mt-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
-                  {localOnlyCount} In-Browser
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500 dark:text-slate-400">Access</dt>
-                <dd className="mt-0.5 font-semibold text-slate-900 dark:text-white">
-                  Zero Signup
-                </dd>
-              </div>
-            </dl>
-
-            {/* Quick Category Hub Links (Crawlable SSR + 44px touch targets) */}
-            <div className="mt-6 flex flex-wrap items-center gap-2">
+            {/* Hub Jump Pills (Crawlable SSR + 44px touch targets) */}
+            <div className="mt-7 flex flex-wrap items-center gap-2">
               {visibleCategories.map((cat) => {
-                const Icon = cat.icon;
+                const count = publishedTools.filter((t) => t.categoryId === cat.id).length;
                 return (
                   <Link
                     key={cat.id}
                     href={`/${cat.id}`}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 shadow-sm transition-colors hover:border-blue-500 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-500 dark:hover:text-blue-400"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
                   >
-                    <Icon className={`h-4 w-4 ${cat.color}`} aria-hidden="true" />
-                    <span>{cat.name}</span>
+                    <span
+                      className={`h-2 w-2 rounded-full ${CATEGORY_DOT_COLORS[cat.id] || 'bg-[var(--accent-primary)]'}`}
+                      aria-hidden="true"
+                    />
+                    <span>{CATEGORY_SHORT_LABELS[cat.id] || cat.name}</span>
+                    <span className="font-mono text-[11px] font-normal text-[var(--ink-muted)]">
+                      {count}
+                    </span>
                   </Link>
                 );
               })}
             </div>
+
+            {/* Precision Spec Strip */}
+            <dl className="mt-8 grid max-w-2xl grid-cols-2 gap-x-6 gap-y-3 border-t border-[var(--border-subtle)] pt-5 font-mono text-xs sm:grid-cols-4">
+              <div>
+                <dt className="text-[var(--ink-muted)]">Published</dt>
+                <dd className="mt-0.5 font-semibold text-[var(--ink-primary)]">
+                  {publishedTools.length} Utilities
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ink-muted)]">Salary Tax Models</dt>
+                <dd className="mt-0.5 font-semibold text-[var(--ink-primary)]">
+                  {SALARY_COUNTRIES.length} Countries
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ink-muted)]">Local Only</dt>
+                <dd className="mt-0.5 font-semibold text-[var(--signal-local-ink)]">
+                  {localOnlyCount} In-Browser
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ink-muted)]">Live Lookup</dt>
+                <dd className="mt-0.5 font-semibold text-[var(--signal-hybrid-ink)]">
+                  {hybridTools.length} Local + API
+                </dd>
+              </div>
+            </dl>
           </div>
 
-          {/* On-Device Recently Used Strip (Rendered only after >=1 visit; disclosed localStorage) */}
+          {/* Recently Used Strip (Rendered only after >=1 visit; localStorage only) */}
           {recentTools.length > 0 && (
-            <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-slate-200/90 pt-5 dark:border-slate-800">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-5">
+              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[var(--ink-muted)]">
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                Recent on this device:
+                Recent:
               </span>
               {recentTools.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:border-blue-500 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-500"
+                  className="inline-flex min-h-[38px] items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
                 >
                   {item.name}
                 </Link>
@@ -307,42 +314,39 @@ export default function HomeClient() {
                 type="button"
                 onClick={clearRecentTools}
                 aria-label="Clear recently used tools stored locally in your browser"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-400 dark:hover:text-white"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 Clear
               </button>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                (Saved locally in browser storage only)
-              </span>
             </div>
           )}
         </div>
       </section>
 
       {/* =====================================================================
-          2. FOUR TASK-FIRST WORKFLOW LANES (DYNAMICALLY RESOLVED FROM REGISTRY)
+         2. FOUR TASK-FIRST WORKFLOW LANES
          ===================================================================== */}
       <section
         aria-labelledby="workflow-lanes-heading"
-        className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950"
+        className="border-b border-[var(--border-subtle)] bg-[var(--surface-card)]"
       >
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
           <div className="mb-6 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
               <h2
                 id="workflow-lanes-heading"
-                className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-white"
+                className="font-display text-xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-2xl"
               >
                 Start by Task
               </h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                Jump straight into common developer, document, media, and financial workflows.
+              <p className="mt-1 text-sm text-[var(--ink-secondary)]">
+                Jump directly into common document, data, finance, and media workflows.
               </p>
             </div>
             <a
               href="#tool-library"
-              className="inline-flex min-h-[44px] items-center gap-1 self-start text-sm font-semibold text-blue-700 hover:underline sm:self-auto dark:text-blue-400"
+              className="inline-flex min-h-[44px] items-center gap-1 self-start text-sm font-semibold text-[var(--accent-primary)] hover:underline sm:self-auto"
             >
               Browse all {publishedTools.length} tools
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -355,28 +359,28 @@ export default function HomeClient() {
               return (
                 <div
                   key={lane.id}
-                  className="flex flex-col rounded-xl border border-slate-200 bg-slate-50/70 p-5 dark:border-slate-800 dark:bg-slate-900/60"
+                  className="flex flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-5"
                 >
                   <div className="flex items-center gap-2.5">
-                    <Icon className={`h-5 w-5 shrink-0 ${lane.accent}`} aria-hidden="true" />
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    <Icon className={`h-4 w-4 shrink-0 ${lane.iconClass}`} aria-hidden="true" />
+                    <h3 className="font-display text-[15px] font-bold text-[var(--ink-primary)]">
                       {lane.title}
                     </h3>
                   </div>
-                  <p className="mt-1.5 text-xs leading-5 text-slate-600 dark:text-slate-400">
+                  <p className="mt-1.5 text-xs leading-5 text-[var(--ink-secondary)]">
                     {lane.subtitle}
                   </p>
-                  <ul className="mt-4 space-y-1 border-t border-slate-200/80 pt-3 dark:border-slate-800">
+                  <ul className="mt-4 space-y-1 border-t border-[var(--border-subtle)] pt-3">
                     {lane.links.map((item) => (
                       <li key={item.href}>
                         <Link
                           href={item.href}
                           onClick={() => recordToolVisit(item.href, item.label)}
-                          className="group flex min-h-[40px] items-center justify-between rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-white hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-blue-400"
+                          className="group flex min-h-[40px] items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--surface-card)] hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
                         >
                           <span className="truncate">{item.label}</span>
                           <ArrowUpRight
-                            className="h-3.5 w-3.5 shrink-0 text-slate-400 transition-colors group-hover:text-blue-700 dark:group-hover:text-blue-400"
+                            className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[var(--accent-primary)] motion-reduce:transition-none"
                             aria-hidden="true"
                           />
                         </Link>
@@ -391,7 +395,7 @@ export default function HomeClient() {
       </section>
 
       {/* =====================================================================
-          3. UNIFIED TOOL LIBRARY (SINGLE SSR-CRAWLABLE DIRECTORY)
+         3. UNIFIED TOOL DIRECTORY (SINGLE SSR-CRAWLABLE LIBRARY)
          ===================================================================== */}
       <section
         id="tool-library"
@@ -400,7 +404,7 @@ export default function HomeClient() {
       >
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
-            <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400">
+            <div className="flex items-center gap-2 text-[var(--accent-primary)]">
               <LayoutGrid className="h-4 w-4" aria-hidden="true" />
               <span className="font-mono text-xs font-semibold uppercase tracking-wider">
                 Complete Directory
@@ -408,30 +412,40 @@ export default function HomeClient() {
             </div>
             <h2
               id="tool-library-heading"
-              className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white"
+              className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl"
             >
               All {publishedTools.length} Browser Tools
             </h2>
           </div>
 
-          {/* Inline Quick Filter (44px height) */}
+          {/* Inline Filter */}
           <div className="relative w-full sm:max-w-xs">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
             />
             <input
               type="search"
               value={inlineFilter}
               onChange={(e) => setInlineFilter(e.target.value)}
-              placeholder="Filter tools by name or format..."
+              placeholder="Filter by tool, format, or task..."
               aria-label="Filter tools in directory"
-              className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm text-slate-900 outline-none transition-colors focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 motion-reduce:transition-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] pl-9 pr-9 text-sm text-[var(--ink-primary)] outline-none transition-colors placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-soft)] motion-reduce:transition-none"
             />
+            {inlineFilter && (
+              <button
+                type="button"
+                onClick={() => setInlineFilter('')}
+                aria-label="Clear tool filter"
+                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Category Filter Tabs (44px touch targets) */}
+        {/* Category Filter Tabs */}
         <div className="mt-6 overflow-x-auto pb-2">
           <div className="flex min-w-max gap-2" role="tablist" aria-label="Filter tools by category">
             <button
@@ -439,10 +453,11 @@ export default function HomeClient() {
               role="tab"
               aria-selected={activeCategory === 'all'}
               onClick={() => setActiveCategory('all')}
-              className={`min-h-[44px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none ${activeCategory === 'all'
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
-                }`}
+              className={`min-h-[44px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none ${
+                activeCategory === 'all'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#0b0d12]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+              }`}
             >
               All ({publishedTools.length})
             </button>
@@ -457,76 +472,83 @@ export default function HomeClient() {
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setActiveCategory(category.id)}
-                  className={`min-h-[44px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none ${isActive
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
-                    }`}
+                  className={`min-h-[44px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none ${
+                    isActive
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#0b0d12]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+                  }`}
                 >
-                  {category.name} ({count})
+                  {CATEGORY_SHORT_LABELS[category.id] || category.name} ({count})
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Compact, High-Scanability Tool Grid */}
+        {/* Tool Cards Grid */}
         {filteredTools.length > 0 ? (
-          <div className="mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filteredTools.map((tool) => {
-              const category = getCategory(tool.categoryId);
-              const Icon = category?.icon || ImageIcon;
-              const isLiveApi = LIVE_API_TOOL_SLUGS.has(tool.slug);
+              const hybrid = isHybridTool(tool);
+              const shortName = getToolShortName(tool);
+              const summary = getToolSummary(tool);
               const href = `/${tool.categoryId}/${tool.slug}`;
 
               return (
                 <Link
                   key={tool.id}
                   href={href}
-                  onClick={() => recordToolVisit(href, tool.name)}
-                  className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500"
+                  onClick={() => recordToolVisit(href, shortName)}
+                  className="group flex h-full flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 transition-colors hover:border-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Icon
-                          className={`h-4 w-4 shrink-0 ${category?.color || 'text-blue-600'}`}
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--ink-muted)]">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${CATEGORY_DOT_COLORS[tool.categoryId] || 'bg-[var(--accent-primary)]'}`}
                           aria-hidden="true"
                         />
-                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          {category?.name}
-                        </span>
-                      </div>
+                        {CATEGORY_SHORT_LABELS[tool.categoryId] || tool.categoryId}
+                      </span>
+
                       <span
-                        className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold ${isLiveApi
-                            ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                            : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          }`}
+                        className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                          hybrid
+                            ? 'border-[var(--signal-hybrid-border)] bg-[var(--signal-hybrid-bg)] text-[var(--signal-hybrid-ink)]'
+                            : 'border-[var(--signal-local-border)] bg-[var(--signal-local-bg)] text-[var(--signal-local-ink)]'
+                        }`}
                       >
-                        {isLiveApi ? 'Local + API' : 'In-Browser'}
+                        {hybrid ? 'Local + API' : 'In-Browser'}
                       </span>
                     </div>
 
-                    <h3 className="mt-2.5 text-sm font-bold text-slate-900 transition-colors group-hover:text-blue-700 dark:text-white dark:group-hover:text-blue-400">
-                      {tool.name}
+                    <h3 className="mt-3 font-display text-base font-bold leading-snug text-[var(--ink-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
+                      {shortName}
                     </h3>
 
-                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-600 dark:text-slate-400">
-                      {tool.description}
+                    <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-[var(--ink-secondary)]">
+                      {summary}
                     </p>
                   </div>
 
-                  <div className="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs font-semibold text-blue-700 dark:border-slate-800 dark:text-blue-400">
-                    <span>Open workspace</span>
-                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  <div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-xs font-semibold text-[var(--accent-primary)]">
+                    <span>Open tool</span>
+                    <ArrowUpRight
+                      className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 motion-reduce:transition-none"
+                      aria-hidden="true"
+                    />
                   </div>
                 </Link>
               );
             })}
           </div>
         ) : (
-          <div className="mt-6 rounded-xl border border-dashed border-slate-300 px-6 py-12 text-center dark:border-slate-700">
-            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-              No matching tools found
+          <div className="mt-8 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-card)] px-6 py-12 text-center">
+            <p className="text-sm font-semibold text-[var(--ink-primary)]">
+              No tools match &ldquo;{inlineFilter}&rdquo;
+            </p>
+            <p className="mt-1 text-xs text-[var(--ink-muted)]">
+              Try searching for PDF, JSON, SQLite, Parquet, HEIC, Mortgage, or llms.txt.
             </p>
             <button
               type="button"
@@ -534,7 +556,7 @@ export default function HomeClient() {
                 setInlineFilter('');
                 setActiveCategory('all');
               }}
-              className="mt-3 inline-flex min-h-[44px] items-center px-4 text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400"
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 text-xs font-semibold text-[var(--accent-primary)] hover:border-[var(--accent-primary)]"
             >
               Reset filters
             </button>
@@ -543,42 +565,43 @@ export default function HomeClient() {
       </section>
 
       {/* =====================================================================
-          4. 22-COUNTRY STATUTORY SALARY CALCULATOR STRIP
+         4. GLOBAL STATUTORY SALARY CALCULATORS (22 COUNTRIES)
          ===================================================================== */}
       <section
-        aria-labelledby="country-salary-heading"
-        className="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40"
+        aria-labelledby="salary-countries-heading"
+        className="border-y border-[var(--border-subtle)] bg-[var(--surface-card)]"
       >
         <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
             <div>
-              <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400">
+              <div className="flex items-center gap-2 text-[var(--accent-primary)]">
                 <Globe className="h-4 w-4" aria-hidden="true" />
                 <span className="font-mono text-xs font-semibold uppercase tracking-wider">
-                  International Payroll &amp; Tax
+                  2026 Statutory Tax Engines
                 </span>
               </div>
               <h2
-                id="country-salary-heading"
-                className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+                id="salary-countries-heading"
+                className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)]"
               >
-                22 Country Salary &amp; Take-Home Pay Calculators
+                Country Salary Calculators ({SALARY_COUNTRIES.length})
               </h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                Dedicated gross-to-net calculators with national tax brackets, social security caps, and employer cost breakdowns.
+              <p className="mt-1 text-sm text-[var(--ink-secondary)]">
+                Estimate net take-home pay, income tax brackets, and mandatory payroll contributions locally.
               </p>
             </div>
+
             <Link
               href="/finance/salary-calculator"
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-400"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-sm font-semibold text-[var(--accent-primary)] hover:underline"
             >
               Open Global Salary Hub
-              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
 
-          {/* Region Filter Tabs (44px touch targets) */}
-          <div className="mt-6 flex flex-wrap gap-2">
+          {/* Region Tabs */}
+          <div className="mt-5 flex flex-wrap gap-2">
             {REGION_TABS.map((region) => {
               const active = activeRegion === region;
               return (
@@ -586,10 +609,11 @@ export default function HomeClient() {
                   key={region}
                   type="button"
                   onClick={() => setActiveRegion(region)}
-                  className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none ${active
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
-                    }`}
+                  className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none ${
+                    active
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#0b0d12]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+                  }`}
                 >
                   {region === 'All' ? `All (${SALARY_COUNTRIES.length})` : region}
                 </button>
@@ -605,19 +629,19 @@ export default function HomeClient() {
                 onClick={() =>
                   recordToolVisit(
                     `/finance/salary-calculator/${country.slug}`,
-                    `${country.name} Salary Calculator`
+                    `${country.name} Salary`
                   )
                 }
-                className="group flex min-h-[52px] items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-xs transition-colors hover:border-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500"
+                className="group flex min-h-[54px] items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 text-xs transition-colors hover:border-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
               >
                 <span className="text-base leading-none" aria-hidden="true">
                   {country.flag}
                 </span>
                 <div className="min-w-0">
-                  <div className="truncate font-semibold text-slate-900 group-hover:text-blue-700 dark:text-white dark:group-hover:text-blue-400">
+                  <div className="truncate font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent-primary)]">
                     {country.name}
                   </div>
-                  <div className="truncate font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                  <div className="truncate font-mono text-[10px] text-[var(--ink-muted)]">
                     {country.currency}
                   </div>
                 </div>
@@ -628,7 +652,7 @@ export default function HomeClient() {
       </section>
 
       {/* =====================================================================
-          5. ORIGINAL PUBLISHER CONTENT: HOW KIVAROTOOLS WORKS & DATA HANDLING
+         5. HOW KIVAROTOOLS WORKS & DATA HANDLING (TRUTHFUL BOUNDARIES)
          ===================================================================== */}
       <section
         aria-labelledby="architecture-transparency-heading"
@@ -636,39 +660,50 @@ export default function HomeClient() {
       >
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           <div className="lg:col-span-5">
+            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Execution Model
+            </span>
             <h2
               id="architecture-transparency-heading"
-              className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+              className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)]"
             >
-              How KivaroTools Works &amp; Handles Your Data
+              How KivaroTools Handles Your Data
             </h2>
-            <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
-              Most online utility portals upload your PDFs, database files, or code snippets to remote servers before returning a download link. KivaroTools is built to keep routine file and code processing on your own device whenever technically possible, while clearly labeling the few tools that require live network lookups.
+            <p className="mt-3 text-sm leading-6 text-[var(--ink-secondary)]">
+              Most online utility sites upload your PDFs, database files, or code snippets to remote
+              servers before returning a download link. KivaroTools keeps routine file and code
+              processing on your own device and explicitly marks the {hybridTools.length} utilities
+              that make optional live network lookups.
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 dark:border-slate-800 dark:bg-slate-900/50">
-              <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Local-First File &amp; Code Processing
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
+              <div className="flex items-center gap-2 text-[var(--signal-local-ink)]">
+                <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <h3 className="font-display text-sm font-bold text-[var(--ink-primary)]">
+                  In-Browser Processing ({localOnlyCount} Tools)
                 </h3>
               </div>
-              <p className="mt-2 text-xs leading-6 text-slate-600 dark:text-slate-400">
-                Utilities marked <strong>In-Browser</strong> run directly in your browser using standard Web APIs (Canvas, Web Workers, Web Crypto, and TypeScript parsers). Your documents, SQLite databases, Parquet datasets, and JSON payloads stay in local memory.
+              <p className="mt-2 text-xs leading-6 text-[var(--ink-secondary)]">
+                Tools badged <strong>In-Browser</strong> run directly in your browser using Canvas,
+                Web Workers, Web Crypto, and local parsers. Your PDFs, SQLite/DuckDB databases,
+                Parquet datasets, images, and JSON payloads stay in local memory.
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 dark:border-slate-800 dark:bg-slate-900/50">
-              <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400">
-                <LockKeyhole className="h-5 w-5" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Transparent Live-API Boundaries
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
+              <div className="flex items-center gap-2 text-[var(--signal-hybrid-ink)]">
+                <LockKeyhole className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <h3 className="font-display text-sm font-bold text-[var(--ink-primary)]">
+                  Local + API Boundaries ({hybridTools.length} Tools)
                 </h3>
               </div>
-              <p className="mt-2 text-xs leading-6 text-slate-600 dark:text-slate-400">
-                Tools marked <strong>Local + API</strong> (Precious Metals, Currency &amp; Crypto Converter, and Meta Tag URL Auditor) make targeted outbound requests only to fetch market quotes or inspect a public URL you explicitly submit.
+              <p className="mt-2 text-xs leading-6 text-[var(--ink-secondary)]">
+                Tools badged <strong>Local + API</strong> (Precious Metals, Currency &amp; Crypto
+                FX, Meta Tags &amp; SEO Auditor, and llms.txt &amp; AI Robots Studio) make outbound
+                requests only to fetch live market quotes or inspect a public URL you explicitly
+                submit.
               </p>
             </div>
           </div>
@@ -676,33 +711,33 @@ export default function HomeClient() {
       </section>
 
       {/* =====================================================================
-          6. FREQUENTLY ASKED QUESTIONS (MATCHES JSON-LD FAQPage EXACTLY)
+         6. FREQUENTLY ASKED QUESTIONS (SYNCED WITH JSON-LD FAQPage)
          ===================================================================== */}
       <section
         aria-labelledby="home-faq-heading"
-        className="border-t border-slate-200 dark:border-slate-800"
+        className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)]"
       >
         <div className="mx-auto max-w-4xl px-4 py-14 sm:px-6 lg:px-8">
           <h2
             id="home-faq-heading"
-            className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+            className="font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)]"
           >
             Frequently Asked Questions
           </h2>
 
-          <div className="mt-6 divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+          <div className="mt-6 divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)]">
             {HOME_FAQS.map((faq, index) => (
               <details key={index} className="group p-5">
-                <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-slate-900 marker:hidden sm:text-base dark:text-white">
+                <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-[var(--ink-primary)] marker:hidden sm:text-base">
                   <span>{faq.question}</span>
                   <span
                     aria-hidden="true"
-                    className="shrink-0 text-xl text-slate-400 transition group-open:rotate-45 motion-reduce:transition-none"
+                    className="shrink-0 font-mono text-lg text-[var(--ink-muted)] transition-transform group-open:rotate-45 motion-reduce:transition-none"
                   >
                     +
                   </span>
                 </summary>
-                <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                <p className="mt-3 text-sm leading-6 text-[var(--ink-secondary)]">
                   {faq.answer}
                 </p>
               </details>

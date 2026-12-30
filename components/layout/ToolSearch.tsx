@@ -13,6 +13,7 @@ import {
 
 import { categories, tools } from '@/config/toolsData';
 import { SALARY_COUNTRIES } from '@/config/salaryCountries';
+import { getToolShortName, isHybridTool } from '@/config/toolPresentation';
 
 const RECENT_STORAGE_KEY = 'kivarotools_recent_tools_v1';
 const PUBLISHED_TOOL_COUNT = tools.filter((tool) => tool.status === 'published' && !tool.hidden).length;
@@ -204,7 +205,7 @@ export default function ToolSearch({
       const selected = activeIndex >= 0 ? results[activeIndex] : results[0];
       if (selected) {
         const href = `/${selected.tool.categoryId}/${selected.tool.slug}`;
-        recordRecentTool(href, selected.tool.name);
+        recordRecentTool(href, getToolShortName(selected.tool));
         setIsOpen(false);
         setQuery('');
         onNavigate?.();
@@ -256,7 +257,7 @@ export default function ToolSearch({
           aria-autocomplete="list"
           aria-controls="tool-search-results"
           aria-label="Search tools"
-          className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-14 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder:text-slate-500 dark:hover:border-slate-600 dark:focus:border-blue-500 dark:focus:bg-slate-800"
+          className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] pl-9 pr-14 text-sm text-[var(--ink-primary)] outline-none transition-colors placeholder:text-[var(--ink-muted)] hover:border-[var(--border-strong)] focus:border-[var(--accent-primary)] focus:bg-[var(--surface-card)] focus:ring-2 focus:ring-[var(--accent-soft)]"
         />
 
         {query ? (
@@ -271,7 +272,7 @@ export default function ToolSearch({
         ) : (
           <kbd
             aria-hidden="true"
-            className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 sm:inline-block dark:border-slate-700 dark:bg-slate-900 dark:text-slate-500"
+            className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-muted)] sm:inline-block"
           >
             Ctrl K
           </kbd>
@@ -283,7 +284,7 @@ export default function ToolSearch({
         <div
           id="tool-search-results"
           role="listbox"
-          className="absolute left-0 right-0 top-[calc(100%+8px)] z-[70] overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/30"
+          className="absolute left-0 right-0 top-[calc(100%+8px)] z-[70] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 shadow-xl shadow-black/10 dark:shadow-black/40"
         >
           {results.length > 0 ? (
             <>
@@ -299,7 +300,7 @@ export default function ToolSearch({
                   aria-selected={activeIndex === index}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => {
-                    recordRecentTool(`/${tool.categoryId}/${tool.slug}`, tool.name);
+                    recordRecentTool(`/${tool.categoryId}/${tool.slug}`, getToolShortName(tool));
                     setIsOpen(false);
                     setQuery('');
                     onNavigate?.();
@@ -324,11 +325,11 @@ export default function ToolSearch({
 
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {tool.name}
+                      {getToolShortName(tool)}
                     </p>
 
                     <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                      {category?.name ?? 'Tool'}
+                      {category?.name ?? 'Tool'} · {isHybridTool(tool) ? 'Local + API' : 'In-Browser'}
                     </p>
                   </div>
 
