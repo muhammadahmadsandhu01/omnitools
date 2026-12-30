@@ -18,14 +18,14 @@ import { SITE_URL, CONTACT_EMAIL, OPERATOR_LOCATION, DEFAULT_OG_IMAGE } from '@/
 export const metadata: Metadata = {
   title: 'Contact KivaroTools — Support & Bug Reports',
   description:
-    'Contact the KivaroTools engineering team for support, bug reports, tax or financial calculation inquiries, and new browser utility requests worldwide.',
+    'Contact KivaroTools for support, bug reports, tax or financial calculation inquiries, and new browser utility requests worldwide.',
   alternates: {
     canonical: `${SITE_URL}/contact`,
   },
   openGraph: {
     title: 'Contact KivaroTools — Support & Bug Reports | KivaroTools',
     description:
-      'Contact the KivaroTools engineering team for support, bug reports, tax or financial calculation inquiries, and new browser utility requests worldwide.',
+      'Contact KivaroTools for support, bug reports, tax or financial calculation inquiries, and new browser utility requests worldwide.',
     url: `${SITE_URL}/contact`,
     type: 'website',
     images: [DEFAULT_OG_IMAGE],
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
     creator: '@kivarotools',
     title: 'Contact KivaroTools — Support & Bug Reports | KivaroTools',
     description:
-      'Contact the KivaroTools engineering team for support, bug reports, tax or financial calculation inquiries, and new browser utility requests worldwide.',
+      'Contact KivaroTools for support, bug reports, tax or financial calculation inquiries, and new browser utility requests worldwide.',
     images: [`${SITE_URL}/og-image.png`],
   },
 };
@@ -137,9 +137,7 @@ export default function ContactPage() {
               </h2>
               <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 KivaroTools is an independent web utility platform developed and operated in {OPERATOR_LOCATION},
-                serving visitors, software engineers, financial analysts, and businesses across the globe. We build
-                transparent, 100% client-side tools designed to make complex calculations, database inspections, and
-                document transformations accessible without registration barriers or server uploads.
+                serving visitors, software engineers, financial analysts, and businesses across the globe. We build transparent, local-first browser tools without registration barriers. Files are processed in your browser, and tools marked Uses network clearly label when a server lookup is used.
               </p>
             </div>
           </div>
@@ -157,7 +155,7 @@ export default function ContactPage() {
                 <Mail className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-semibold">Email Support &amp; Engineering Desk</h3>
+                <h3 className="text-base font-semibold">Email Support</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Technical support, bug reports, statutory tax updates, and legal/privacy notices (Typical response: 24–48 business hours)
                 </p>
@@ -216,7 +214,7 @@ export default function ContactPage() {
               <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 If you encounter a calculation issue, PDF/Parquet/SQLite parser edge case, browser compatibility problem,
                 or UI glitch, please include the tool URL, your browser/OS version, and non-sensitive reproduction steps
-                so our engineering team can verify and patch it promptly.
+                so we can verify and patch it promptly.
               </p>
             </div>
 
@@ -243,7 +241,7 @@ export default function ContactPage() {
               </h3>
               <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Have an idea for a new client-side calculator, binary file inspector, cryptographic debugger, or document
-                workflow that fits our zero-upload ethos? We prioritize community requests in upcoming engineering sprints.
+                workflow that fits our local-first model? We prioritize community requests in upcoming engineering sprints.
               </p>
             </div>
 
@@ -277,8 +275,7 @@ export default function ContactPage() {
                 1. Can KivaroTools recover a PDF, SQLite file, or invoice I processed earlier?
               </h3>
               <p className="mt-1">
-                No. Because KivaroTools&apos; client-side file processors, converters, and code utilities execute locally inside your browser&apos;s volatile memory (RAM) with
-                zero server uploads, your files and inputs never touch our servers. Once you close your browser tab, the in-memory
+                No. Because KivaroTools&apos; client-side file processors, converters, and code utilities execute locally inside your browser&apos;s volatile memory (RAM) without uploading your files, your documents and local inputs never touch our servers. Once you close your browser tab, the in-memory
                 buffer is permanently destroyed.
               </p>
             </div>

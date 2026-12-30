@@ -20,7 +20,7 @@
  * 4. Pixel-Accurate PNG Page Preview Renderer + Native `.pdf`, Batch `.zip`, eDiscovery `.xlsx` & `.csv` Exporters.
  */
 
-export const PDF_SIGNER_BATES_ENGINE_VERSION = '5.5.0-enterprise';
+export const PDF_SIGNER_BATES_ENGINE_VERSION = '5.5.0';
 
 export type PdfPresetScenarioId =
     | 'executive_nda_signature_audit'
@@ -1411,7 +1411,7 @@ export function compileStampedPdfBatch(
                 '0.08 0.24 0.58 RG 2 w 36 36 540 720 re S',
                 '0.08 0.24 0.58 rg',
                 'BT',
-                '/F2 16 Tf 56 716 Td (CRYPTOGRAPHIC CERTIFICATE OF COMPLETION & AUDIT TRAIL) Tj',
+                '/F2 16 Tf 56 716 Td (LOCAL SHA-256 INTEGRITY AUDIT SHEET) Tj',
                 ...certRows.map((row, idx) =>
                     `${idx === 0 ? '/F1 10 Tf 0 -28' : '0 -18'} Td (${escapePdfStringLiteral(row)}) Tj`
                 ),
@@ -1654,7 +1654,7 @@ export function verifySignedPdfIntegrity(
             signatureHexPreview: '—',
             isByteRangeIntactAndTamperFree: false,
             verificationStatus: 'UNSIGNED',
-            verificationSummary: 'Unsigned PDF (No ISO 32000-1 /Type /Sig dictionary found).',
+            verificationSummary: 'Unsealed PDF (No local /Type /Sig integrity dictionary found).',
         };
     }
 
@@ -2764,7 +2764,7 @@ export function exportBatesProductionXlsx(report: ComprehensivePdfStudioReport):
             'Last Bates ID',
             'Original SHA-256 Digest',
             'Sealed SHA-256 Digest',
-            'ISO 32000-1 /ByteRange',
+            'Local /ByteRange SHA-256',
             'Detached Signature Hex (Preview)',
             'Signing Timestamp (ISO)',
         ],
@@ -2814,7 +2814,7 @@ export function exportBatesProductionXlsx(report: ComprehensivePdfStudioReport):
             'PASS',
             'ALL_CATEGORIES',
             'All 12 PDF Signing, Watermark & Bates Compliance Rules Passed',
-            '0 margin collisions, 0 metadata leaks, 100% /ByteRange integrity',
+            'Safe margins enabled, metadata stripped, local /ByteRange SHA-256 verified',
             'Ready for court e-Discovery production or executive execution',
         ]);
     } else {
@@ -2947,7 +2947,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
         signerFullName: 'Elena Vance, Chief Legal Officer',
         signerTitleRole: 'Chief Legal Officer & General Counsel',
         signerEmail: 'elena.vance@example.com',
-        signingReason: 'I approve and execute this binding agreement',
+        signingReason: 'Approved and signed',
         signingLocation: 'New York, NY (Verified Client-Side Session)',
         signerInitials: 'EV',
     };
@@ -2962,9 +2962,9 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
         const pages = Array.from({ length: pageCount }, (_, i) => ({
             heading: `${title} — Section ${i + 1} of ${pageCount}`,
             paragraphs: [
-                `This legally binding instrument ("Agreement") is entered into as of ${new Date().toISOString().slice(0, 10)}.`,
+                `Sample Mutual NDA ("Agreement") prepared on ${new Date().toISOString().slice(0, 10)}.`,
                 `Clause ${i + 1}.1: All confidential discovery records and financial schedules remain strictly privileged.`,
-                `Clause ${i + 1}.2: Digital execution embeds an ISO 32000-1 /Sig dictionary and SHA-256 digest.`,
+                `Clause ${i + 1}.2: Sample clause for local signature placement and SHA-256 integrity seal testing.`,
             ],
             bottomFootnote: `Footnote ${i + 1}: Bottom-of-page legal citation protected against Bates collision via 94% Shrink-to-Fit.`,
         }));
@@ -2979,7 +2979,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
 
     if (presetId === 'executive_nda_signature_audit') {
         return {
-            files: [makeSampleFile('Enterprise-Mutual-NDA-2026.pdf', 'Mutual Non-Disclosure Agreement', 3)],
+            files: [makeSampleFile('Sample-Mutual-NDA-2026.pdf', 'Mutual Non-Disclosure Agreement', 3)],
             config: {
                 ...baseCfg,
                 enableDigitalSignature: true,
@@ -2990,7 +2990,7 @@ export function getPresetPdfStudioScenario(presetId: PdfPresetScenarioId): {
                 appendAuditCertificatePage: true,
             },
             description:
-                'Loaded 3-Page Executive Mutual NDA: Places signer initials ("EV") on pages 1–2, full handwritten signature + corporate seal on page 3, embeds ISO 32000-1 /Sig /ByteRange dictionary, and appends a SHA-256 Certificate of Completion page (Score: 100/100 A+).',
+                'Loaded 3-Page Sample Mutual NDA: Places signer initials ("EV") on pages 1–2, signature + seal on page 3, and embeds a local /ByteRange SHA-256 seal dictionary, and appends a SHA-256 Certificate of Completion page (Score: 100/100 A+).',
         };
     }
 
@@ -5288,7 +5288,7 @@ export async function stampOriginalPdfPreservingLayout(params: {
             if (config.signingLocation.trim()) rows.push(`Signing Location: ${config.signingLocation.trim()}`);
             rows.push(
                 `Execution Timestamp (UTC): ${effectiveTimes.isoTimestamp}`,
-                'Processing Mode: 100% Browser-Local (Layout-Preserving PDF Overlay)',
+                'Processing Mode: Browser-Local (Layout-Preserving PDF Overlay)',
                 'Note: Local client-side visual signature & SHA-256 integrity seal (not a CA-issued PKCS#7 certificate).'
             );
 

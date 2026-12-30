@@ -214,8 +214,7 @@ function SiteFooter() {
             </Link>
 
             <p className="mt-3 max-w-sm text-sm leading-6 text-[var(--ink-secondary)]">
-              File conversions and calculations run locally in your browser; a few tools send only
-              the URL or query you enter.
+              Files are processed in your browser. Tools marked Uses network contact a server.
             </p>
 
             <div className="mt-5 flex flex-wrap items-center gap-2">

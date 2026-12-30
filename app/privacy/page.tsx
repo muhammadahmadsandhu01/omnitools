@@ -182,7 +182,7 @@ export default function PrivacyPolicyPage() {
                 Zod &amp; MSW code generation, JWT (JWS/JWE/SD-JWT), PASETO &amp; SAML 2.0 security debugging, 7-dialect Cron expression
                 simulation, 25MB JSON formatting, 19-dialect SQL beautification, Regex testing, SVG optimization, CSPRNG password/hash
                 generation, QR code creation, and pasted/uploaded <code>llms.txt</code> / AI crawler <code>robots.txt</code> generation run
-                in client-side runtime memory.
+                in client-side runtime memory. Opening a <code>.duckdb</code> file fetches the static DuckDB WebAssembly engine binary on demand from <code>cdn.jsdelivr.net</code> (or configured static storage); your database file itself is never uploaded.
               </li>
             </ul>
 

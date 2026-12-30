@@ -1,10 +1,11 @@
 import { SITE_URL } from '@/config/site';
 import { categories, tools } from '@/config/toolsData';
+import { isHybridTool } from '@/config/toolPresentation';
 
 const COUNTRY_SLUGS = [
   { slug: 'united-states', name: 'United States (IRS Federal, FICA & 50-State Payroll)' },
   { slug: 'united-kingdom', name: 'United Kingdom (HMRC PAYE, Personal Allowance Taper & Class 1 NI)' },
-  { slug: 'germany', name: 'Germany (BMF EStG, Steuerklasse I–VI, Soli & Sozialversicherung)' },
+  { slug: 'germany', name: 'Germany (BMF EStG, Steuerklasse I\u2013VI, Soli & Sozialversicherung)' },
   { slug: 'india', name: 'India (CBDT Section 115BAC New & Old Tax Regimes + Section 87A Rebate)' },
   { slug: 'pakistan', name: 'Pakistan (FBR Salaried Income Tax Slabs & EOBI Contributions)' },
   { slug: 'canada', name: 'Canada (CRA Federal Tax, BPA, CPP, EI & Provincial Benchmarks)' },
@@ -12,7 +13,7 @@ const COUNTRY_SLUGS = [
   { slug: 'singapore', name: 'Singapore (IRAS Progressive Tax & CPF Ordinary Wage Ceilings)' },
   { slug: 'united-arab-emirates', name: 'United Arab Emirates (0% PIT, GPSSA Nationals & Expat Gratuity)' },
   { slug: 'saudi-arabia', name: 'Saudi Arabia (0% PIT, GOSI Nationals & SANED Unemployment)' },
-  { slug: 'france', name: 'France (DGFiP Barème Progressif IR & URSSAF Social Charges)' },
+  { slug: 'france', name: 'France (DGFiP Bar\u00e8me Progressif IR & URSSAF Social Charges)' },
   { slug: 'japan', name: 'Japan (NTA Shotokuzei, Juminzei Resident Tax & Shakai Hoken)' },
   { slug: 'switzerland', name: 'Switzerland (ESTV Direct Federal Tax, Cantonal Benchmarks & AHV/ALV/BVG)' },
   { slug: 'netherlands', name: 'Netherlands (Belastingdienst Box 1, AHK, Arbeidskorting & 30% Ruling)' },
@@ -27,63 +28,40 @@ const COUNTRY_SLUGS = [
 ];
 
 export async function GET() {
-  const publishedCount = tools.filter((t) => t.status === 'published' && !t.hidden).length;
-  const totalCount = publishedCount + COUNTRY_SLUGS.length;
+  const publishedTools = tools.filter((t) => t.status === 'published' && !t.hidden);
+  const networkTools = publishedTools.filter((t) => isHybridTool(t));
+  const localCount = publishedTools.length - networkTools.length;
+  const totalCount = publishedTools.length + COUNTRY_SLUGS.length;
 
-  let markdown = `# KivaroTools — Browser-Local Web Utilities
+  let markdown = '# KivaroTools \u2014 Browser-Local Web Utilities\n\n';
+  markdown += `> KivaroTools (${SITE_URL}) provides ${publishedTools.length} free browser tools and ${COUNTRY_SLUGS.length} country salary calculators (${totalCount} utilities total) with no account required. ${localCount} tools run entirely in the browser with no file uploads, while ${networkTools.length} tools marked "Uses network" contact a server only for live market quotes, public URL inspection, or an optional 5-character SHA-1 password breach check.\n\n`;
 
-`;
-  markdown += `> Powerful Tools. Private by Design. KivaroTools (${SITE_URL}) provides ${publishedCount} free online tools and ${COUNTRY_SLUGS.length} statutory country salary calculators (${totalCount} total specialized utilities). File conversions, binary database inspections, cryptographic token debugging, PDF redaction/signing/Bates stamping, code formatting, and financial calculations execute locally in the user's browser with no registration walls; a few optional URL-inspection tools send only the public URL you enter.
-
-`;
-
-  markdown += `## Core Architecture & Privacy Guarantees
-
-`;
-  markdown += `- **Browser-Local Processing:** Built on Web Workers, Web Cryptography API, HTML5 Canvas, OffscreenCanvas, and WebAssembly so file processing and calculations run locally in client memory.
-`;
-  markdown += `- **Minimal Data Handling:** Uploaded files (PDF contracts, bank statements, SQLite/DuckDB databases, Apache Parquet/Avro/Feather files, HAR network captures, JWT/PASETO/SAML tokens, OpenAPI specs, HEIC/AVIF photos, Word/Excel/PowerPoint OpenXML archives, and salary figures) stay on your device. Optional URL-lookup tools fetch only the public URL you submit and never store page content.
-`;
-  markdown += `- **Deterministic & Standards-Compliant:** Implements ISO 32000-1 PDF 1.7 (/Type /Sig /ByteRange & 12-surface Deep CDR redaction), ECMA-376 OpenXML (.docx, .xlsx, .pptx), RFC 8259 (JSON), RFC 7519/7516/9901 (JWT/JWE/SD-JWT), OASIS SAML 2.0, PASETO v1–v4, SQLite 3 B-Tree, Apache Parquet/Avro/Arrow IPC, RFC 4180 (CSV with CWE-1236 formula injection defense), ISO 4217 (160+ currencies), and 2026–2027 statutory tax schedules.
-
-`;
+  markdown += '## Architecture & Data Handling\n\n';
+  markdown += `- **Browser-Local Processing (${localCount} tools):** File conversions, PDF merging/compression/redaction/visual signing/Bates stamping, SQLite/DuckDB/Parquet inspection, code formatting, and financial calculators run in browser memory without uploading user files.\n`;
+  markdown += `- **Network Lookups (${networkTools.length} tools):** Precious Metals Calculator and Currency & Crypto FX fetch live market quotes; llms.txt & AI Robots Studio and Meta Tags & SEO Auditor inspect a public URL only when submitted; Password & Secret Generator offers an optional Have I Been Pwned k-anonymity 5-character SHA-1 prefix check.\n`;
+  markdown += `- **Analytics & Ads:** Standard web analytics and Google AdSense ads load on the site. See ${SITE_URL}/privacy for full disclosures and DevTools verification steps.\n\n`;
 
   for (const cat of categories.filter((c) => !c.hidden)) {
-    markdown += `## ${cat.name} (${SITE_URL}/${cat.id})
-
-`;
-    const catTools = tools.filter((t) => t.categoryId === cat.id && t.status === 'published' && !t.hidden);
+    markdown += `## ${cat.name} (${SITE_URL}/${cat.id})\n\n`;
+    const catTools = publishedTools.filter((t) => t.categoryId === cat.id);
     for (const tool of catTools) {
-      const topKws = tool.keywords && tool.keywords.length > 0 ? ` (Keywords: ${tool.keywords.slice(0, 6).join(', ')})` : '';
-      markdown += `- [${tool.name}](${SITE_URL}/${tool.categoryId}/${tool.slug}): ${tool.description}${topKws}
-`;
+      const netTag = isHybridTool(tool) ? ' [Uses network]' : '';
+      markdown += `- [${tool.name}](${SITE_URL}/${tool.categoryId}/${tool.slug})${netTag}: ${tool.description}\n`;
     }
-    markdown += `
-`;
+    markdown += '\n';
   }
 
-  markdown += `## 22 Statutory Country Salary & Take-Home Pay Calculators (${SITE_URL}/finance/salary-calculator)
-
-`;
+  markdown += `## ${COUNTRY_SLUGS.length} Country Salary & Take-Home Pay Calculators (${SITE_URL}/finance/salary-calculator)\n\n`;
   for (const c of COUNTRY_SLUGS) {
-    markdown += `- [${c.name}](${SITE_URL}/finance/salary-calculator/${c.slug})
-`;
+    markdown += `- [${c.name}](${SITE_URL}/finance/salary-calculator/${c.slug})\n`;
   }
 
-  markdown += `
-## Company & Legal Documentation
-
-`;
-  markdown += `- [About KivaroTools](${SITE_URL}/about)
-`;
-  markdown += `- [Contact & Support](${SITE_URL}/contact)
-`;
-  markdown += `- [Privacy Policy](${SITE_URL}/privacy)
-`;
-  markdown += `- [Terms of Service](${SITE_URL}/terms)
-`;
-  markdown += `- [XML Sitemap](${SITE_URL}/sitemap.xml)
-`;
+  markdown += '\n## Company & Legal Documentation\n\n';
+  markdown += `- [About KivaroTools](${SITE_URL}/about)\n`;
+  markdown += `- [Contact & Support](${SITE_URL}/contact)\n`;
+  markdown += `- [Privacy Policy](${SITE_URL}/privacy)\n`;
+  markdown += `- [Terms of Service](${SITE_URL}/terms)\n`;
+  markdown += `- [XML Sitemap](${SITE_URL}/sitemap.xml)\n`;
 
   return new Response(markdown, {
     headers: {

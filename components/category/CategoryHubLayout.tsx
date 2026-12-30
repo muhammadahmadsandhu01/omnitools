@@ -109,7 +109,7 @@ export default function CategoryHubLayout({
                         <h3 className="text-sm font-semibold leading-snug text-[var(--ink-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
                           {getToolShortName(tool)}
                         </h3>
-                        <p className="mt-2 text-xs leading-5 text-[var(--ink-secondary)]">
+                        <p className="mt-2 text-sm leading-5 text-[var(--ink-secondary)]">
                           {getToolSummary(tool)}
                         </p>
                       </div>

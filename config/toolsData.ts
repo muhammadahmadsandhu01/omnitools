@@ -2987,7 +2987,6 @@ export const tools: Tool[] = [
       'sitemap to llms.txt',
       'rfc 9309 robots.txt',
       'llmstxt.org v2',
-      'llmstxt.org v2.1',
       'llms.txt token counter',
       'oai-searchbot robots.txt',
       'ietf aipref content-usage',

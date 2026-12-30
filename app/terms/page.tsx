@@ -56,7 +56,7 @@ export default function TermsOfServicePage() {
       'Terms of Service and professional usage disclaimers governing KivaroTools client-side financial, tax, legal PDF, and developer web applications.',
     inLanguage: 'en',
     datePublished: '2026-01-15',
-    dateModified: '2026-11-10',
+    dateModified: '2026-12-31',
     publisher: {
       '@type': 'Organization',
       name: 'KivaroTools',
@@ -122,7 +122,7 @@ export default function TermsOfServicePage() {
           </h1>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
-            <span>Last Updated: November 2026</span>
+            <span>Last Updated: December 2026</span>
             <span>•</span>
             <span>Effective Date: November 2026</span>
           </div>
@@ -146,9 +146,7 @@ export default function TermsOfServicePage() {
             </h2>
             <p>
               KivaroTools is an independent digital utility suite developed and operated in {OPERATOR_LOCATION}, provided
-              free of charge for a worldwide audience. The platform offers client-side financial and payroll calculators,
-              database and columnar file inspectors, document signing/redaction utilities, image converters, and developer
-              tools designed to run directly in your web browser.
+              free of charge for a worldwide audience. The platform offers browser-based financial and payroll calculators, database and columnar file inspectors, PDF signing, watermarking, Bates stamping, and redaction utilities, image converters, and developer tools. Files are processed in your browser; tools marked Uses network contact a server only for their labeled lookup features.
             </p>
             <p>
               We reserve the right to modify, update, suspend, or discontinue any feature, tool, statutory ruleset, or
@@ -170,7 +168,7 @@ export default function TermsOfServicePage() {
                 All tools on KivaroTools—including our 22 Country Salary Calculators, Universal Contractor vs. Full-Time Employee
                 (W-2 / 1099 / S-Corp / IR35) Calculator, SaaS Burn Rate, Cash Runway &amp; SAFE Cap Table Dilution Calculator,
                 Mortgage Amortization Calculator, Loan EMI Calculator, Compound Interest &amp; SIP Projection Engines, Invoice
-                Generator, Precious Metals Melt Value Tracker, PDF Digital Signer &amp; Bates Stamper, and PDF Bank Statement /
+                Generator, Precious Metals Melt Value Tracker, PDF Signer, Watermark &amp; Bates Stamper, and PDF Bank Statement /
                 Invoice PII Scrubber—are provided strictly for <strong>educational estimation, preliminary modeling, and
                   informational planning purposes</strong>.
               </p>
@@ -189,8 +187,7 @@ export default function TermsOfServicePage() {
                 constitute investment advice, securities valuation, or a formal Truth in Lending Act (TILA) disclosure.
               </li>
               <li>
-                <strong>Document Signing, Bates Stamping &amp; PII Redaction:</strong> Our PDF Digital Signer, Watermark &amp;
-                Bates Stamper, and PDF/HAR/SQLite PII Scrubbers execute automated client-side transformations. They do not
+                <strong>Document Signing, Bates Stamping &amp; PII Redaction:</strong> Our PDF Signer, Watermark &amp; Bates Stamper (which adds visual signatures and a local SHA-256 edit-detection seal, not a CA/PKI digital certificate signature) and PDF/HAR/SQLite PII Scrubbers execute automated local transformations. They do not
                 constitute legal representation or guaranteed regulatory compliance; you must independently inspect and verify
                 every signed, Bates-numbered, or redacted file before court filing, eDiscovery production, or third-party sharing.
               </li>
@@ -209,7 +206,7 @@ export default function TermsOfServicePage() {
               3. User Responsibilities &amp; Acceptable Use
             </h2>
             <p>
-              Because KivaroTools executes file transformations and calculations client-side in your device&apos;s browser,
+              Because KivaroTools executes file transformations and calculations locally in your browser,
               you retain sole responsibility for your use of the platform:
             </p>
             <ul className="list-disc pl-6 space-y-2 text-sm">

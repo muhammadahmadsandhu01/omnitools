@@ -2,7 +2,7 @@
  * KivaroTools — On-Demand Self-Hosted DuckDB-WASM Read-Only Import Bridge
  * File: lib/duckdbBridge.ts
  *
- * Lazily loads self-hosted @duckdb/duckdb-wasm assets from /duckdb/ (zero CDN requests,
+ * Lazily loads @duckdb/duckdb-wasm worker from /duckdb/ and WASM binary from R2 or pinned npm CDN (
  * zero top-level WASM/Worker imports, SSR-safe). Converts a binary .duckdb file once
  * into the existing SqliteWorkspaceState (engineFormat: 'DUCKDB_CATALOG'), then
  * immediately terminates the Worker and releases WASM memory.
@@ -41,13 +41,20 @@ const DUCKDB_MAX_FILE_BYTES = 100 * 1024 * 1024; // 100 MB (measured in Chromium
 const DUCKDB_MAX_TOTAL_ROWS = 250_000; // 250,000 total rows across all tables
 const DUCKDB_BATCH_SIZE = 2_000;
 
+// >25 MiB DuckDB WASM binaries load on demand from R2 (NEXT_PUBLIC_DUCKDB_ASSET_BASE_URL)
+// or the pinned free npm CDN fallback. Worker scripts stay same-origin under /duckdb/.
+const DUCKDB_WASM_BASE = (
+    process.env.NEXT_PUBLIC_DUCKDB_ASSET_BASE_URL ||
+    'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.33.1-dev57.0/dist'
+).replace(/\/+$/, '');
+
 const LOCAL_DUCKDB_BUNDLES = {
     mvp: {
-        mainModule: '/duckdb/duckdb-mvp.wasm',
+        mainModule: `${DUCKDB_WASM_BASE}/duckdb-mvp.wasm`,
         mainWorker: '/duckdb/duckdb-browser-mvp.worker.js',
     },
     eh: {
-        mainModule: '/duckdb/duckdb-eh.wasm',
+        mainModule: `${DUCKDB_WASM_BASE}/duckdb-eh.wasm`,
         mainWorker: '/duckdb/duckdb-browser-eh.worker.js',
     },
 };
@@ -395,7 +402,7 @@ export async function openDuckDbFile(
         duckdbModule = await import('@duckdb/duckdb-wasm');
     } catch (err) {
         throw new Error(
-            `Failed to load local DuckDB-WASM module for "${fileName}". Verify /duckdb/ assets are deployed on this origin. (${err instanceof Error ? err.message : String(err)})`
+            `Failed to load local DuckDB-WASM module for "${fileName}". Verify DuckDB-WASM assets are reachable. (${err instanceof Error ? err.message : String(err)})`
         );
     }
 

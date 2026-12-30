@@ -416,7 +416,9 @@ export default function PdfSignerBatesStudio() {
     }, []);
 
     const configRef = useRef<PdfStudioConfig>(config);
-    configRef.current = config;
+    useEffect(() => {
+        configRef.current = config;
+    }, [config]);
 
     const updateConfigWithHistory = useCallback(
         (updater: (prev: PdfStudioConfig) => PdfStudioConfig, coalesceMs = 0) => {
@@ -700,7 +702,7 @@ export default function PdfSignerBatesStudio() {
             setActivePresetId(null);
             setFiles((prev) => [...prev, ...loaded]);
             setStatusNotice(
-                `Loaded ${loaded.length} PDF file(s) (${loaded.reduce((s, x) => s + x.pageCount, 0)} pages) 100% locally in browser memory.`
+                `Loaded ${loaded.length} PDF file(s) (${loaded.reduce((s, x) => s + x.pageCount, 0)} pages) locally in browser memory.`
             );
         }
     };
@@ -1527,7 +1529,7 @@ export default function PdfSignerBatesStudio() {
             if (showPlacementGuides) setShowPlacementGuides(false);
             return;
         }
-        if (Date.now() - lastDragEndAtRef.current < 180) return;
+        if (lastDragEndAtRef.current > 0 && e.timeStamp - lastDragEndAtRef.current < 180) return;
         const surface = previewSurfaceRef.current;
         if (!surface) return;
         const rect = surface.getBoundingClientRect();
@@ -1693,7 +1695,7 @@ export default function PdfSignerBatesStudio() {
         const finalTransient = latestTransientRef.current || dragTransient;
         const didMove = s.moved;
         if (didMove) {
-            lastDragEndAtRef.current = Date.now();
+            lastDragEndAtRef.current = e.timeStamp;
         }
         dragSessionRef.current = null;
         latestTransientRef.current = null;
@@ -1866,7 +1868,7 @@ export default function PdfSignerBatesStudio() {
                                 <span>
                                     {uiMode === 'simple'
                                         ? 'Processed locally in your browser'
-                                        : '100% Client-Side PDF 1.7 Binary Studio (0 Server Uploads)'}
+                                        : 'Browser-Local PDF Signing & Bates Studio'}
                                 </span>
                             </span>
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
@@ -1929,7 +1931,7 @@ export default function PdfSignerBatesStudio() {
                             PDF Signer (<code>/ByteRange</code> &amp; SHA-256 Integrity Seal), Multi-Layer Watermark &amp; Legal Bates Stamper
                         </h2>
                         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-4xl">
-                            Execute PDF agreements with handwritten signatures, page initials, corporate seals, and ISO 32000-1{' '}
+                            Add handwritten or typed signatures, page initials, seals, and a local SHA-256{' '}
                             <code>/Sig /ByteRange</code> dictionaries; apply diagonal tiled <code>Underlay</code> or{' '}
                             <code>Overlay</code> watermarks with dynamic macros; and stamp sequential multi-PDF legal Bates numbers
                             with <code>94% Shrink-to-Fit</code> margin protection and Page 1 <code>EXHIBIT A</code> court stickers.
@@ -2383,7 +2385,7 @@ export default function PdfSignerBatesStudio() {
                                         {!isLoaded
                                             ? 'READY TO SIGN, WATERMARK OR BATES STAMP (0 FILES)'
                                             : config.enableDigitalSignature && report.signatureVerification.hasEmbeddedSigDictionary
-                                                ? '✓ ISO 32000-1 /SIG & /BYTERANGE SEALED'
+                                                ? '✓ LOCAL SHA-256 /BYTERANGE SEALED'
                                                 : '✓ BATES & WATERMARK STREAM COMPILED'}
                                     </span>
                                 </span>
@@ -2488,7 +2490,7 @@ export default function PdfSignerBatesStudio() {
                                         : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                         }`}
                                 >
-                                    {config.enableDigitalSignature ? '✓ ' : ''}1. Digital Signature &amp; /ByteRange Seal
+                                    {config.enableDigitalSignature ? '✓ ' : ''}1. Visual Signature &amp; Local Integrity Seal
                                 </button>
 
                                 <button
@@ -4442,7 +4444,7 @@ export default function PdfSignerBatesStudio() {
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0 shadow-2xs">
                     <div className="min-w-0 space-y-0.5">
                         <div className="font-bold text-slate-800 dark:text-slate-100">
-                            3. ISO 32000-1 Integrity Seal (<code>/Sig /ByteRange</code>) &amp; SHA-256 Digest
+                            3. Local Integrity Seal (<code>/ByteRange</code> SHA-256)
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all">
                             {isLoaded && report.stampedFiles[0]
@@ -4893,7 +4895,7 @@ export default function PdfSignerBatesStudio() {
                             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-4 space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                                        ISO 32000-1 /Type /Sig Dictionary &amp; Exact /ByteRange Integrity Verification
+                                        Local /ByteRange SHA-256 Integrity Verification
                                     </div>
                                     {isLoaded && config.enableDigitalSignature && (lastExportedVerificationBytes || (report.stampedFiles[0]?.stampedPdfBytes.length ?? 0) > 0) && (
                                         <button
@@ -4972,7 +4974,7 @@ export default function PdfSignerBatesStudio() {
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                                         <FileSearch className="w-4 h-4 text-indigo-600 shrink-0" />
-                                        <span>Standalone External Signed PDF Integrity Verifier (100% Local)</span>
+                                        <span>Standalone Sealed PDF Integrity Verifier (Local)</span>
                                     </div>
                                     <input
                                         ref={verifyPdfInputRef}
@@ -5039,7 +5041,7 @@ export default function PdfSignerBatesStudio() {
                                     </div>
                                 ) : (
                                     <p className="text-[11px] text-slate-500">
-                                        Upload any previously sealed PDF to confirm bytes are unchanged since export by verifying its ISO 32000-1 /Type /Sig dictionary and /ByteRange SHA-256 digest locally. Note: this integrity seal checks byte-level integrity only and does not prove signer identity.
+                                        Upload any previously sealed PDF to confirm bytes are unchanged since export by verifying its local /ByteRange SHA-256 digest (edit-detection seal, not a CA/PKI certificate signature). Note: this integrity seal checks byte-level integrity only and does not prove signer identity.
                                     </p>
                                 )}
                             </div>
@@ -5248,7 +5250,7 @@ export default function PdfSignerBatesStudio() {
                             </span>
                         )}
                         <span aria-hidden="true">•</span>
-                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold">100% local in browser</span>
+                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Local in browser</span>
                     </div>
                 </div>
 
@@ -5285,8 +5287,8 @@ export default function PdfSignerBatesStudio() {
                         <Info className="w-4 h-4 text-indigo-600 shrink-0" />
                         <span>
                             {uiMode === 'simple'
-                                ? 'Privacy & Technical Details (100% Local Processing)'
-                                : 'ISO 32000-1 /ByteRange Digital Sealing, Shrink-to-Fit Bates MarginBox & Zero-Upload Privacy Disclosure'}
+                                ? 'Privacy & Technical Details'
+                                : 'Local /ByteRange SHA-256 Integrity Seal, Shrink-to-Fit Bates Margins & Local Processing'}
                         </span>
                     </span>
                     <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold shrink-0">
@@ -5295,12 +5297,12 @@ export default function PdfSignerBatesStudio() {
                 </summary>
                 <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 leading-relaxed">
                     <p>
-                        <strong>100% Local Browser Execution:</strong> Your privileged contracts, discovery productions, and
+                        <strong>Local Browser Execution:</strong> Your privileged contracts, discovery productions, and
                         signature images are processed strictly inside your browser&apos;s local memory. Zero bytes are ever
                         uploaded to any external server.
                     </p>
                     <p>
-                        <strong>Integrity Seal &amp; eDiscovery Scope:</strong> The engine embeds an ISO 32000-1{' '}
+                        <strong>Integrity Seal &amp; eDiscovery Scope:</strong> The engine embeds a local (non-CA/PKI){' '}
                         <code>/Type /Sig</code> dictionary with <code>/SubFilter /Kivaro.SHA256.IntegritySeal</code>,{' '}
                         <code>/ByteRange</code> coverage, and SHA-256 document digests to confirm bytes are unchanged since export.
                         This integrity seal does <em>not</em> prove signer identity and is not a CA-issued X.509 certificate. For

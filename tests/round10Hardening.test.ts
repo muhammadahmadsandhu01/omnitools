@@ -62,7 +62,7 @@ describe('Round 10 Item 1 — Accurate Site-Wide Privacy Wording & No "Enterpris
   it('updates layout.tsx footer and og:image alt and removes enterprise-grade from tool copy', () => {
     const layout = readRound10File('layout.tsx');
     expect(layout.replace(/\s+/g, ' ')).toContain(
-      'File conversions and calculations run locally in your browser; a few tools send only the URL or query you enter.'
+      'Files are processed in your browser. Tools marked Uses network contact a server.'
     );
     expect(layout).not.toContain(
       'Every calculation and file conversion runs locally in your browser'
