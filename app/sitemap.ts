@@ -1,39 +1,11 @@
 import type { MetadataRoute } from 'next';
 import { categories, getPublishedTools, tools } from '@/config/toolsData';
+import { SALARY_COUNTRY_SLUGS } from '@/config/salaryCountries';
 import { SITE_URL } from '@/config/site';
-
-/**
- * 22 statutory country salary calculators registered in the application.
- */
-const COUNTRY_SLUGS = [
-  'pakistan',
-  'united-states',
-  'united-kingdom',
-  'germany',
-  'india',
-  'canada',
-  'australia',
-  'singapore',
-  'united-arab-emirates',
-  'saudi-arabia',
-  'france',
-  'japan',
-  'switzerland',
-  'netherlands',
-  'ireland',
-  'new-zealand',
-  'spain',
-  'italy',
-  'south-africa',
-  'brazil',
-  'mexico',
-  'south-korea',
-] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const siteUrl = SITE_URL;
-  // Stable release audit timestamp to prevent artificial, daily date churn
-  const lastModified = new Date('2026-10-20T00:00:00.000Z');
+  const lastModified = new Date('2026-12-07T00:00:00.000Z');
 
   // 1. Homepage
   const homeEntry: MetadataRoute.Sitemap = [
@@ -95,7 +67,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.9,
   }));
 
-  // 5. 22 Country Salary Calculator Pages (included only when salary calculator is published, not hidden, & not excluded)
+  // 5. 22 Country Salary Calculator Pages (from single-source config/salaryCountries.ts)
   const salaryTool = tools.find((t) => t.slug === 'salary-calculator');
   const includeSalaryCalculators = Boolean(
     salaryTool &&
@@ -105,12 +77,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
   );
 
   const countrySalaryEntries: MetadataRoute.Sitemap = includeSalaryCalculators
-    ? COUNTRY_SLUGS.map((slug) => ({
-        url: `${siteUrl}/finance/salary-calculator/${slug}`,
-        lastModified,
-        changeFrequency: 'weekly',
-        priority: 0.85,
-      }))
+    ? SALARY_COUNTRY_SLUGS.map((slug) => ({
+      url: `${siteUrl}/finance/salary-calculator/${slug}`,
+      lastModified,
+      changeFrequency: 'weekly',
+      priority: 0.85,
+    }))
     : [];
 
   return [

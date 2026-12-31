@@ -13,20 +13,28 @@ import {
   BookOpen,
   Scale,
 } from 'lucide-react';
-import { categories } from '@/config/toolsData';
+import { categories, getPublicTools } from '@/config/toolsData';
+import { SALARY_COUNTRIES } from '@/config/salaryCountries';
+
+const PUBLIC_TOOLS = getPublicTools();
+const TOOL_COUNT = PUBLIC_TOOLS.length;
+const NETWORK_TOOL_COUNT = PUBLIC_TOOLS.filter((t) => t.processingMode === 'hybrid').length;
+const LOCAL_TOOL_COUNT = TOOL_COUNT - NETWORK_TOOL_COUNT;
+const COUNTRY_COUNT = SALARY_COUNTRIES.length;
+const TOTAL_TOOL_COUNT = TOOL_COUNT + COUNTRY_COUNT;
 import { SITE_URL, CONTACT_EMAIL, OPERATOR_LOCATION, OFFICIAL_SOCIAL_LINKS, DEFAULT_OG_IMAGE } from '@/config/site';
 
 export const metadata: Metadata = {
   title: 'About KivaroTools — Privacy & Architecture',
   description:
-    'Learn how KivaroTools builds 100% client-side browser utilities, Web Worker file processors, and verified financial/tax engines with zero server uploads.',
+    `Learn how KivaroTools builds ${TOOL_COUNT} free browser utilities and ${COUNTRY_COUNT} country salary calculators with local processing and clearly labeled network lookups.`,
   alternates: {
     canonical: `${SITE_URL}/about`,
   },
   openGraph: {
     title: 'About KivaroTools — Privacy & Architecture | KivaroTools',
     description:
-      'Learn how KivaroTools builds 100% client-side browser utilities, Web Worker file processors, and verified financial/tax engines with zero server uploads.',
+      `Learn how KivaroTools builds ${TOOL_COUNT} free browser utilities and ${COUNTRY_COUNT} country salary calculators with local processing and clearly labeled network lookups.`,
     url: `${SITE_URL}/about`,
     type: 'website',
     images: [DEFAULT_OG_IMAGE],
@@ -37,7 +45,7 @@ export const metadata: Metadata = {
     creator: '@kivarotools',
     title: 'About KivaroTools — Privacy & Architecture | KivaroTools',
     description:
-      'Learn how KivaroTools builds 100% client-side browser utilities, Web Worker file processors, and verified financial/tax engines with zero server uploads.',
+      `Learn how KivaroTools builds ${TOOL_COUNT} free browser utilities and ${COUNTRY_COUNT} country salary calculators with local processing and clearly labeled network lookups.`,
     images: [`${SITE_URL}/og-image.png`],
   },
 };
@@ -46,10 +54,11 @@ export default function AboutPage() {
   const aboutSchema = {
     '@context': 'https://schema.org',
     '@type': 'AboutPage',
+    '@id': `${SITE_URL}/about#webpage`,
     name: 'About KivaroTools',
     url: `${SITE_URL}/about`,
     description:
-      'Overview of KivaroTools client-side software architecture, editorial & mathematical accuracy verification standards, and privacy model.',
+      `Overview of KivaroTools browser-local software architecture, editorial & mathematical accuracy verification standards, and privacy model across ${TOOL_COUNT} browser tools and ${COUNTRY_COUNT} country tax calculators.`,
     mainEntity: {
       '@type': 'Organization',
       '@id': `${SITE_URL}/#organization`,
@@ -64,7 +73,7 @@ export default function AboutPage() {
         url: 'https://www.linkedin.com/in/muhammad-ahmad-b81794291/',
       },
       disambiguatingDescription:
-        'KivaroTools (https://kivarotools.com) is an independent, 100% free browser-based utility platform founded by software engineer Muhammad Ahmad, providing 30+ client-side developer, financial, PDF, image, and SEO tools with zero user registration, zero login forms, and zero credential collection. KivaroTools operates independently and is not affiliated with Kivaro Tech (kivarotech.com), Kivaro AI (kivaroai.com), or Kivaro Home.',
+        `KivaroTools (https://kivarotools.com) is an independent, 100% free browser-based utility platform founded by software engineer Muhammad Ahmad, providing ${TOOL_COUNT} browser-based developer, financial, PDF, image, and SEO tools (${LOCAL_TOOL_COUNT} local-only and ${NETWORK_TOOL_COUNT} with labeled network lookups) plus ${COUNTRY_COUNT} statutory country salary calculators (${TOTAL_TOOL_COUNT} specialized tools total) with zero user registration, zero login forms, and zero credential collection. KivaroTools operates independently and is not affiliated with Kivaro Tech (kivarotech.com), Kivaro AI (kivaroai.com), or Kivaro Home.`,
       logo: {
         '@type': 'ImageObject',
         url: `${SITE_URL}/kivaro-logo-512.png`,
@@ -82,11 +91,24 @@ export default function AboutPage() {
     },
   };
 
+  const breadcrumbSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: SITE_URL },
+      { '@type': 'ListItem', position: 2, name: 'About', item: `${SITE_URL}/about` },
+    ],
+  };
+
   return (
     <main className="w-full">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(aboutSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
       <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
         {/* Breadcrumb Navigation */}
@@ -114,18 +136,18 @@ export default function AboutPage() {
         <header className="mb-12 border-b border-slate-200 pb-10 dark:border-slate-800">
           <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300">
             <ShieldCheck className="h-4 w-4" />
-            Privacy-Conscious Enterprise Utility Suite
+            Independent Browser Utility Suite
           </div>
 
           <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl lg:text-5xl dark:text-white">
-            Powerful Tools. <span className="text-blue-600">Private by Design.</span>
+            About KivaroTools
           </h1>
 
           <p className="mt-4 max-w-3xl text-base leading-7 text-slate-600 sm:text-lg dark:text-slate-300">
-            KivaroTools provides 23+ free, enterprise-grade browser-based utilities and 22 statutory country salary
-            calculators for software engineers, financial planners, creators, and businesses worldwide. We believe
-            essential computational tools should be fast, deterministic, and private—without registration walls,
-            watermarks, or server data uploads.
+            KivaroTools provides <strong>{TOOL_COUNT} free browser-based utilities</strong> and{' '}
+            <strong>{COUNTRY_COUNT} statutory country salary calculators</strong> ({TOTAL_TOOL_COUNT} specialized tools in total) for software engineers,
+            financial planners, legal operations teams, creators, and businesses worldwide. We believe essential computational
+            tools should be fast, deterministic, and private—without registration walls or watermarks. {LOCAL_TOOL_COUNT} tools run entirely in your browser, and {NETWORK_TOOL_COUNT} tools marked Uses network make targeted lookups when requested.
           </p>
         </header>
 
@@ -154,11 +176,11 @@ export default function AboutPage() {
                 <Cpu className="h-6 w-6" />
               </div>
               <h3 className="mt-4 text-base font-semibold text-slate-900 dark:text-white">
-                100% Client-Side Execution
+                Local-First Browser Execution
               </h3>
               <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
-                Financial modeling, code formatting, image compression, PDF operations, cryptographic generation, and text
-                transformations execute directly within your browser runtime via Web Workers, Web Crypto API, and HTML5 Canvas.
+                Financial modeling, SQLite/Parquet database querying, PDF visual signing, integrity sealing &amp; redaction, HEIC/AVIF conversion,
+                and JWT/SAML debugging run directly inside your browser runtime via Web Workers, Web Crypto API, and HTML5 Canvas. Tools that need live rates, URL inspection, or optional breach checks are marked Uses network.
               </p>
             </div>
 
@@ -171,7 +193,7 @@ export default function AboutPage() {
               </h3>
               <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Every utility is immediately accessible without paywalls or daily quotas. No account sign-ups, credit cards,
-                or email registrations are required to format code, generate PDF invoices, or compute payroll taxes.
+                or email registrations are required to format code, Bates-stamp legal PDFs, or compute global payroll taxes.
               </p>
             </div>
 
@@ -183,8 +205,8 @@ export default function AboutPage() {
                 Deterministic Accuracy
               </h3>
               <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
-                Calculators and parsers are codified against official RFC specifications, BIPM/NIST metrology constants,
-                and published statutory tax schedules with automated regression test suites.
+                Calculators and binary parsers are codified against official IETF/W3C/ISO specifications, BIPM/NIST metrology
+                constants, and published statutory tax schedules with multi-thousand-case automated regression test suites.
               </p>
             </div>
           </div>
@@ -201,33 +223,36 @@ export default function AboutPage() {
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-4 text-sm leading-6 text-slate-600 dark:text-slate-400">
             <p>
-              KivaroTools is engineered and maintained by an independent software engineering team based in {OPERATOR_LOCATION},
+              KivaroTools is independently engineered and maintained in {OPERATOR_LOCATION},
               serving users worldwide. Every tool on our platform undergoes a rigorous multi-stage verification process before publication:
             </p>
             <ul className="space-y-3">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-slate-900 dark:text-white">Statutory &amp; RFC Grounding:</strong> Financial calculators
-                  cite primary statutory tax authorities (IRS, HMRC, BMF, CBDT, FBR, CRA, ATO, IRAS) with explicit ruleset version IDs
-                  and documented exclusions. Developer tools strictly follow IETF RFC 8259 (JSON), RFC 4648 (Base64), RFC 4180 (CSV),
-                  and ISO/IEC 18004 (QR Code) specifications.
+                  <strong className="text-slate-900 dark:text-white">Statutory &amp; RFC Specification Grounding:</strong> Financial
+                  and payroll calculators cite primary statutory tax authorities (IRS Rev. Proc. 2025-32, UK HMRC PAYE &amp; Off-Payroll
+                  IR35, German BMF EStG, India CBDT Sec 115BAC &amp; 44ADA, Pakistan FBR Finance Act, Canada CRA T4/CCPC, Australia ATO
+                  Stage 3, Singapore IRAS/CPF) with explicit ruleset version IDs. Developer, document, and GEO tools strictly implement
+                  IETF RFC 8259 (JSON), RFC 7519/7515/7516 (JWT/JWS/JWE), OASIS SAML 2.0, OpenAPI 3.1.0, RFC 4648 (Base64), RFC 4180 (CSV),
+                  RFC 9309 (<code>robots.txt</code>), W3C TDM Reservation Protocol (<code>tdmrep.json</code>), PDF 1.7, and
+                  ISO/IEC 18004 (QR Code).
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-slate-900 dark:text-white">Automated Mathematical Oracle Testing:</strong> Calculation engines
-                  are validated against hundreds of boundary test vectors, floating-point conservation invariants, and spreadsheet
-                  formula injection (CWE-1236) security checks.
+                  <strong className="text-slate-900 dark:text-white">Automated Mathematical &amp; Binary Oracle Testing:</strong> Calculation
+                  and parsing engines are validated against thousands of boundary test vectors, IEEE-754 and <code>BigInt</code> conservation
+                  invariants, IANA timezone DST transitions, and spreadsheet formula injection (CWE-1236) security checks.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <Scale className="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-slate-900 dark:text-white">Honest Documentation:</strong> Every tool page is accompanied by
-                  comprehensive technical documentation explaining the exact mathematical formulas, algorithmic trade-offs, and browser
-                  memory limits actually implemented in the code.
+                  <strong className="text-slate-900 dark:text-white">Transparent Technical Documentation:</strong> Every tool page includes
+                  an in-depth engineering reference explaining the exact mathematical formulas, binary container layouts, algorithmic
+                  trade-offs, and browser memory limits implemented in the source code.
                 </span>
               </li>
             </ul>
@@ -239,7 +264,7 @@ export default function AboutPage() {
           <div className="flex items-center gap-2">
             <Layers className="h-5 w-5 text-blue-600" />
             <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Tool Catalogue
+              Tool Catalogue (5 Core Suites • {TOTAL_TOOL_COUNT} Specialized Utilities)
             </h2>
           </div>
 
@@ -280,16 +305,14 @@ export default function AboutPage() {
             Data Handling &amp; Security Model
           </h2>
           <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
-            Because operations execute in the client browser runtime, user documents (such as uploaded images,
-            PDFs, JSON datasets, and custom passwords) remain in local browser memory. KivaroTools does not operate
-            a central user database to store your inputs, documents, or financial calculations.
+            Files are processed in your browser without uploading your documents. {NETWORK_TOOL_COUNT} tools marked Uses network send only the query, public URL, or 5-character SHA-1 hash prefix needed for their lookup. The site also loads web analytics and Google AdSense ads—see our Privacy Policy for details.
           </p>
           <div className="mt-6 flex flex-wrap gap-4">
             <Link
               href="/"
               className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
             >
-              <span>Explore All Tools</span>
+              <span>Explore All {TOOL_COUNT} Tools</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
@@ -297,6 +320,12 @@ export default function AboutPage() {
               className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <span>Read Privacy Policy</span>
+            </Link>
+            <Link
+              href="/contact"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <span>Contact Support</span>
             </Link>
           </div>
         </section>

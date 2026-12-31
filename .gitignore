@@ -55,3 +55,7 @@ test-results/
 verify-seo.js
 scripts/apply-all-seo-upgrades.js
 .tmp_ext_fixtures/
+.tmp-*.pdf
+/lighthouse-mobile.json
+docs/upgrade-2026/screenshots/
+docs/upgrade-2026/baseline/screenshots/

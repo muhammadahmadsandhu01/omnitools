@@ -1,13 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import {
-  Menu,
-  Moon,
-  Search,
-  Sun,
-  X,
-} from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useEffect, useState } from 'react';
 
@@ -15,31 +10,36 @@ import { categories } from '@/config/toolsData';
 import ToolSearch from '@/components/layout/ToolSearch';
 import { KtMonogram } from '@/components/brand/KivaroLogo';
 
-export default function Navbar() {
-  const { theme, setTheme } = useTheme();
+const DESKTOP_SHORT_LABELS: Record<string, string> = {
+  finance: 'Finance',
+  developer: 'Developer',
+  document: 'Document',
+  media: 'Media',
+  seo: 'SEO & Text',
+};
 
-  const [mounted, setMounted] = useState(false);
+export default function Navbar() {
+  const { resolvedTheme, setTheme } = useTheme();
+  const pathname = usePathname();
+  const isHome = pathname === '/';
+
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const visibleCategories = categories.filter((category) => !category.hidden);
 
-  // Prevent the two mobile panels from being open at the same time.
   useEffect(() => {
-    if (mobileSearchOpen) {
-      setMobileMenuOpen(false);
-    }
+    if (isHome) setMobileSearchOpen(false);
+  }, [isHome]);
+
+  useEffect(() => {
+    if (mobileSearchOpen) setMobileMenuOpen(false);
   }, [mobileSearchOpen]);
 
   useEffect(() => {
-    if (mobileMenuOpen) {
-      setMobileSearchOpen(false);
-    }
+    if (mobileMenuOpen) setMobileSearchOpen(false);
   }, [mobileMenuOpen]);
 
-  // Close mobile panels with Escape.
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -47,155 +47,127 @@ export default function Navbar() {
         setMobileMenuOpen(false);
       }
     }
-
     document.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
   function toggleTheme() {
-    setTheme(theme === 'dark' ? 'light' : 'dark');
+    const currentlyDark =
+      resolvedTheme === 'dark' ||
+      (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
+    setTheme(currentlyDark ? 'light' : 'dark');
   }
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-slate-200 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 dark:border-slate-800 dark:bg-slate-950/95 dark:supports-[backdrop-filter]:bg-slate-950/80">
+    <header className="sticky top-0 z-50 w-full border-b border-[var(--border-subtle)] bg-[var(--surface-canvas)]/95 backdrop-blur-sm">
       <nav
         aria-label="Main navigation"
-        className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
+        className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8"
       >
-        {/* Logo */}
         <Link
           href="/"
           aria-label="KivaroTools home"
-          className="group flex shrink-0 items-center gap-2.5"
+          className="flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         >
-          <KtMonogram className="h-9 w-9 shrink-0 transition-transform duration-200 group-hover:scale-105" />
-
-          <span className="font-sans text-2xl font-extrabold tracking-tight">
-            <span className="text-2xl font-extrabold tracking-tight text-slate-900 transition-colors dark:text-white">
-              Kivaro
-            </span>
-            <span className="text-2xl font-extrabold tracking-tight text-blue-600 transition-colors dark:text-blue-500">
-              Tools
-            </span>
+          <KtMonogram className="h-8 w-8 shrink-0" />
+          <span className="font-sans text-xl font-bold tracking-tight">
+            <span className="text-[var(--ink-primary)]">Kivaro</span>
+            <span className="text-[var(--accent-primary)]">Tools</span>
           </span>
         </Link>
 
-        {/* Desktop search */}
-        <div className="hidden w-full max-w-md md:block lg:max-w-lg">
-          <ToolSearch />
+        <div className="hidden items-center gap-1 lg:flex">
+          {visibleCategories.map((category) => {
+            const href = `/${category.id}`;
+            const isActive = pathname === href || pathname?.startsWith(`${href}/`);
+            return (
+              <Link
+                key={category.id}
+                href={href}
+                aria-current={isActive ? 'page' : undefined}
+                className={`inline-flex min-h-[40px] items-center rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none ${
+                  isActive
+                    ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {DESKTOP_SHORT_LABELS[category.id] || category.name}
+              </Link>
+            );
+          })}
         </div>
 
-        {/* Actions */}
-        <div className="flex shrink-0 items-center gap-1">
-          {/* Mobile search */}
-          <button
-            type="button"
-            onClick={() => setMobileSearchOpen((current) => !current)}
-            aria-label={
-              mobileSearchOpen
-                ? 'Close search'
-                : 'Search tools'
-            }
-            aria-expanded={mobileSearchOpen}
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 md:hidden dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-          >
-            {mobileSearchOpen ? (
-              <X className="h-5 w-5" />
-            ) : (
-              <Search className="h-5 w-5" />
-            )}
-          </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {!isHome && (
+            <div className="hidden w-56 md:block lg:w-60">
+              <ToolSearch size="sm" enableShortcut />
+            </div>
+          )}
 
-          {/* Theme */}
-          {mounted ? (
+          <div className="flex items-center gap-1">
+            {!isHome && (
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen((c) => !c)}
+                aria-label={mobileSearchOpen ? 'Close search' : 'Search tools'}
+                aria-expanded={mobileSearchOpen}
+                className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] md:hidden"
+              >
+                {mobileSearchOpen ? (
+                  <X className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Search className="h-5 w-5" aria-hidden="true" />
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label={
-                theme === 'dark'
-                  ? 'Switch to light mode'
-                  : 'Switch to dark mode'
-              }
-              title={
-                theme === 'dark'
-                  ? 'Switch to light mode'
-                  : 'Switch to dark mode'
-              }
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="Toggle color theme"
+              title="Toggle color theme"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
-              {theme === 'dark' ? (
-                <Sun className="h-5 w-5" />
+              <Moon className="h-[18px] w-[18px] dark:hidden" aria-hidden="true" />
+              <Sun className="hidden h-[18px] w-[18px] dark:block" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((c) => !c)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] lg:hidden"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-5 w-5" aria-hidden="true" />
               ) : (
-                <Moon className="h-5 w-5" />
+                <Menu className="h-5 w-5" aria-hidden="true" />
               )}
             </button>
-          ) : (
-            <div
-              aria-hidden="true"
-              className="h-9 w-9"
-            />
-          )}
-
-          {/* Mobile menu */}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((current) => !current)}
-            aria-label={
-              mobileMenuOpen
-                ? 'Close navigation menu'
-                : 'Open navigation menu'
-            }
-            aria-expanded={mobileMenuOpen}
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 md:hidden dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-          >
-            {mobileMenuOpen ? (
-              <X className="h-5 w-5" />
-            ) : (
-              <Menu className="h-5 w-5" />
-            )}
-          </button>
+          </div>
         </div>
       </nav>
 
-      {/* Mobile search panel */}
-      {mobileSearchOpen && (
-        <div className="border-t border-slate-200 bg-white px-4 py-3 md:hidden dark:border-slate-800 dark:bg-slate-950">
-          <ToolSearch
-            onNavigate={() => setMobileSearchOpen(false)}
-          />
+      {!isHome && mobileSearchOpen && (
+        <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-3 md:hidden">
+          <ToolSearch size="sm" onNavigate={() => setMobileSearchOpen(false)} />
         </div>
       )}
 
-      {/* Mobile category menu */}
       {mobileMenuOpen && (
-        <div className="border-t border-slate-200 bg-white px-4 py-4 md:hidden dark:border-slate-800 dark:bg-slate-950">
-          <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Categories
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            {categories.filter((category) => !category.hidden).map((category) => {
-              const Icon = category.icon;
-
-              return (
-                <Link
-                  key={category.id}
-                  href={`/${category.id}`}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-3 text-sm font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-800 dark:text-slate-300 dark:hover:border-blue-900 dark:hover:bg-blue-950/30 dark:hover:text-blue-400"
-                >
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${category.color}`}
-                  />
-                  <span className="truncate">
-                    {category.name}
-                  </span>
-                </Link>
-              );
-            })}
+        <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-3 lg:hidden">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {visibleCategories.map((category) => (
+              <Link
+                key={category.id}
+                href={`/${category.id}`}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-[44px] items-center rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+              >
+                {DESKTOP_SHORT_LABELS[category.id] || category.name}
+              </Link>
+            ))}
           </div>
         </div>
       )}

@@ -2,20 +2,74 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ============================================================
-   Global Viewport & Responsive Overflow Safeguards
-   Ensures 100% smooth horizontal containment across 320px–4K screens
+   KivaroTools — Locked Design Tokens
+   Pure white light mode · Neutral dark mode
+   Typography: IBM Plex Sans + IBM Plex Mono
    ============================================================ */
+:root {
+  --surface-canvas: #ffffff;
+  --surface-card: #ffffff;
+  --surface-subtle: #f8fafc;
+  --surface-hover: #f1f5f9;
+
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #eff6ff;
+  --accent-border: #bfdbfe;
+
+  --signal-network-ink: #92400e;
+  --signal-network-bg: #fffbeb;
+  --signal-network-border: #fde68a;
+}
+
+.dark {
+  --surface-canvas: #0b0f17;
+  --surface-card: #111827;
+  --surface-subtle: #151e2e;
+  --surface-hover: #1e293b;
+
+  --border-subtle: #1f2937;
+  --border-strong: #334155;
+
+  --ink-primary: #f8fafc;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #94a3b8;
+
+  --accent-primary: #60a5fa;
+  --accent-hover: #93c5fd;
+  --accent-soft: rgba(96, 165, 250, 0.14);
+  --accent-border: rgba(96, 165, 250, 0.35);
+
+  --signal-network-ink: #fbbf24;
+  --signal-network-bg: rgba(245, 158, 11, 0.12);
+  --signal-network-border: rgba(251, 191, 36, 0.32);
+}
+
+@theme inline {
+  --font-sans: var(--font-ibm-plex-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-ibm-plex-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 html,
 body {
   max-width: 100%;
   overflow-x: clip;
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
 }
 
 /* ============================================================
-   Enterprise Typography & Documentation Styling (.prose)
-   Provides rich editorial hierarchy in Tailwind v4 without external plugins
+   Editorial Documentation Styling (.prose)
    ============================================================ */
 .prose {
   line-height: 1.75;
@@ -53,7 +107,7 @@ body {
 }
 
 .prose :not(pre) > code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-family: var(--font-mono);
   font-size: 0.85em;
   font-weight: 500;
   padding: 0.15rem 0.4rem;
@@ -73,8 +127,6 @@ body {
 
 /* ============================================================
    Mobile-First Horizontal Scrollable Table Architecture
-   Prevents vertical character-by-character word breaking on mobile
-   and enables smooth left-right touch scrolling across all screens
    ============================================================ */
 .overflow-x-auto,
 .overflow-auto {
@@ -115,7 +167,6 @@ td,
   white-space: nowrap;
 }
 
-/* Hide default disclosure triangle on <summary> elements using custom chevrons */
 summary::-webkit-details-marker {
   display: none;
 }

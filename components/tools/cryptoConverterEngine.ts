@@ -5,7 +5,7 @@
  * Sourced from:
  * 1. European Central Bank (ECB) daily reference rates via Frankfurter API (Primary Fiat)
  * 2. Open ExchangeRate-API (Secondary Fiat Fallback)
- * 3. CoinGecko Order Book Volume-Weighted Spot Prices (Cryptocurrencies)
+ * 3. CoinGecko Volume-Weighted Spot Prices (8 Major Cryptocurrencies)
  */
 
 /* =========================================================================
@@ -13,6 +13,15 @@
    ========================================================================= */
 
 export type CurrencyType = 'fiat' | 'crypto';
+
+export type ExtendedCurrencyGroup = 'fiat' | 'crypto' | 'metal';
+
+/**
+ * Controls how bank/card spread % and fixed fees are applied:
+ * - 'deduct' (Net Proceeds / Receiving): effectiveRate = ref * (1 - markup/100), net = max(0, gross - fixedFee)
+ * - 'add' (Total Cost / Buying): effectiveRate = ref * (1 + markup/100), total = gross + fixedFee
+ */
+export type SpreadMode = 'deduct' | 'add';
 
 export type FreshnessState =
   | 'LIVE'
@@ -42,6 +51,7 @@ export interface CryptoMarketInfo {
 
 export interface NormalizedRatesPayload {
   timestamp: number;
+  cryptoTimestamp?: number;
   rates: RateMap;
   cryptoInfo: Record<string, CryptoMarketInfo>;
   fiatSource: FiatProviderSource;
@@ -57,6 +67,7 @@ export interface ConversionParams {
   rateMap: RateMap;
   markupPercent?: number;
   fixedFee?: number;
+  spreadMode?: SpreadMode;
 }
 
 export interface ConversionResult {
@@ -66,6 +77,7 @@ export interface ConversionResult {
   referenceRate: number | null;
   markupPercent: number;
   fixedFee: number;
+  spreadMode: SpreadMode;
   effectiveRate: number | null;
   rawConvertedAmount: number | null;
   isValid: boolean;
@@ -81,6 +93,8 @@ export interface CalculationAudit {
   markupPercent: number;
   markupCost: number;
   fixedFee: number;
+  spreadMode: SpreadMode;
+  baseAmount: number;
   grossAmount: number;
   finalAmount: number;
   formula: string;
@@ -114,6 +128,9 @@ export const TOP_FIAT_CURRENCIES: CurrencyMetadata[] = [
   { code: 'CAD', name: 'Canadian Dollar', type: 'fiat', symbol: 'C$', flag: '🇨🇦', decimals: 2 },
   { code: 'AED', name: 'UAE Dirham', type: 'fiat', symbol: 'د.إ', flag: '🇦🇪', decimals: 2 },
   { code: 'SAR', name: 'Saudi Riyal', type: 'fiat', symbol: '﷼', flag: '🇸🇦', decimals: 2 },
+  { code: 'NGN', name: 'Nigerian Naira', type: 'fiat', symbol: '₦', flag: '🇳🇬', decimals: 2 },
+  { code: 'PHP', name: 'Philippine Peso', type: 'fiat', symbol: '₱', flag: '🇵🇭', decimals: 2 },
+  { code: 'ZAR', name: 'South African Rand', type: 'fiat', symbol: 'R', flag: '🇿🇦', decimals: 2 },
   { code: 'JPY', name: 'Japanese Yen', type: 'fiat', symbol: '¥', flag: '🇯🇵', decimals: 0 },
   { code: 'CNY', name: 'Chinese Yuan', type: 'fiat', symbol: '¥', flag: '🇨🇳', decimals: 2 },
   { code: 'SGD', name: 'Singapore Dollar', type: 'fiat', symbol: 'S$', flag: '🇸🇬', decimals: 2 },
@@ -122,7 +139,6 @@ export const TOP_FIAT_CURRENCIES: CurrencyMetadata[] = [
   { code: 'HKD', name: 'Hong Kong Dollar', type: 'fiat', symbol: 'HK$', flag: '🇭🇰', decimals: 2 },
   { code: 'TRY', name: 'Turkish Lira', type: 'fiat', symbol: '₺', flag: '🇹🇷', decimals: 2 },
   { code: 'BRL', name: 'Brazilian Real', type: 'fiat', symbol: 'R$', flag: '🇧🇷', decimals: 2 },
-  { code: 'ZAR', name: 'South African Rand', type: 'fiat', symbol: 'R', flag: '🇿🇦', decimals: 2 },
   { code: 'KRW', name: 'South Korean Won', type: 'fiat', symbol: '₩', flag: '🇰🇷', decimals: 0 },
 ];
 
@@ -148,6 +164,41 @@ export const CRYPTO_COINGECKO_MAP: Record<string, string> = {
   DOGE: 'dogecoin',
 };
 
+/**
+ * Known non-fiat metal/SDR and additional altcoin codes that third-party FX feeds
+ * may occasionally include, ensuring they are never misclassified under World Fiat Currencies.
+ */
+export const NON_FIAT_METAL_CODES = new Set(['XAU', 'XAG', 'XPT', 'XPD', 'XDR']);
+
+export const KNOWN_ADDITIONAL_CRYPTO_CODES = new Set([
+  'USDC',
+  'DAI',
+  'AAVE',
+  'LINK',
+  'SUI',
+  'LTC',
+  'BCH',
+  'DOT',
+  'AVAX',
+  'MATIC',
+  'POL',
+  'UNI',
+  'SHIB',
+  'TON',
+  'TRX',
+  'ATOM',
+  'XLM',
+  'NEAR',
+  'APT',
+  'ARB',
+  'OP',
+  'PEPE',
+  'FIL',
+  'ICP',
+  'HBAR',
+  'ETC',
+]);
+
 const METADATA_MAP: Record<string, CurrencyMetadata> = {};
 for (const item of [...TOP_FIAT_CURRENCIES, ...TOP_CRYPTO_CURRENCIES]) {
   METADATA_MAP[item.code] = item;
@@ -166,6 +217,10 @@ export const POPULAR_PAIRS = [
   { from: 'ETH', to: 'USD', label: 'ETH to USD' },
   { from: 'SOL', to: 'USD', label: 'SOL to USD' },
   { from: 'BTC', to: 'PKR', label: 'BTC to PKR' },
+  { from: 'BTC', to: 'NGN', label: 'BTC to NGN' },
+  { from: 'USDT', to: 'NGN', label: 'USDT to NGN' },
+  { from: 'BTC', to: 'PHP', label: 'BTC to PHP' },
+  { from: 'BTC', to: 'ZAR', label: 'BTC to ZAR' },
 ];
 
 export const CURRENT_CACHE_VERSION = 3;
@@ -189,6 +244,20 @@ let globalFetchSequence = 0;
    ========================================================================= */
 
 /**
+ * Classifies any currency code into 'crypto', 'metal', or 'fiat'.
+ */
+export function classifyCurrencyCode(code: string): ExtendedCurrencyGroup {
+  const upper = (code || '').toUpperCase().trim();
+  if (CRYPTO_COINGECKO_MAP[upper] || KNOWN_ADDITIONAL_CRYPTO_CODES.has(upper)) {
+    return 'crypto';
+  }
+  if (NON_FIAT_METAL_CODES.has(upper)) {
+    return 'metal';
+  }
+  return 'fiat';
+}
+
+/**
  * Returns metadata for a given currency code, falling back to sensible defaults.
  */
 export function getCurrencyMetadata(code: string): CurrencyMetadata {
@@ -196,7 +265,7 @@ export function getCurrencyMetadata(code: string): CurrencyMetadata {
   if (METADATA_MAP[upper]) {
     return METADATA_MAP[upper];
   }
-  const isCryptoAsset = Boolean(CRYPTO_COINGECKO_MAP[upper]);
+  const isCryptoAsset = classifyCurrencyCode(upper) === 'crypto';
   return {
     code: upper,
     name: upper,
@@ -207,8 +276,7 @@ export function getCurrencyMetadata(code: string): CurrencyMetadata {
 }
 
 export function isCryptoCurrency(code: string): boolean {
-  const upper = (code || '').toUpperCase().trim();
-  return Boolean(CRYPTO_COINGECKO_MAP[upper]);
+  return classifyCurrencyCode(code) === 'crypto';
 }
 
 /**
@@ -255,8 +323,12 @@ export function calculateCrossRate(
  *
  * Semantics:
  * 1. referenceRate = rateMap[to] / rateMap[from]
- * 2. effectiveRate = referenceRate * (1 + markupPercent / 100)
- * 3. rawConvertedAmount = Math.max(0, amount * effectiveRate - fixedFee)
+ * 2. When spreadMode === 'deduct' (default — Net Proceeds / Receiving):
+ *    - effectiveRate = referenceRate * Math.max(0, 1 - markupPercent / 100)
+ *    - rawConvertedAmount = Math.max(0, amount * effectiveRate - fixedFee)
+ * 3. When spreadMode === 'add' (Total Cost / Buying):
+ *    - effectiveRate = referenceRate * (1 + markupPercent / 100)
+ *    - rawConvertedAmount = amount * effectiveRate + fixedFee
  */
 export function calculateConversion({
   amount,
@@ -265,9 +337,11 @@ export function calculateConversion({
   rateMap,
   markupPercent = 0,
   fixedFee = 0,
+  spreadMode = 'deduct',
 }: ConversionParams): ConversionResult {
   const from = (fromCur || '').toUpperCase().trim();
   const to = (toCur || '').toUpperCase().trim();
+  const mode: SpreadMode = spreadMode === 'add' ? 'add' : 'deduct';
 
   // Validate amount
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
@@ -278,6 +352,7 @@ export function calculateConversion({
       referenceRate: null,
       markupPercent: Math.max(0, markupPercent),
       fixedFee: Math.max(0, fixedFee),
+      spreadMode: mode,
       effectiveRate: null,
       rawConvertedAmount: null,
       isValid: false,
@@ -295,6 +370,7 @@ export function calculateConversion({
       referenceRate: null,
       markupPercent: Math.max(0, markupPercent),
       fixedFee: Math.max(0, fixedFee),
+      spreadMode: mode,
       effectiveRate: null,
       rawConvertedAmount: null,
       isValid: false,
@@ -302,12 +378,14 @@ export function calculateConversion({
     };
   }
 
-  const safeMarkup = Math.max(0, markupPercent);
-  const safeFee = Math.max(0, fixedFee);
+  const safeMarkup = Number.isFinite(markupPercent) ? Math.max(0, Math.min(100, markupPercent)) : 0;
+  const safeFee = Number.isFinite(fixedFee) ? Math.max(0, fixedFee) : 0;
 
-  const effectiveRate = referenceRate * (1 + safeMarkup / 100);
+  const multiplier = mode === 'add' ? 1 + safeMarkup / 100 : Math.max(0, 1 - safeMarkup / 100);
+  const effectiveRate = referenceRate * multiplier;
   const grossAmount = amount * effectiveRate;
-  const rawConvertedAmount = Math.max(0, grossAmount - safeFee);
+  const rawConvertedAmount =
+    mode === 'add' ? grossAmount + safeFee : Math.max(0, grossAmount - safeFee);
 
   return {
     amount,
@@ -316,6 +394,7 @@ export function calculateConversion({
     referenceRate,
     markupPercent: safeMarkup,
     fixedFee: safeFee,
+    spreadMode: mode,
     effectiveRate,
     rawConvertedAmount,
     isValid: true,
@@ -327,7 +406,8 @@ export function calculateConversion({
  */
 export function calculateInverseRate(
   referenceRate: number,
-  markupPercent = 0
+  markupPercent = 0,
+  spreadMode: SpreadMode = 'deduct'
 ): {
   inverseReference: number;
   inverseEffective: number;
@@ -337,8 +417,11 @@ export function calculateInverseRate(
     return { inverseReference: 0, inverseEffective: 0, reciprocalProduct: 0 };
   }
 
+  const safeMarkup = Math.max(0, Math.min(100, markupPercent));
   const inverseReference = 1 / referenceRate;
-  const inverseEffective = inverseReference * (1 + Math.max(0, markupPercent) / 100);
+  const multiplier =
+    spreadMode === 'add' ? 1 + safeMarkup / 100 : Math.max(0, 1 - safeMarkup / 100);
+  const inverseEffective = inverseReference * multiplier;
   const reciprocalProduct = referenceRate * inverseReference;
 
   return {
@@ -363,13 +446,26 @@ export function generateCalculationAudit(
     return null;
   }
 
+  const baseAmount = result.amount * result.referenceRate;
   const grossAmount = result.amount * result.effectiveRate;
-  const markupCost = result.amount * result.referenceRate * (result.markupPercent / 100);
+  const markupCost = baseAmount * (result.markupPercent / 100);
+  const spreadOp = result.spreadMode === 'add' ? '+' : '-';
+  const feeOp = result.spreadMode === 'add' ? '+' : '-';
 
-  const formula =
-    result.fixedFee > 0
-      ? `(${result.amount} × ${result.referenceRate.toFixed(6)} × (1 + ${result.markupPercent}%)) - ${result.fixedFee}`
-      : `${result.amount} × ${result.referenceRate.toFixed(6)} × (1 + ${result.markupPercent}%)`;
+  let formula: string;
+  if (result.markupPercent === 0 && result.fixedFee === 0) {
+    formula = `${result.amount} × ${result.referenceRate.toFixed(6)}`;
+  } else if (result.fixedFee > 0) {
+    formula =
+      result.spreadMode === 'deduct'
+        ? `max(0, (${result.amount} × ${result.referenceRate.toFixed(6)} × (1 - ${result.markupPercent}%)) - ${result.fixedFee})`
+        : `(${result.amount} × ${result.referenceRate.toFixed(6)} × (1 + ${result.markupPercent}%)) + ${result.fixedFee}`;
+  } else {
+    formula = `${result.amount} × ${result.referenceRate.toFixed(6)} × (1 ${spreadOp} ${result.markupPercent}%)`;
+  }
+
+  // Keep feeOp referenced cleanly for readability
+  void feeOp;
 
   return {
     amount: result.amount,
@@ -380,6 +476,8 @@ export function generateCalculationAudit(
     markupPercent: result.markupPercent,
     markupCost,
     fixedFee: result.fixedFee,
+    spreadMode: result.spreadMode,
+    baseAmount,
     grossAmount,
     finalAmount: result.rawConvertedAmount,
     formula,
@@ -388,7 +486,7 @@ export function generateCalculationAudit(
 
 /**
  * Formats monetary amounts safely without premature rounding or scientific notation.
- * Preserves satoshi precision for crypto and sub-cent precision for micro-fiat.
+ * Preserves 8-decimal precision for BTC/ETH and sub-cent precision for micro-fiat.
  */
 export function formatCurrencyAmount(
   value: number | null,
@@ -419,15 +517,15 @@ export function formatCurrencyAmount(
     const upper = currencyCode.toUpperCase();
     if (upper === 'BTC' || upper === 'ETH') {
       maxDecimals = 8;
-      minDecimals = 4;
+      minDecimals = absVal < 0.0001 ? 8 : 4;
     } else {
       maxDecimals = 6;
-      minDecimals = 2;
+      minDecimals = absVal < 0.01 ? 6 : 2;
     }
   } else {
     // Fiat currencies
     const meta = getCurrencyMetadata(currencyCode);
-    if (meta.decimals === 0) {
+    if (meta.decimals === 0 && absVal >= 1) {
       maxDecimals = 0;
       minDecimals = 0;
     } else if (absVal < 0.0001) {
@@ -442,10 +540,9 @@ export function formatCurrencyAmount(
     }
   }
 
-  // Handle tiny numbers without scientific notation
   const formattedNumber = new Intl.NumberFormat('en-US', {
     style: 'decimal',
-    minimumFractionDigits: minDecimals,
+    minimumFractionDigits: Math.min(minDecimals, maxDecimals),
     maximumFractionDigits: maxDecimals,
   }).format(absVal);
 
@@ -477,14 +574,11 @@ export function validateAmountInput(rawInput: string): {
     const lastComma = normalized.lastIndexOf(',');
     const lastDot = normalized.lastIndexOf('.');
     if (lastComma < lastDot) {
-      // US format: 1,500.75 -> remove thousand commas
       normalized = normalized.replace(/,/g, '');
     } else {
-      // European format: 1.500,75 -> remove thousand periods, convert comma to decimal point
       normalized = normalized.replace(/\./g, '').replace(/,/g, '.');
     }
   } else if (normalized.includes(',')) {
-    // Comma-only decimal format: 1500,75 or 125,50
     normalized = normalized.replace(/,/g, '.');
   }
 
@@ -567,7 +661,6 @@ export function filterAndSortHistoricalPoints(
     });
   }
 
-  // Sort ascending by timestamp
   validPoints.sort((a, b) => a.timestamp - b.timestamp);
 
   return validPoints;
@@ -853,7 +946,7 @@ export function loadCachedRates(): NormalizedRatesPayload | null {
   } catch {
     try {
       window.localStorage.removeItem(CACHE_STORAGE_KEY);
-    } catch {}
+    } catch { }
     return null;
   }
 }
@@ -865,12 +958,56 @@ export function saveCachedRates(payload: NormalizedRatesPayload): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
     window.localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(payload));
-  } catch {}
+  } catch { }
 }
 
 /**
- * Orchestrates multi-provider rate synchronization with fallbacks, caching,
- * and sequence-based race condition protection.
+ * Fetches server-cached consolidated market rates from `/api/rates` (primary fast path).
+ * Falls back gracefully to direct upstream calls if the server route is unavailable.
+ */
+export async function fetchServerCachedRates(): Promise<{
+  rates: RateMap;
+  cryptoInfo: Record<string, CryptoMarketInfo>;
+  fiatSource: FiatProviderSource;
+  fiatDataUpdatedAt: number | null;
+  timestamp: number;
+  cryptoTimestamp: number;
+  warningMessage?: string;
+} | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const data = await fetchWithTimeout<{
+      ok?: boolean;
+      rates?: RateMap;
+      cryptoInfo?: Record<string, CryptoMarketInfo>;
+      fiatSource?: FiatProviderSource;
+      fiatDataUpdatedAt?: number | null;
+      timestamp?: number;
+      cryptoTimestamp?: number;
+      warningMessage?: string;
+    }>('/api/rates', 6000);
+
+    if (!data || !data.ok || !data.rates || Object.keys(data.rates).length <= 2) {
+      return null;
+    }
+
+    return {
+      rates: data.rates,
+      cryptoInfo: data.cryptoInfo || {},
+      fiatSource: data.fiatSource || 'frankfurter',
+      fiatDataUpdatedAt: data.fiatDataUpdatedAt ?? null,
+      timestamp: data.timestamp || Date.now(),
+      cryptoTimestamp: data.cryptoTimestamp || Date.now(),
+      warningMessage: data.warningMessage,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Orchestrates multi-provider rate synchronization with dual-TTL caching
+ * (4h fiat / 10m crypto), automatic failover, and race condition protection.
  */
 export async function getConsolidatedMarketRates(
   forceRefresh = false
@@ -881,15 +1018,24 @@ export async function getConsolidatedMarketRates(
 }> {
   const currentSeq = ++globalFetchSequence;
   const cached = loadCachedRates();
+  const now = Date.now();
 
-  const cachedAge = cached ? Date.now() - cached.timestamp : Infinity;
-  const maxTtl =
+  const cachedAge = cached ? now - cached.timestamp : Infinity;
+  const cryptoAge = cached ? now - (cached.cryptoTimestamp ?? cached.timestamp) : Infinity;
+  const maxFiatTtl =
     cached?.fiatSource === 'exchangerate-api'
       ? FALLBACK_CACHE_TTL_MS
       : FIAT_CACHE_TTL_MS;
 
-  // Use fresh cache if available and not forced
-  if (!forceRefresh && cached && cachedAge < maxTtl) {
+  const isFiatFresh = Boolean(cached && cachedAge < maxFiatTtl);
+  const isCryptoFresh = Boolean(
+    cached &&
+    cryptoAge < CRYPTO_FRESHNESS_TTL_MS &&
+    Object.keys(cached.cryptoInfo || {}).length > 0
+  );
+
+  // Use fresh cache if BOTH fiat and crypto are within their respective TTLs and not forced
+  if (!forceRefresh && cached && isFiatFresh && isCryptoFresh) {
     return {
       payload: {
         ...cached,
@@ -898,30 +1044,69 @@ export async function getConsolidatedMarketRates(
     };
   }
 
-  // Attempt live fetching with resilience
   let fiatData: { rates: RateMap; updatedAt: number; source: FiatProviderSource } | null = null;
   let cryptoData: { rates: RateMap; cryptoInfo: Record<string, CryptoMarketInfo> } | null = null;
   let warningMessage: string | undefined;
 
-  // Fetch fiat (Primary Frankfurter -> Secondary Fallback)
-  try {
-    fiatData = await fetchFrankfurterRates();
-  } catch {
+  // 1. Primary fast path: Server-side cached `/api/rates` proxy (avoids client CoinGecko HTTP 429 limits)
+  const serverSnapshot = await fetchServerCachedRates();
+  if (serverSnapshot) {
+    if (currentSeq !== globalFetchSequence) {
+      throw new Error('Superseded by newer request');
+    }
+
+    const mergedRates: RateMap = {
+      ...(cached?.rates || {}),
+      ...serverSnapshot.rates,
+    };
+    const mergedCryptoInfo: Record<string, CryptoMarketInfo> = {
+      ...(cached?.cryptoInfo || {}),
+      ...serverSnapshot.cryptoInfo,
+    };
+
+    const serverPayload: NormalizedRatesPayload = {
+      timestamp: serverSnapshot.timestamp,
+      cryptoTimestamp: serverSnapshot.cryptoTimestamp,
+      rates: mergedRates,
+      cryptoInfo: mergedCryptoInfo,
+      fiatSource: serverSnapshot.fiatSource,
+      fiatDataUpdatedAt: serverSnapshot.fiatDataUpdatedAt,
+      freshness: 'LIVE',
+      schemaVersion: CURRENT_CACHE_VERSION,
+    };
+
+    saveCachedRates(serverPayload);
+    return {
+      payload: serverPayload,
+      warningMessage: serverSnapshot.warningMessage,
+    };
+  }
+
+  // 2. Direct browser fallback if `/api/rates` is unreachable
+  if (forceRefresh || !isFiatFresh) {
     try {
-      fiatData = await fetchFallbackExchangeRates();
-      warningMessage = 'Primary FX provider temporarily unavailable. Switched to secondary reference provider.';
+      fiatData = await fetchFrankfurterRates();
     } catch {
-      fiatData = null;
+      try {
+        fiatData = await fetchFallbackExchangeRates();
+        warningMessage =
+          'Primary ECB FX feed temporarily unavailable. Switched to secondary reference provider (ExchangeRate-API).';
+      } catch {
+        fiatData = null;
+      }
     }
   }
 
-  // Fetch crypto
-  try {
-    cryptoData = await fetchCoinGeckoCryptoRates();
-  } catch {
-    cryptoData = null;
-    if (!warningMessage) {
-      warningMessage = 'Cryptocurrency live prices temporarily unavailable. Retaining existing values.';
+  // Fetch crypto if forced or crypto cache is older than 10 minutes
+  if (forceRefresh || !isCryptoFresh) {
+    try {
+      cryptoData = await fetchCoinGeckoCryptoRates();
+    } catch {
+      cryptoData = null;
+      if (!warningMessage) {
+        warningMessage =
+          'Live cryptocurrency quotes are temporarily rate-limited. Displaying cached crypto reference prices where available.';
+      }
     }
   }
 
@@ -930,7 +1115,6 @@ export async function getConsolidatedMarketRates(
     throw new Error('Superseded by newer request');
   }
 
-  // Combine live data with cached data where partial failures occur
   const combinedRates: RateMap = {
     ...(cached?.rates || {}),
     ...(fiatData?.rates || {}),
@@ -948,11 +1132,11 @@ export async function getConsolidatedMarketRates(
   const effectiveFiatUpdatedAt =
     fiatData?.updatedAt || cached?.fiatDataUpdatedAt || null;
 
-  // If no rates could be obtained anywhere
   if (Object.keys(combinedRates).length === 0) {
     return {
       payload: {
-        timestamp: Date.now(),
+        timestamp: now,
+        cryptoTimestamp: now,
         rates: {},
         cryptoInfo: {},
         fiatSource: 'none',
@@ -960,21 +1144,23 @@ export async function getConsolidatedMarketRates(
         freshness: 'UNAVAILABLE',
         schemaVersion: CURRENT_CACHE_VERSION,
       },
-      errorMessage: 'Exchange rates are currently unavailable. Please check your internet connection.',
+      errorMessage:
+        'Exchange rates are currently unavailable. Please check your internet connection and try refreshing.',
     };
   }
 
   const freshness: FreshnessState =
-    fiatData && cryptoData
+    fiatData || cryptoData
       ? 'LIVE'
-      : fiatData || cryptoData
-      ? 'LIVE'
-      : cached
-      ? 'STALE_CACHE'
-      : 'OFFLINE';
+      : cached && isFiatFresh
+        ? 'FRESH_CACHE'
+        : cached
+          ? 'STALE_CACHE'
+          : 'OFFLINE';
 
   const newPayload: NormalizedRatesPayload = {
-    timestamp: Date.now(),
+    timestamp: fiatData ? now : cached?.timestamp ?? now,
+    cryptoTimestamp: cryptoData ? now : cached?.cryptoTimestamp ?? cached?.timestamp ?? now,
     rates: combinedRates,
     cryptoInfo: combinedCryptoInfo,
     fiatSource: effectiveFiatSource,
@@ -983,7 +1169,6 @@ export async function getConsolidatedMarketRates(
     schemaVersion: CURRENT_CACHE_VERSION,
   };
 
-  // Persist to cache
   saveCachedRates(newPayload);
 
   return {
@@ -1018,7 +1203,7 @@ export async function getHistoricalChartData(
       if (cached && Date.now() - cached.timestamp < CHART_CACHE_TTL_MS && cached.points.length > 0) {
         return { points: cached.points };
       }
-    } catch {}
+    } catch { }
   }
 
   const toDate = new Date().toISOString().slice(0, 10);
@@ -1050,7 +1235,7 @@ export async function getHistoricalChartData(
     if (sortedPoints.length === 0) {
       return {
         points: [],
-        message: 'No historical data points available for this pair.',
+        message: 'No 30-day ECB historical data points are available for this currency pair.',
       };
     }
 
@@ -1063,14 +1248,15 @@ export async function getHistoricalChartData(
             points: sortedPoints,
           })
         );
-      } catch {}
+      } catch { }
     }
 
     return { points: sortedPoints };
   } catch {
     return {
       points: [],
-      message: 'Historical market trend is temporarily unavailable. Live conversion rate remains functional.',
+      message:
+        'Historical market trend is temporarily unavailable. Live conversion rate remains functional.',
     };
   }
 }

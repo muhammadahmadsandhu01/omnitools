@@ -73,8 +73,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'PKR',
     symbol: '₨',
     defaultTaxYear: '2026-2027',
-    rulesetId: 'PK-FBR-2026.2',
-    sourceAuthority: 'Federal Board of Revenue (FBR)',
+    rulesetId: 'PK-FBR-2026.3',
+    sourceAuthority: 'Federal Board of Revenue (FBR) & EOBI',
   },
   US: {
     code: 'US',
@@ -83,8 +83,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'USD',
     symbol: '$',
     defaultTaxYear: '2026',
-    rulesetId: 'US-FED-2026.2',
-    sourceAuthority: 'Internal Revenue Service (IRS)',
+    rulesetId: 'US-FED-2026.3',
+    sourceAuthority: 'Internal Revenue Service (IRS), SSA & State Revenue Agencies',
   },
   GB: {
     code: 'GB',
@@ -112,9 +112,9 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     flag: '🇮🇳',
     currency: 'INR',
     symbol: '₹',
-    defaultTaxYear: 'FY 2025-2026 (AY 2026-2027)',
-    rulesetId: 'IN-CBDT-2026.2',
-    sourceAuthority: 'Income Tax Department (CBDT)',
+    defaultTaxYear: 'FY 2026-27 (AY 2027-28)',
+    rulesetId: 'IN-CBDT-2026.3',
+    sourceAuthority: 'Income Tax Department of India (CBDT)',
   },
   CA: {
     code: 'CA',
@@ -123,8 +123,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'CAD',
     symbol: '$',
     defaultTaxYear: '2026',
-    rulesetId: 'CA-CRA-2026.2',
-    sourceAuthority: 'Canada Revenue Agency (CRA)',
+    rulesetId: 'CA-CRA-2026.3',
+    sourceAuthority: 'Canada Revenue Agency (CRA) & Revenu Québec',
   },
   AU: {
     code: 'AU',
@@ -142,29 +142,29 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     flag: '🇸🇬',
     currency: 'SGD',
     symbol: '$',
-    defaultTaxYear: 'YA 2026',
+    defaultTaxYear: '2026',
     rulesetId: 'SG-IRAS-2026.2',
-    sourceAuthority: 'Inland Revenue Authority of Singapore (IRAS)',
+    sourceAuthority: 'Inland Revenue Authority of Singapore (IRAS) & CPF Board',
   },
   AE: {
     code: 'AE',
     name: 'United Arab Emirates',
     flag: '🇦🇪',
     currency: 'AED',
-    symbol: 'د.إ',
+    symbol: 'AED',
     defaultTaxYear: '2026',
-    rulesetId: 'AE-FTA-2026.2',
-    sourceAuthority: 'Federal Tax Authority (FTA) / GPSSA',
+    rulesetId: 'AE-MOHRE-2026.1',
+    sourceAuthority: 'Ministry of Human Resources & Emiratisation (MOHRE) & GPSSA',
   },
   SA: {
     code: 'SA',
     name: 'Saudi Arabia',
     flag: '🇸🇦',
     currency: 'SAR',
-    symbol: '﷼',
+    symbol: 'SR',
     defaultTaxYear: '2026',
-    rulesetId: 'SA-ZATCA-2026.2',
-    sourceAuthority: 'Zakat, Tax and Customs Authority (ZATCA) / GOSI',
+    rulesetId: 'SA-GOSI-2026.1',
+    sourceAuthority: 'General Organization for Social Insurance (GOSI) & ZATCA',
   },
   FR: {
     code: 'FR',
@@ -174,7 +174,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '€',
     defaultTaxYear: '2026',
     rulesetId: 'FR-DGFIP-2026.2',
-    sourceAuthority: 'Direction Générale des Finances Publiques (DGFiP)',
+    sourceAuthority: 'Direction Générale des Finances Publiques (DGFiP) & URSSAF',
   },
   JP: {
     code: 'JP',
@@ -184,7 +184,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '¥',
     defaultTaxYear: '2026',
     rulesetId: 'JP-NTA-2026.2',
-    sourceAuthority: 'National Tax Agency (NTA)',
+    sourceAuthority: 'National Tax Agency (NTA) & MHLW / Kyokai Kenpo',
   },
   CH: {
     code: 'CH',
@@ -194,7 +194,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: 'CHF',
     defaultTaxYear: '2026',
     rulesetId: 'CH-ESTV-2026.2',
-    sourceAuthority: 'Federal Tax Administration (ESTV)',
+    sourceAuthority: 'Federal Tax Administration (ESTV) & Federal Social Insurance Office (BSV)',
   },
   NL: {
     code: 'NL',
@@ -204,7 +204,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '€',
     defaultTaxYear: '2026',
     rulesetId: 'NL-BELASTING-2026.2',
-    sourceAuthority: 'Belastingdienst',
+    sourceAuthority: 'Belastingdienst (Tax and Customs Administration)',
   },
   IE: {
     code: 'IE',
@@ -213,8 +213,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'EUR',
     symbol: '€',
     defaultTaxYear: '2026',
-    rulesetId: 'IE-REVENUE-2026.2',
-    sourceAuthority: 'Revenue Commissioners',
+    rulesetId: 'IE-REV-2026.2',
+    sourceAuthority: 'Revenue Commissioners & Department of Social Protection',
   },
   NZ: {
     code: 'NZ',
@@ -234,7 +234,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '€',
     defaultTaxYear: '2026',
     rulesetId: 'ES-AEAT-2026.2',
-    sourceAuthority: 'Agencia Tributaria (AEAT)',
+    sourceAuthority: 'Agencia Tributaria (AEAT) & Seguridad Social',
   },
   IT: {
     code: 'IT',
@@ -243,8 +243,8 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'EUR',
     symbol: '€',
     defaultTaxYear: '2026',
-    rulesetId: 'IT-ENTRATE-2026.2',
-    sourceAuthority: 'Agenzia delle Entrate',
+    rulesetId: 'IT-ADE-2026.2',
+    sourceAuthority: 'Agenzia delle Entrate & INPS',
   },
   ZA: {
     code: 'ZA',
@@ -253,7 +253,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     currency: 'ZAR',
     symbol: 'R',
     defaultTaxYear: '2026-2027',
-    rulesetId: 'ZA-SARS-2026.2',
+    rulesetId: 'ZA-SARS-2027.1',
     sourceAuthority: 'South African Revenue Service (SARS)',
   },
   BR: {
@@ -264,7 +264,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: 'R$',
     defaultTaxYear: '2026',
     rulesetId: 'BR-RFB-2026.2',
-    sourceAuthority: 'Receita Federal do Brasil (RFB)',
+    sourceAuthority: 'Receita Federal do Brasil (RFB) & Previdência Social',
   },
   MX: {
     code: 'MX',
@@ -274,7 +274,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '$',
     defaultTaxYear: '2026',
     rulesetId: 'MX-SAT-2026.2',
-    sourceAuthority: 'Servicio de Administración Tributaria (SAT)',
+    sourceAuthority: 'Servicio de Administración Tributaria (SAT), IMSS & INEGI',
   },
   KR: {
     code: 'KR',
@@ -284,7 +284,7 @@ export const COUNTRY_METADATA: Record<string, CountryMetadata> = {
     symbol: '₩',
     defaultTaxYear: '2026',
     rulesetId: 'KR-NTS-2026.2',
-    sourceAuthority: 'National Tax Service (NTS)',
+    sourceAuthority: 'National Tax Service (NTS), NPS & NHIS',
   },
 };
 
@@ -518,7 +518,7 @@ export function buildCountryProgrammaticKeywords(
 ): string[] {
   const lower = String(countryName || '').toLowerCase();
   const curLower = String(currency || '').toLowerCase();
-  const cleanAuth = String(authority || '').replace(/[()]/g, '').trim();
+  const cleanAuth = String(authority || '').replace(/[()]/g, '').trim().slice(0, 18);
   return [
     `${countryName} salary calculator`,
     `${countryName} take home pay ${taxYear}`,
@@ -528,36 +528,24 @@ export function buildCountryProgrammaticKeywords(
     `${lower} gross to net salary ${currency}`,
     `${lower} paycheck tax calculator`,
     `${lower} payroll cost calculator`,
-    `${lower} salary calculator`,
-    `${lower} take home pay calculator ${taxYear}`,
-    `${lower} income tax calculator ${taxYear}`,
-    `${lower} gross to net salary calculator ${curLower}`,
-    `${lower} net salary calculator after tax and social security`,
-    `${lower} paycheck calculator monthly biweekly weekly daily hourly`,
-    `${lower} total employer cost of employment ctc calculator`,
-    `${lower} progressive tax brackets and marginal vs effective tax rate`,
-    `${lower} statutory payroll deduction ledger ${rulesetId.toLowerCase()}`,
-    `${lower} salary after tax ${currency} ${taxYear} ${cleanAuth.toLowerCase()}`,
-    `calculate net take home pay in ${lower} from gross salary`,
-    `${lower} employee social security and employer payroll contribution calculator`,
-    `${lower} annual to monthly and hourly net wage converter`,
-    `${lower} tax free allowance and progressive slab breakdown ${taxYear}`,
-    `free client side ${lower} salary and payroll tax calculator no signup`,
-    `${lower} expatriate and resident net salary comparison ${currency}`,
-    `${lower} job offer gross to net paycheck estimator ${taxYear}`,
-    `${lower} biweekly 26 pay periods vs monthly 12 pay periods calculator`,
-    `${lower} daily rate 260 working days and hourly rate 2080 hours tax`,
-    `${lower} statutory income tax reconciliation table csv export`,
-    `how much tax do i pay on my salary in ${lower} ${taxYear}`,
-    `${lower} effective tax rate vs marginal tax bracket calculator`,
-    `${lower} employer social insurance surcharge and payroll overhead`,
-    `${lower} private in-browser salary tax calculator zero data logging`,
-    `${lower} talent.com and adp paycheck calculator free alternative`,
-    `${lower} glassdoor and payscale gross to net take home alternative`,
-    `${lower} statutory tax ruleset ${rulesetId} verified payroll model`,
-    `${lower} remote worker and software engineer net salary calculator`,
-    `${lower} overtime bonus and gross compensation tax withholding`,
-    `${lower} ${currency} payslip generator and tax audit breakdown ${taxYear}`,
+    `${lower} take home pay ${taxYear}`,
+    `${lower} gross to net ${curLower}`,
+    `${lower} net salary after tax`,
+    `${lower} monthly biweekly paycheck`,
+    `${lower} employer cost ctc calculator`,
+    `${lower} marginal vs effective tax`,
+    `${lower} payroll ledger ${rulesetId.toLowerCase()}`,
+    `${lower} salary tax ${currency} ${cleanAuth.toLowerCase()}`,
+    `net take home pay in ${lower}`,
+    `${lower} social security tax calculator`,
+    `${lower} annual to monthly net wage`,
+    `${lower} tax brackets ${taxYear}`,
+    `free ${lower} salary tax calculator`,
+    `${lower} expat net salary ${currency}`,
+    `${lower} job offer paycheck estimator`,
+    `${lower} biweekly vs monthly pay`,
+    `${lower} hourly rate 2080 hours tax`,
+    `${lower} income tax table csv export`,
   ];
 }
 
@@ -571,92 +559,92 @@ export function generateStaticParams() {
 
 export const COUNTRY_SEO_META: Record<string, { title: string; description: string }> = {
   'pakistan': {
-    title: 'Salary Tax Calculator Pakistan 2026-27 (FBR)',
-    description: 'Calculate monthly in-hand salary and FBR income tax in Pakistan (PKR) for FY 2026-2027. Includes latest FBR salaried tax slabs, surcharge, and EOBI net pay.',
+    title: 'Pakistan Salary Tax Calculator 2026–27 (FBR)',
+    description: 'Calculate 2026-27 Pakistan take-home pay with Finance Act 2026 FBR slabs, 10% medical exemption, Zakat/PF, EOBI, reverse solver, and CSV export.',
   },
   'united-states': {
-    title: 'US Salary Paycheck Calculator 2026 — Net Pay',
-    description: 'Calculate US take-home pay in USD across all 50 states and DC for 2026. Includes IRS federal tax brackets, standard deduction, state tax, FICA, and Medicare.',
+    title: 'US Salary Calculator 2026 — Net Pay, FICA & State',
+    description: 'Calculate 2026 US take-home pay across 50 states + DC with IRS brackets, $184,500 Social Security cap, 401(k)/HSA, reverse solver, and CSV export.',
   },
   'united-kingdom': {
-    title: 'UK Salary Calculator 2026/27 — Take-Home Pay',
-    description: 'Calculate UK net take-home pay in GBP for 2026/27. Includes HMRC PAYE bands (England, Wales, NI & Scotland), £12,570 allowance taper, and Class 1 NI rates.',
+    title: 'UK Salary Calculator 2026/27',
+    description: 'Calculate 2026/27 UK take-home pay, reverse net-to-gross salary, 15% Employer NI (>£5k), Scottish bands, Student Loans, and £100k taper. CSV export.',
   },
   'germany': {
-    title: 'Germany Salary Calculator 2026 (Brutto Netto)',
-    description: 'Calculate German net salary (Brutto Netto Rechner) in EUR for 2026 across Tax Classes I–VI. Includes Lohnsteuer, church tax, Soli, and social insurance.',
+    title: 'Germany Salary Calculator 2026',
+    description: 'Calculate 2026 Germany net salary (Brutto-Netto), reverse net-to-gross pay, Steuerklasse I–VI, 2026 BBG caps, employer cost & CSV export. Free.',
   },
   'india': {
-    title: 'India In-Hand Salary Calculator FY 2026-27',
-    description: 'Calculate monthly in-hand salary from CTC in India (INR) for FY 2025-26 / AY 2026-27. Compare New vs Old Tax Regime slabs, Section 87A rebate, EPF, and cess.',
+    title: 'India Salary Calculator FY 2026-27',
+    description: 'Calculate India FY 2026-27 net salary under New vs Old Tax Regime, ₹12.75L zero-tax rebate, and reverse in-hand-to-gross pay with instant CSV export.',
   },
   'canada': {
-    title: 'Canada Salary Calculator 2026 — After-Tax Pay',
-    description: 'Calculate Canadian take-home pay in CAD for 2026. Includes CRA federal tax brackets (14%–33%), basic personal amount, provincial tax, CPP, and EI premiums.',
+    title: 'Canada Net to Gross & Salary Calculator 2026',
+    description: 'Calculate 2026 Canada take-home pay & reverse net-to-gross salary across all 13 provinces with CRA 14% tax brackets, CPP2 ($85k), EI, QPP, QPIP & CSV.',
   },
   'australia': {
-    title: 'Australia Pay Calculator 2026-27 — Take-Home',
-    description: 'Calculate Australian take-home pay in AUD for FY 2026-27. Includes ATO Stage 3 resident tax brackets, LITO offset, 2% Medicare levy, and Superannuation.',
+    title: 'Australia Salary Calculator 2026–27',
+    description: 'Calculate 2026-27 Australian take-home pay, ATO income tax, LITO, 2% Medicare levy, and 12% super. Includes net-to-gross solver and CSV export.',
   },
   'singapore': {
     title: 'Singapore Salary & CPF Calculator 2026 (SGD)',
-    description: 'Calculate Singapore net take-home pay in SGD for YA 2026. Includes IRAS progressive resident tax (2%–24%) and Citizen/PR CPF (20% employee, 17% employer).',
+    description: 'Calculate 2026 Singapore net take-home pay, IRAS income tax, S$8,000 CPF ceiling, employer CPF cost, SRS relief & 6 pay periods with CSV export.',
   },
   'united-arab-emirates': {
-    title: 'UAE Salary Calculator 2026 — Net Pay in AED',
-    description: 'Calculate UAE monthly and annual take-home salary in AED for expats and UAE/GCC nationals. Includes 0% income tax, GPSSA pension, and end-of-service gratuity.',
+    title: 'UAE & Dubai Salary Calculator 2026',
+    description: 'Calculate 2026 UAE and Dubai net take-home pay in AED with 0% income tax, GPSSA pension toggle, 9 pay periods, reverse solver, and CSV export.',
   },
   'saudi-arabia': {
     title: 'Saudi Arabia Salary & GOSI Calculator 2026',
-    description: 'Calculate Saudi Arabia net take-home salary in SAR for Saudi nationals and expats. Includes 0% income tax, GOSI pension & SANED deductions, and employer cost.',
+    description: 'Calculate 2026 Saudi Arabia net salary, GOSI deductions, employer cost & reverse net-to-gross pay for expats and Saudi nationals. Free CSV export.',
   },
   'france': {
-    title: 'France Net Salary Calculator 2026 (Brut/Net)',
-    description: 'Calculate French net take-home salary (Salaire Brut en Net) in EUR for 2026. Includes CGI progressive income tax (0%–45%), 10% deduction, and social charges.',
+    title: 'France Salary Calculator 2026 (Brut to Net)',
+    description: 'Calculate 2026 France net salary (Brut en Net), DGFiP income tax, 10% abattement, URSSAF charges, PER relief, employer cost & reverse net-to-gross.',
   },
   'japan': {
-    title: 'Japan Take-Home Salary Calculator 2026 (JPY)',
-    description: 'Calculate Japan net salary in JPY for 2026. Includes employment income deduction, NTA national income tax, 10% resident tax, and Shakai Hoken social insurance.',
+    title: 'Japan Salary Calculator 2026 (JPY)',
+    description: 'Calculate 2026 Japan net take-home pay (Tedori), NTA income tax, 10% resident tax, Shakai Hoken, employer cost, iDeCo & 6 pay periods with CSV.',
   },
   'switzerland': {
-    title: 'Switzerland Net Salary Calculator 2026 (CHF)',
-    description: 'Calculate Swiss gross-to-net salary in CHF for 2026. Includes federal & cantonal tax benchmarks, AHV/IV/EO, ALV unemployment, and BVG pension deductions.',
+    title: 'Switzerland Salary Calculator 2026',
+    description: 'Calculate 2026 Swiss net salary, reverse net-to-gross, and employer cost in CHF across 7 cantons (Zurich, Zug, Geneva) with AHV/BVG & CSV export.',
   },
   'netherlands': {
-    title: 'Netherlands Net Salary Calculator 2026 (EUR)',
-    description: 'Calculate Dutch gross-to-net pay (Bruto Netto) in EUR for 2026. Includes Belastingdienst Box 1 tax brackets, general & labor tax credits, and 30% ruling.',
+    title: 'Netherlands Salary Calculator 2026',
+    description: 'Calculate 2026 Netherlands net salary with Box 1 tax, 30% ruling, pre-tax pension (pensioenpremie), reverse net-to-gross, employer cost, and CSV.',
   },
   'ireland': {
-    title: 'Ireland Salary After Tax Calculator 2026',
-    description: 'Calculate Irish net take-home pay in EUR for 2026. Includes Revenue PAYE 20% and 40% tax bands, Universal Social Charge (USC), PRSI, and €4,000 tax credits.',
+    title: 'Ireland Salary Calculator 2026 (EUR)',
+    description: 'Calculate 2026 Ireland net salary in EUR with PAYE, USC (€28,700 band), Oct 2026 PRSI (4.35% / 11.4%), reverse net-to-gross solver, employer cost & CSV.',
   },
   'new-zealand': {
-    title: 'New Zealand PAYE Salary Calculator 2026-27',
-    description: 'Calculate NZ take-home pay in NZD for 2026-27. Includes IRD progressive PAYE income tax brackets (10.5%–39%), ACC Earners Levy, and KiwiSaver (0%–10%).',
+    title: 'NZ PAYE Salary Calculator 2026/27',
+    description: 'Calculate New Zealand 2026/27 take-home pay in NZD with IRD PAYE brackets, 1.75% ACC levy, 3.5% KiwiSaver, reverse net-to-gross, and CSV export.',
   },
   'spain': {
-    title: 'Spain Salary Calculator 2026 (Sueldo Neto)',
-    description: 'Calculate Spanish net salary (Calculadora Sueldo Bruto a Neto) in EUR for 2026. Includes progressive IRPF income tax bands and Seguridad Social deductions.',
+    title: 'Spain Salary Calculator 2026 (EUR)',
+    description: 'Calculate 2026 Spain net salary in EUR with regional IRPF (Madrid, Catalonia), 6.5% Social Security, reverse net-to-gross solver, employer cost, and CSV.',
   },
   'italy': {
-    title: 'Italy Net Salary Calculator 2026 (Stipendio)',
-    description: 'Calculate Italian net take-home pay (Calcolo Stipendio Netto) in EUR for 2026. Includes 3-band IRPEF income tax, INPS social contributions, and surcharges.',
+    title: 'Italy Salary Calculator 2026 (EUR)',
+    description: 'Calculate 2026 Italy net salary (RAL to netto) in EUR with 23/33/43% IRPEF, INPS, regional surtax, reverse net-to-gross solver, employer cost, and CSV.',
   },
   'south-africa': {
-    title: 'South Africa Tax & Salary Calculator 2026',
-    description: 'Calculate South African net take-home pay in ZAR for 2026/27. Includes SARS 7-bracket PAYE income tax, Primary Tax Rebate (R 17,235), 1% UIF, and 1% SDL.',
+    title: 'South Africa Salary & PAYE Calculator 2026/27',
+    description: 'Calculate South Africa take-home pay, SARS 2026/2027 PAYE brackets, UIF, 1% SDL employer cost, and reverse net-to-gross salary with CSV export.',
   },
   'brazil': {
-    title: 'Brazil CLT Net Salary Calculator 2026 (BRL)',
-    description: 'Calculate Brazilian net salary (Salário Líquido CLT) in BRL for 2026. Includes progressive INSS social security, IRRF withholding tax, and employer FGTS.',
+    title: 'Brazil Salary Calculator 2026 (BRL)',
+    description: 'Calculate 2026 Brazil CLT net salary in BRL with Lei 15.270 IRPF exemption, progressive INSS, reverse net-to-gross solver, employer cost, and CSV export.',
   },
   'mexico': {
-    title: 'Mexico Net Salary & ISR Tax Calculator 2026',
-    description: 'Calculate Mexican net take-home salary (Sueldo Neto) in MXN for 2026. Includes SAT 11-bracket ISR income tax tariff, IMSS employee quotas, and employer cost.',
+    title: 'Mexico Salary Calculator 2026 (MXN)',
+    description: 'Calculate 2026 Mexico net salary (Bruto a Neto), SAT Anexo 8 ISR brackets, 25 UMA IMSS cap, employer Infonavit cost, PPR relief & 7 periods CSV.',
   },
   'south-korea': {
-    title: 'South Korea Net Salary Calculator 2026 (KRW)',
-    description: 'Calculate South Korean take-home pay in KRW for 2026. Includes NTS 8-bracket income tax, 10% local tax, National Pension, and health/employment insurance.',
+    title: 'South Korea Salary Calculator 2026',
+    description: 'Calculate 2026 South Korea take-home pay in KRW with NTS brackets, 9.5% NPS, 4 Major Insurances, reverse net-to-gross, employer cost, and CSV.',
   },
 };
 
@@ -667,6 +655,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return {
       title: 'Not Found',
       description: 'The requested salary calculator could not be found.',
+      robots: {
+        index: false,
+        follow: true,
+      },
     };
   }
 
@@ -675,6 +667,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return {
       title: 'Jurisdiction Not Found',
       description: 'The requested country salary calculator is not supported.',
+      robots: {
+        index: false,
+        follow: true,
+      },
     };
   }
 
@@ -833,7 +829,7 @@ export default async function CountrySalaryCalculatorPage({ params }: PageProps)
           </nav>
 
           {/* Top Advertisement */}
-          <AdUnit slotId={process.env.NEXT_PUBLIC_ADSENSE_TOP_SLOT || ""} />
+          <AdUnit slotId={process.env.NEXT_PUBLIC_ADSENSE_TOP_SLOT || ''} />
 
           {/* Page Header */}
           <header className="mx-auto my-8 max-w-4xl text-center">
@@ -852,7 +848,48 @@ export default async function CountrySalaryCalculatorPage({ params }: PageProps)
           </main>
 
           {/* Bottom Advertisement */}
-          <AdUnit slotId={process.env.NEXT_PUBLIC_ADSENSE_BOTTOM_SLOT || ""} />
+          <AdUnit slotId={process.env.NEXT_PUBLIC_ADSENSE_BOTTOM_SLOT || ''} />
+
+          {/* Server-Rendered Statutory Jurisdiction Summary (Boosts SSR Text-to-HTML Ratio & AI Search Indexing) */}
+          <section
+            aria-labelledby="statutory-jurisdiction-summary-heading"
+            className="mt-10 rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:p-8"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2
+                id="statutory-jurisdiction-summary-heading"
+                className="text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-2xl"
+              >
+                {entry.meta.flag} {entry.name} ({entry.meta.currency}) Statutory Payroll &amp; Tax Engine Specification ({taxYear})
+              </h2>
+              <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-mono font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                Ruleset: {entry.meta.rulesetId}
+              </span>
+            </div>
+            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
+              The <strong>KivaroTools {entry.name} Salary Calculator ({taxYear})</strong> computes exact gross-to-net take-home pay in{' '}
+              <strong>{entry.meta.currency} ({entry.meta.symbol})</strong> using statutory income tax brackets, personal tax-free allowances, employee social security caps, and employer payroll surcharges codified from the{' '}
+              <strong>{entry.meta.sourceAuthority}</strong>. All calculations execute 100% client-side in your browser across 7 synchronized pay frequencies: Annual (1), Monthly (12), Semi-Monthly (24), Biweekly (26), Weekly (52), Daily (260 working days), and Hourly (2,080 hours).
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+                <div className="font-semibold text-slate-900 dark:text-white">Tax Authority</div>
+                <div className="mt-1 text-slate-600 dark:text-slate-400">{entry.meta.sourceAuthority}</div>
+              </div>
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+                <div className="font-semibold text-slate-900 dark:text-white">Currency &amp; Symbol</div>
+                <div className="mt-1 text-slate-600 dark:text-slate-400">{entry.meta.currency} ({entry.meta.symbol}) • ISO 4217</div>
+              </div>
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+                <div className="font-semibold text-slate-900 dark:text-white">Statutory Tax Year</div>
+                <div className="mt-1 text-slate-600 dark:text-slate-400">{taxYear} ({entry.meta.rulesetId})</div>
+              </div>
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+                <div className="font-semibold text-slate-900 dark:text-white">Execution Privacy</div>
+                <div className="mt-1 text-emerald-600 dark:text-emerald-400 font-medium">100% In-Browser • Zero Upload</div>
+              </div>
+            </div>
+          </section>
 
           {/* Country SEO & Educational Methodology Component */}
           <section className="mt-12" aria-label="Statutory Methodology and Ruleset Documentation">
@@ -862,7 +899,7 @@ export default async function CountrySalaryCalculatorPage({ params }: PageProps)
           {/* Explore All 22 Country Salary & Tax Calculators */}
           <section className="mt-16 border-t border-slate-200 dark:border-slate-800 pt-10" aria-label="Global Salary & Tax Calculators">
             <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-2xl mb-4">
-              Explore All 22 Country Salary & Tax Calculators
+              Explore All 22 Country Salary &amp; Tax Calculators
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
               Compare take-home pay, statutory income tax brackets, social contributions, and payroll overhead across global jurisdictions:
@@ -872,11 +909,10 @@ export default async function CountrySalaryCalculatorPage({ params }: PageProps)
                 <Link
                   key={item.slug}
                   href={`/finance/salary-calculator/${item.slug}`}
-                  className={`flex items-center gap-2 rounded-xl border p-2.5 text-xs font-medium transition-all ${
-                    item.slug === entry.slug
-                      ? 'border-blue-600 bg-blue-50/50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/30 dark:text-blue-400 font-semibold shadow-xs'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:border-blue-500 dark:hover:text-blue-400'
-                  }`}
+                  className={`flex items-center gap-2 rounded-xl border p-2.5 text-xs font-medium transition-all ${item.slug === entry.slug
+                    ? 'border-blue-600 bg-blue-50/50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/30 dark:text-blue-400 font-semibold shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:border-blue-500 dark:hover:text-blue-400'
+                    }`}
                 >
                   <span className="text-base leading-none">{item.meta.flag}</span>
                   <span className="truncate">{item.name}</span>

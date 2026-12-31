@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { ChevronRight, Home } from 'lucide-react';
+import { ChevronRight, Home, CheckCircle2, ShieldCheck, Globe } from 'lucide-react';
 
 import { categories, tools, getRelatedTools } from '@/config/toolsData';
+import { SALARY_COUNTRIES } from '@/config/salaryCountries';
 import AdUnit from '@/components/ads/AdUnit';
 import { SITE_URL, DEFAULT_OG_IMAGE } from '@/config/site';
 
@@ -15,6 +16,14 @@ type PageProps = {
     category: string;
     slug: string;
   }>;
+};
+
+const CATEGORY_TO_SCHEMA_APP_CATEGORY: Record<string, string> = {
+  finance: 'FinanceApplication',
+  developer: 'DeveloperApplication',
+  document: 'BusinessApplication',
+  media: 'MultimediaApplication',
+  seo: 'UtilitiesApplication',
 };
 
 export function generateStaticParams() {
@@ -36,6 +45,10 @@ export function resolveCanonicalRoute(category: string, slug: string): {
 
   if (slug === 'auto-loan-calculator') {
     return { resolvedCategory: 'finance', resolvedSlug: 'emi-calculator' };
+  }
+
+  if (category === 'seo' && slug === 'word-counter') {
+    return { resolvedCategory: 'seo', resolvedSlug: 'text-analyzer' };
   }
 
   const resolvedSlug =
@@ -65,36 +78,107 @@ export function resolveCanonicalRoute(category: string, slug: string): {
                           slug === 'compress-pdf-to-100kb' ||
                           slug === 'compress-pdf-to-200kb'
                           ? 'compress-pdf'
-                          : slug === 'parquet-to-csv' ||
-                            slug === 'avro-viewer' ||
-                            slug === 'avro-to-json' ||
-                            slug === 'avro-to-csv' ||
-                            slug === 'feather-viewer' ||
-                            slug === 'arrow-viewer' ||
-                            slug === 'feather-to-csv'
-                            ? 'parquet-viewer'
-                            : slug;
+                          : slug === 'pdf-redactor' ||
+                            slug === 'pdf-pii-scrubber' ||
+                            slug === 'bank-statement-redactor' ||
+                            slug === 'invoice-redactor' ||
+                            slug === 'redact-pdf'
+                            ? 'pdf-scrubber'
+                            : slug === 'parquet-to-csv' ||
+                              slug === 'avro-viewer' ||
+                              slug === 'avro-to-json' ||
+                              slug === 'avro-to-csv' ||
+                              slug === 'feather-viewer' ||
+                              slug === 'arrow-viewer' ||
+                              slug === 'feather-to-csv'
+                              ? 'parquet-viewer'
+                              : slug === 'har-viewer' ||
+                                slug === 'har-sanitizer' ||
+                                slug === 'har-to-k6' ||
+                                slug === 'har-to-playwright' ||
+                                slug === 'har-to-openapi' ||
+                                slug === 'saml-har-analyzer'
+                                ? 'har-analyzer'
+                                : slug === 'llms-txt-validator' ||
+                                  slug === 'llms-full-txt-generator' ||
+                                  slug === 'ai-robots-txt-generator' ||
+                                  slug === 'ai-crawler-generator' ||
+                                  slug === 'tdmrep-generator'
+                                  ? 'llms-txt-generator'
+                                  : slug === 'sqlite-browser' ||
+                                    slug === 'duckdb-viewer' ||
+                                    slug === 'sqlite-online' ||
+                                    slug === 'db-file-viewer' ||
+                                    slug === 'sqlite-erd-generator' ||
+                                    slug === 'sqlite-to-postgres'
+                                    ? 'sqlite-viewer'
+                                    : slug === 'startup-runway-calculator' ||
+                                      slug === 'safe-dilution-calculator' ||
+                                      slug === 'cap-table-simulator' ||
+                                      slug === 'default-alive-calculator' ||
+                                      slug === 'burn-multiple-calculator' ||
+                                      slug === 'liquidation-preference-calculator'
+                                      ? 'saas-burn-rate-calculator'
+                                      : slug === '1099-vs-w2-calculator' ||
+                                        slug === 'w2-to-1099-calculator' ||
+                                        slug === 'ir35-calculator' ||
+                                        slug === 's-corp-tax-calculator' ||
+                                        slug === 't4-vs-incorporated-calculator' ||
+                                        slug === 'eor-cost-calculator'
+                                        ? 'contractor-vs-employee-calculator'
+                                        : slug === 'openapi-to-zod' ||
+                                          slug === 'swagger-to-typescript' ||
+                                          slug === 'swagger-to-zod' ||
+                                          slug === 'openapi-mock-generator' ||
+                                          slug === 'openapi-msw-generator' ||
+                                          slug === 'openapi-tanstack-query-generator'
+                                          ? 'openapi-to-typescript'
+                                          : slug === 'heic-to-png' ||
+                                            slug === 'avif-to-jpg' ||
+                                            slug === 'avif-to-png' ||
+                                            slug === 'heic-converter' ||
+                                            slug === 'avif-converter' ||
+                                            slug === 'heif-to-jpg'
+                                            ? 'heic-to-jpg'
+                                            : slug === 'paseto-debugger' ||
+                                              slug === 'saml-decoder' ||
+                                              slug === 'saml-debugger' ||
+                                              slug === 'jwe-debugger' ||
+                                              slug === 'jwk-to-pem' ||
+                                              slug === 'jwt-decoder'
+                                              ? 'jwt-debugger'
+                                              : slug === 'cron-generator' ||
+                                                slug === 'crontab-guru' ||
+                                                slug === 'quartz-cron-generator' ||
+                                                slug === 'aws-eventbridge-cron' ||
+                                                slug === 'kubernetes-cronjob-generator' ||
+                                                slug === 'cron-to-systemd'
+                                                ? 'cron-expression-generator'
+                                                : slug === 'sign-pdf' ||
+                                                  slug === 'pdf-watermark' ||
+                                                  slug === 'bates-numbering-pdf' ||
+                                                  slug === 'bates-stamping' ||
+                                                  slug === 'pdf-exhibit-stamp' ||
+                                                  slug === 'pdf-digital-signer'
+                                                  ? 'pdf-signer-bates-stamper'
+                                                  : slug;
 
-  const resolvedCategory =
-    resolvedSlug === 'image-to-pdf' ||
-      resolvedSlug === 'pdf-merge-split' ||
-      resolvedSlug === 'pdf-to-word' ||
-      resolvedSlug === 'word-to-pdf' ||
-      resolvedSlug === 'pdf-to-excel' ||
-      resolvedSlug === 'excel-to-pdf' ||
-      resolvedSlug === 'pdf-to-ppt' ||
-      resolvedSlug === 'pdf-to-jpg' ||
-      resolvedSlug === 'compress-pdf'
+  // Deterministic lookup of canonical categoryId directly from toolsData.ts
+  const canonicalTool = tools.find(
+    (item) => item.slug === resolvedSlug && item.status === 'published' && !item.hidden
+  );
+
+  const resolvedCategory = canonicalTool
+    ? canonicalTool.categoryId
+    : category === 'pdf' || category === 'legal'
       ? 'document'
-      : category === 'pdf'
-        ? 'document'
-        : category === 'image'
-          ? 'media'
-          : category === 'seo' && resolvedSlug === 'regex-tester'
-            ? 'developer'
-            : resolvedSlug === 'parquet-viewer'
-              ? 'developer'
-              : category;
+      : category === 'image' || category === 'photo'
+        ? 'media'
+        : category === 'dev' || category === 'security' || category === 'auth' || category === 'devops'
+          ? 'developer'
+          : category === 'payroll' || category === 'tax'
+            ? 'finance'
+            : category;
 
   return { resolvedCategory, resolvedSlug };
 }
@@ -108,29 +192,28 @@ export async function generateMetadata({
   const { category, slug } = await params;
 
   if (category === 'health' || slug === 'bmi-calculator') {
-    return {
-      title: 'Health Calculator',
-      robots: { index: false, follow: false },
-    };
+    permanentRedirect('/');
   }
 
   const { resolvedCategory, resolvedSlug } = resolveCanonicalRoute(category, slug);
 
   const tool =
-    tools.find((item) => item.slug === slug && item.categoryId === category) ||
-    tools.find((item) => item.slug === resolvedSlug && item.categoryId === resolvedCategory);
+    tools.find((item) => item.slug === resolvedSlug && item.categoryId === resolvedCategory) ||
+    tools.find((item) => item.slug === slug && item.categoryId === category);
 
-  if (!tool) {
+  if (!tool || tool.status !== 'published' || tool.hidden) {
     return {
       title: 'Tool Not Found',
       description: 'The requested KivaroTools tool could not be found.',
+      robots: {
+        index: false,
+        follow: true,
+      },
     };
   }
 
   const metaTitle = tool.seoTitle || tool.name;
   const metaDescription = tool.seoDescription || tool.description;
-
-  const isPublicAndPublished = !tool.hidden && tool.status === 'published';
   const canonicalUrl = `${SITE_URL}/${resolvedCategory}/${resolvedSlug}`;
 
   return {
@@ -140,21 +223,21 @@ export async function generateMetadata({
     alternates: {
       canonical: canonicalUrl,
     },
-    robots: isPublicAndPublished
-      ? {
-        index: true,
-        follow: true,
-      }
-      : {
-        index: false,
-        follow: true,
-      },
+    robots: {
+      index: true,
+      follow: true,
+    },
     openGraph: {
       title: `${metaTitle} — KivaroTools`,
       description: metaDescription,
       url: canonicalUrl,
       type: 'website',
-      images: [DEFAULT_OG_IMAGE],
+      images: [
+        {
+          ...DEFAULT_OG_IMAGE,
+          alt: `${tool.name} | KivaroTools`,
+        },
+      ],
     },
     twitter: {
       card: 'summary_large_image',
@@ -162,7 +245,14 @@ export async function generateMetadata({
       creator: '@kivarotools',
       title: `${metaTitle} — KivaroTools`,
       description: metaDescription,
-      images: [`${SITE_URL}/og-image.png`],
+      images: [
+        {
+          url: `${SITE_URL}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: `${tool.name} | KivaroTools`,
+        },
+      ],
     },
   };
 }
@@ -184,33 +274,33 @@ export default async function ToolPage({ params }: PageProps) {
   }
 
   const tool =
-    tools.find((item) => item.slug === slug && item.categoryId === category) ||
-    tools.find((item) => item.slug === resolvedSlug && item.categoryId === resolvedCategory);
+    tools.find((item) => item.slug === resolvedSlug && item.categoryId === resolvedCategory) ||
+    tools.find((item) => item.slug === slug && item.categoryId === category);
 
   const categoryData =
-    categories.find((item) => item.id === category) ||
-    categories.find((item) => item.id === resolvedCategory);
+    categories.find((item) => item.id === resolvedCategory) ||
+    categories.find((item) => item.id === category);
 
-  if (!tool || !categoryData || tool.status !== 'published') {
+  if (!tool || !categoryData || tool.status !== 'published' || tool.hidden) {
     notFound();
   }
 
-  const relatedTools = getRelatedTools(tool);
+  const relatedTools = getRelatedTools(tool, 8);
 
   const ToolComponent =
-    toolComponents[slug] ||
+    toolComponents[resolvedSlug] ||
     toolComponents[tool.slug] ||
-    toolComponents[resolvedSlug];
+    toolComponents[slug];
 
   const SeoComponent =
-    seoComponents[slug] ||
+    seoComponents[resolvedSlug] ||
     seoComponents[tool.slug] ||
-    seoComponents[resolvedSlug];
+    seoComponents[slug];
 
   const metaDescription = tool.seoDescription || tool.description;
   const canonicalUrl = `${SITE_URL}/${resolvedCategory}/${resolvedSlug}`;
-  const topAdSlot = process.env.NEXT_PUBLIC_ADSENSE_TOP_SLOT || "";
-  const bottomAdSlot = process.env.NEXT_PUBLIC_ADSENSE_BOTTOM_SLOT || "";
+  const topAdSlot = process.env.NEXT_PUBLIC_ADSENSE_TOP_SLOT || '';
+  const bottomAdSlot = process.env.NEXT_PUBLIC_ADSENSE_BOTTOM_SLOT || '';
 
   const breadcrumbSchema = {
     '@context': 'https://schema.org',
@@ -233,7 +323,7 @@ export default async function ToolPage({ params }: PageProps) {
               name={tool.name}
               description={metaDescription}
               category={resolvedCategory}
-              applicationCategory={tool.applicationCategory}
+              applicationCategory={tool.applicationCategory || CATEGORY_TO_SCHEMA_APP_CATEGORY[resolvedCategory]}
               url={canonicalUrl}
               featureList={tool.featureList}
               keywords={tool.keywords}
@@ -253,16 +343,12 @@ export default async function ToolPage({ params }: PageProps) {
           className="mb-8"
         >
           <ol className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400">
-
             <li>
               <Link
                 href="/"
                 className="inline-flex items-center gap-1.5 transition-colors hover:text-blue-600 dark:hover:text-blue-400"
               >
-                <Home
-                  className="h-4 w-4"
-                  aria-hidden="true"
-                />
+                <Home className="h-4 w-4" aria-hidden="true" />
                 <span>Home</span>
               </Link>
             </li>
@@ -290,13 +376,11 @@ export default async function ToolPage({ params }: PageProps) {
             >
               {tool.name}
             </li>
-
           </ol>
         </nav>
 
         {/* Tool Header */}
         <header className="mx-auto mb-8 max-w-3xl text-center sm:mb-10">
-
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl lg:text-5xl">
             {tool.name}
           </h1>
@@ -304,7 +388,6 @@ export default async function ToolPage({ params }: PageProps) {
           <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-600 dark:text-slate-400 sm:text-lg">
             {tool.description}
           </p>
-
         </header>
 
         {/* Top Advertisement */}
@@ -323,7 +406,6 @@ export default async function ToolPage({ params }: PageProps) {
               <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
                 Tool coming soon
               </h2>
-
               <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                 This tool is currently being prepared.
               </p>
@@ -333,6 +415,85 @@ export default async function ToolPage({ params }: PageProps) {
 
         {/* Bottom Advertisement */}
         <AdUnit slotId={bottomAdSlot} />
+
+        {/* Server-Rendered Key Capabilities & Privacy Summary */}
+        {tool.featureList && tool.featureList.length > 0 && (
+          <section
+            aria-labelledby="tool-capabilities-summary"
+            className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:rounded-3xl sm:p-7"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2
+                id="tool-capabilities-summary"
+                className="text-xl font-bold tracking-tight text-slate-900 dark:text-white"
+              >
+                {tool.seoTitle || tool.name} — Core Capabilities &amp; {tool.processingMode === 'hybrid' ? 'Privacy Architecture' : 'Client-Side Architecture'}
+              </h2>
+              {tool.processingMode === 'hybrid' ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  Browser-Local + Optional URL Fetch
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  100% In-Browser • Zero Server Upload
+                </span>
+              )}
+            </div>
+            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 mb-4">
+              {tool.processingMode === 'hybrid'
+                ? (tool.processingNotice || 'Paste/upload runs in your browser. Auto-fill and Check my site send only the URL you enter to our server.')
+                : `${tool.name} is a browser-local ${categoryData.name.toLowerCase()} utility on KivaroTools engineered for instant, privacy-first execution directly inside your web browser. Every calculation, file transformation, and diagnostic check runs locally in client memory without uploading sensitive payloads to external servers.`}
+            </p>
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {tool.featureList.map((feature, index) => (
+                <li
+                  key={index}
+                  className="flex items-start gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs leading-relaxed text-slate-700 dark:border-slate-800/80 dark:bg-slate-800/40 dark:text-slate-300"
+                >
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                  <span>{feature}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* Dynamic Statutory Country Salary Calculators Hub (Auto-syncs with config/salaryCountries.ts) */}
+        {resolvedSlug === 'salary-calculator' && (
+          <section
+            aria-labelledby="country-salary-calculators-heading"
+            className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:rounded-3xl sm:p-7"
+          >
+            <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 mb-1">
+              <Globe className="h-4 w-4" aria-hidden="true" />
+              <span className="text-xs font-bold uppercase tracking-wider">
+                {SALARY_COUNTRIES.length} Statutory Country Tax Engines
+              </span>
+            </div>
+            <h2
+              id="country-salary-calculators-heading"
+              className="text-xl font-bold tracking-tight text-slate-900 dark:text-white"
+            >
+              Explore Dedicated Country Salary &amp; Take-Home Pay Calculators
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 mb-4">
+              Select any country below to open its dedicated 2026 statutory income tax, social security withholding, and gross-to-net paycheck calculator:
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {SALARY_COUNTRIES.map((country) => (
+                <Link
+                  key={country.slug}
+                  href={`/finance/salary-calculator/${country.slug}`}
+                  className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs font-semibold text-slate-800 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-200 dark:hover:border-blue-600 dark:hover:text-blue-400"
+                >
+                  {country.flag} {country.name} ({country.shortLabel}) &rarr;
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* SEO Content */}
         {SeoComponent && (

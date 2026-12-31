@@ -2,622 +2,325 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Check,
-  LayoutGrid,
-  LockKeyhole,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Wrench,
-  Zap,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 
-import { categories, tools, type CategoryId } from '@/config/toolsData';
-import AdUnit from '@/components/ads/AdUnit';
+import { categories, getPublicTools } from '@/config/toolsData';
+import { getToolShortName, getToolSummary, isHybridTool } from '@/config/toolPresentation';
+import { SALARY_COUNTRIES, type SalaryRegion } from '@/config/salaryCountries';
 import { HOME_FAQS } from '@/config/homeFaqs';
+import ToolSearch from '@/components/layout/ToolSearch';
 
 export { HOME_FAQS };
 
-type FilterCategory = 'all' | CategoryId;
+type RegionFilter = 'All' | SalaryRegion;
 
-const GLOBAL_SALARY_COUNTRIES = [
-  { name: 'Pakistan', slug: 'pakistan', flag: '🇵🇰', currency: 'PKR' },
-  { name: 'United States', slug: 'united-states', flag: '🇺🇸', currency: 'USD' },
-  { name: 'United Kingdom', slug: 'united-kingdom', flag: '🇬🇧', currency: 'GBP' },
-  { name: 'Germany', slug: 'germany', flag: '🇩🇪', currency: 'EUR' },
-  { name: 'India', slug: 'india', flag: '🇮🇳', currency: 'INR' },
-  { name: 'Canada', slug: 'canada', flag: '🇨🇦', currency: 'CAD' },
-  { name: 'Australia', slug: 'australia', flag: '🇦🇺', currency: 'AUD' },
-  { name: 'Singapore', slug: 'singapore', flag: '🇸🇬', currency: 'SGD' },
-  { name: 'UAE', slug: 'united-arab-emirates', flag: '🇦🇪', currency: 'AED' },
-  { name: 'Saudi Arabia', slug: 'saudi-arabia', flag: '🇸🇦', currency: 'SAR' },
-  { name: 'France', slug: 'france', flag: '🇫🇷', currency: 'EUR' },
-  { name: 'Japan', slug: 'japan', flag: '🇯🇵', currency: 'JPY' },
-  { name: 'Switzerland', slug: 'switzerland', flag: '🇨🇭', currency: 'CHF' },
-  { name: 'Netherlands', slug: 'netherlands', flag: '🇳🇱', currency: 'EUR' },
-  { name: 'Ireland', slug: 'ireland', flag: '🇮🇪', currency: 'EUR' },
-  { name: 'New Zealand', slug: 'new-zealand', flag: '🇳🇿', currency: 'NZD' },
-  { name: 'Spain', slug: 'spain', flag: '🇪🇸', currency: 'EUR' },
-  { name: 'Italy', slug: 'italy', flag: '🇮🇹', currency: 'EUR' },
-  { name: 'South Africa', slug: 'south-africa', flag: '🇿🇦', currency: 'ZAR' },
-  { name: 'Brazil', slug: 'brazil', flag: '🇧🇷', currency: 'BRL' },
-  { name: 'Mexico', slug: 'mexico', flag: '🇲🇽', currency: 'MXN' },
-  { name: 'South Korea', slug: 'south-korea', flag: '🇰🇷', currency: 'KRW' },
-];
+const FEATURED_TOOL_SLUGS = [
+  'compress-pdf',
+  'pdf-merge-split',
+  'pdf-scrubber',
+  'sqlite-viewer',
+  'json-formatter',
+  'salary-calculator',
+  'heic-to-jpg',
+  'llms-txt-generator',
+] as const;
+
+const REGION_TABS: RegionFilter[] = ['All', 'Americas', 'Europe', 'APAC', 'MENA', 'Africa'];
+
+const CATEGORY_DISPLAY_NAMES: Record<string, string> = {
+  document: 'Document & PDF',
+  developer: 'Developer Tools',
+  finance: 'Finance & Tax',
+  media: 'Media & Images',
+  seo: 'SEO & Text',
+};
 
 export default function HomeClient() {
-  const [activeCategory, setActiveCategory] =
-    useState<FilterCategory>('all');
+  const [activeRegion, setActiveRegion] = useState<RegionFilter>('All');
 
   const visibleCategories = useMemo(
     () => categories.filter((category) => !category.hidden),
     []
   );
 
-  const filteredTools = useMemo(() => {
-    const visibleTools = tools.filter((tool) => tool.status === 'published' && !tool.hidden);
-    if (activeCategory === 'all') {
-      return visibleTools;
-    }
+  const publishedTools = useMemo(() => getPublicTools(), []);
 
-    return visibleTools.filter((tool) => tool.categoryId === activeCategory);
-  }, [activeCategory]);
+  const networkTools = useMemo(
+    () => publishedTools.filter((tool) => isHybridTool(tool)),
+    [publishedTools]
+  );
 
-  const popularTools = useMemo(() => {
-    return tools.filter((tool) => tool.isPopular && tool.status === 'published' && !tool.hidden).slice(0, 6);
-  }, []);
+  const localOnlyCount = publishedTools.length - networkTools.length;
 
-  const getCategory = (categoryId: CategoryId) =>
-    categories.find((category) => category.id === categoryId);
+  const featuredTools = useMemo(() => {
+    const bySlug = new Map(publishedTools.map((t) => [t.slug, t]));
+    return FEATURED_TOOL_SLUGS.map((slug) => bySlug.get(slug)).filter(
+      (tool): tool is (typeof publishedTools)[number] => Boolean(tool)
+    );
+  }, [publishedTools]);
 
-  const homeAdSlot = process.env.NEXT_PUBLIC_ADSENSE_HOME_SLOT || '';
+  const toolsByCategory = useMemo(
+    () =>
+      visibleCategories.map((cat) => ({
+        category: cat,
+        label: CATEGORY_DISPLAY_NAMES[cat.id] || cat.name,
+        items: publishedTools.filter((t) => t.categoryId === cat.id),
+      })),
+    [visibleCategories, publishedTools]
+  );
+
+  const filteredCountries = useMemo(() => {
+    if (activeRegion === 'All') return SALARY_COUNTRIES;
+    return SALARY_COUNTRIES.filter((c) => c.region === activeRegion);
+  }, [activeRegion]);
+
+  const networkToolNames = useMemo(
+    () => networkTools.map((t) => getToolShortName(t)),
+    [networkTools]
+  );
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-white">
-      {/* Hero */}
-      <section className="relative overflow-hidden border-b border-slate-200 dark:border-slate-800">
-        <div className="absolute inset-0 -z-10">
-          <div className="absolute left-1/2 top-0 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-blue-500/[0.06] blur-3xl dark:bg-blue-500/[0.08]" />
-        </div>
+    <main className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)]">
+      {/* 1. Short One-Color Balanced Heading + Large Search (Ctrl+K) */}
+      <section className="border-b border-[var(--border-subtle)] bg-[var(--surface-canvas)]">
+        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+          <h1 className="max-w-3xl text-balance text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl lg:text-[42px] lg:leading-[1.15]">
+            Browser tools for files, code, and&nbsp;finance.
+          </h1>
+          <p className="mt-3 max-w-2xl text-base leading-6 text-[var(--ink-secondary)]">
+            {publishedTools.length} free utilities and {SALARY_COUNTRIES.length} country salary
+            calculators. No account required.
+          </p>
 
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8 lg:py-24">
-          <div className="mx-auto max-w-4xl text-center">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300">
-              <Sparkles className="h-4 w-4" />
-              Privacy-First Enterprise Browser Suite
-            </div>
-
-            <h1 className="text-4xl font-bold tracking-tight text-slate-950 sm:text-5xl lg:text-6xl dark:text-white">
-              Powerful Tools.
-              <span className="block text-blue-600">
-                Private by Design.
-              </span>
-            </h1>
-
-            <p className="mx-auto mt-6 max-w-2xl text-base leading-7 text-slate-600 sm:text-lg dark:text-slate-300">
-              Free, institutional-grade browser utilities for software engineers, financial planners,
-              businesses, and everyday digital workflows.
-            </p>
-
-            <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-              100% client-side execution for files &amp; code • Zero registration • Zero watermarks
-            </p>
-
-            {/* Trust points */}
-            <div className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-3 text-sm text-slate-600 dark:text-slate-400">
-              <span className="inline-flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-blue-600" />
-                Client-side privacy
-              </span>
-
-              <span className="inline-flex items-center gap-2">
-                <LockKeyhole className="h-4 w-4 text-blue-600" />
-                No account required
-              </span>
-
-              <span className="inline-flex items-center gap-2">
-                <Zap className="h-4 w-4 text-blue-600" />
-                Web Worker &amp; WASM speed
-              </span>
-            </div>
-
-            {/* Crawlable Category Quick-Links for Search Engines & Users */}
-            <div className="mt-8 flex flex-wrap justify-center gap-2">
-              {visibleCategories.map((cat) => {
-                const Icon = cat.icon;
-                return (
-                  <Link
-                    key={cat.id}
-                    href={`/${cat.id}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-700 dark:hover:text-blue-400"
-                  >
-                    <Icon className={`h-3.5 w-3.5 ${cat.color}`} />
-                    <span>{cat.name}</span>
-                  </Link>
-                );
-              })}
-            </div>
+          <div className="mt-6 max-w-2xl">
+            <ToolSearch size="lg" enableShortcut placeholder="Search tools" />
           </div>
         </div>
       </section>
 
-      {/* Popular Tools */}
-      {popularTools.length > 0 && (
-        <section className="border-b border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/30">
-          <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-            <div className="mb-7 flex items-end justify-between gap-4">
-              <div>
-                <p className="text-sm font-semibold uppercase tracking-wider text-blue-600">
-                  Quick access
-                </p>
-
-                <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-                  Popular Tools
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveCategory('all');
-                  document
-                    .getElementById('all-tools')
-                    ?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="hidden items-center gap-1 text-sm font-medium text-blue-600 transition hover:text-blue-700 sm:flex"
-              >
-                View all
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {popularTools.map((tool) => {
-                const category = getCategory(tool.categoryId);
-
-                return (
-                  <Link
-                    key={tool.id}
-                    href={`/${tool.categoryId}/${tool.slug}`}
-                    className="group rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-lg hover:shadow-slate-200/50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-800 dark:hover:shadow-black/20"
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <div className="mb-3 inline-flex rounded-xl bg-blue-50 p-2.5 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400">
-                          <Wrench className="h-5 w-5" />
-                        </div>
-
-                        <h3 className="font-semibold text-slate-900 dark:text-white">
-                          {tool.name}
-                        </h3>
-
-                        <p className="mt-1.5 line-clamp-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
-                          {tool.description}
-                        </p>
-                      </div>
-
-                      <ArrowUpRight className="h-5 w-5 shrink-0 text-slate-400 transition group-hover:text-blue-600" />
-                    </div>
-
-                    {category && (
-                      <p className="mt-4 text-xs font-medium text-slate-400">
-                        {category.name}
-                      </p>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* All Tools */}
+      {/* 2. 8 Featured Tools (Full Summary, No Ellipsis) */}
       <section
-        id="all-tools"
-        className="mx-auto max-w-7xl scroll-mt-24 px-4 py-14 sm:px-6 lg:px-8"
+        aria-labelledby="featured-tools-heading"
+        className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8"
       >
-        <div className="mb-8">
-          <div className="flex items-center gap-2 text-blue-600">
-            <LayoutGrid className="h-5 w-5" />
-            <span className="text-sm font-semibold uppercase tracking-wider">
-              Tool library
-            </span>
-          </div>
+        <h2
+          id="featured-tools-heading"
+          className="text-xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-2xl"
+        >
+          Featured Tools
+        </h2>
 
-          <div className="mt-2 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-            <div>
-              <h2 className="text-3xl font-bold tracking-tight">
-                Explore Free Tools
-              </h2>
-
-              <p className="mt-2 text-slate-600 dark:text-slate-400">
-                Choose a category or browse the complete collection of {tools.filter((t) => t.status === 'published' && !t.hidden).length} utilities and 22 country salary calculators.
-              </p>
-            </div>
-
-            <span className="text-sm text-slate-500 dark:text-slate-400">
-              {filteredTools.length}{' '}
-              {filteredTools.length === 1 ? 'tool' : 'tools'}
-            </span>
-          </div>
-        </div>
-
-        {/* Categories */}
-        <div className="mb-8 overflow-x-auto pb-2">
-          <div className="flex min-w-max gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveCategory('all')}
-              aria-pressed={activeCategory === 'all'}
-              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition ${
-                activeCategory === 'all'
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
-              }`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-              All Tools
-            </button>
-
-            {visibleCategories.map((category) => {
-              const Icon = category.icon;
-              const isActive = activeCategory === category.id;
-
-              return (
-                <button
-                  key={category.id}
-                  type="button"
-                  onClick={() => setActiveCategory(category.id)}
-                  aria-pressed={isActive}
-                  className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition ${
-                    isActive
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  {category.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Tool Grid */}
-        {filteredTools.length > 0 ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filteredTools.map((tool) => {
-              const category = getCategory(tool.categoryId);
-
-              return (
-                <Link
-                  key={tool.id}
-                  href={`/${tool.categoryId}/${tool.slug}`}
-                  className="group flex min-h-[190px] flex-col rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-lg hover:shadow-slate-200/50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-800 dark:hover:shadow-black/20"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="rounded-xl bg-slate-100 p-2.5 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                      <Wrench className="h-5 w-5" />
-                    </div>
-
-                    <ArrowUpRight className="h-5 w-5 text-slate-300 transition group-hover:text-blue-600 dark:text-slate-600" />
-                  </div>
-
-                  <div className="mt-5 flex-1">
-                    <h3 className="font-semibold text-slate-900 dark:text-white">
-                      {tool.name}
-                    </h3>
-
-                    <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
-                      {tool.description}
-                    </p>
-                  </div>
-
-                  {category && (
-                    <div className="mt-5 flex items-center gap-2 text-xs font-medium text-slate-400">
-                      <span>{category.name}</span>
-
-                      {tool.isPopular && (
-                        <>
-                          <span>•</span>
-                          <span className="text-blue-600 dark:text-blue-400">
-                            Popular
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </Link>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-slate-300 px-6 py-16 text-center dark:border-slate-700">
-            <Search className="mx-auto h-8 w-8 text-slate-400" />
-
-            <h3 className="mt-4 font-semibold">
-              No tools in this category yet
-            </h3>
-
-            <p className="mx-auto mt-2 max-w-md text-sm text-slate-500 dark:text-slate-400">
-              More tools are being added to this category.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => setActiveCategory('all')}
-              className="mt-5 text-sm font-semibold text-blue-600 hover:text-blue-700"
-            >
-              Browse all tools
-            </button>
-          </div>
-        )}
-
-        {/* Global Salary & Take-Home Pay Calculators (22 Countries) */}
-        {(activeCategory === 'all' || activeCategory === 'finance') && (
-          <div className="mt-12 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:rounded-3xl sm:p-8">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5 dark:border-slate-800">
-              <div>
-                <h3 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white sm:text-xl">
-                  Global Salary & Take-Home Pay Calculators (22 Countries)
-                </h3>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  Calculate gross-to-net pay, statutory income tax brackets, social contributions, and employer cost with 2026 rules:
-                </p>
-              </div>
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {featuredTools.map((tool) => {
+            const network = isHybridTool(tool);
+            return (
               <Link
-                href="/finance/salary-calculator"
-                className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                key={tool.id}
+                href={`/${tool.categoryId}/${tool.slug}`}
+                className="group flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 transition-colors hover:border-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] motion-reduce:transition-none"
               >
-                <span>All Salary Calculators</span>
-                <ArrowUpRight className="h-4 w-4" />
+                <div>
+                  <h3 className="text-sm font-semibold leading-snug text-[var(--ink-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
+                    {getToolShortName(tool)}
+                  </h3>
+                  <p className="mt-2 text-sm leading-5 text-[var(--ink-secondary)]">
+                    {getToolSummary(tool)}
+                  </p>
+                </div>
+                {network && (
+                  <p className="mt-3 font-mono text-[11px] text-[var(--ink-muted)]">
+                    Uses network
+                  </p>
+                )}
               </Link>
-            </div>
-
-            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-              {GLOBAL_SALARY_COUNTRIES.map((country) => (
-                <Link
-                  key={country.slug}
-                  href={`/finance/salary-calculator/${country.slug}`}
-                  className="group flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 text-xs font-medium text-slate-700 transition hover:border-blue-400 hover:bg-white hover:text-blue-600 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300 dark:hover:border-blue-500 dark:hover:bg-slate-800 dark:hover:text-blue-400"
-                >
-                  <span className="text-base leading-none">{country.flag}</span>
-                  <div className="truncate">
-                    <span className="block truncate font-semibold text-slate-900 group-hover:text-blue-600 dark:text-white dark:group-hover:text-blue-400">
-                      {country.name}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      {country.currency}
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Ad */}
-      {homeAdSlot && (
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <AdUnit slotId={homeAdSlot} />
-        </div>
-      )}
-
-      {/* Why KivaroTools */}
-      <section className="border-y border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="text-sm font-semibold uppercase tracking-wider text-blue-600">
-              Why KivaroTools
-            </p>
-
-            <h2 className="mt-2 text-3xl font-bold tracking-tight">
-              Enterprise precision without cloud privacy risks
-            </h2>
-
-            <p className="mt-4 text-slate-600 dark:text-slate-400">
-              KivaroTools combines deterministic mathematical engines and isolated browser Web Workers
-              so you can process sensitive data locally on your own hardware.
-            </p>
-          </div>
-
-          <div className="mt-10 grid gap-5 md:grid-cols-3">
-            <FeatureCard
-              icon={<ShieldCheck className="h-5 w-5" />}
-              title="100% Client-Side File & Code Privacy"
-              description="PDFs, photos, JSON payloads, SQL queries, regex logs, and cryptographic keys execute strictly in local browser memory without remote file uploads."
-            />
-
-            <FeatureCard
-              icon={<Zap className="h-5 w-5" />}
-              title="Web Worker & TypedArray Speed"
-              description="Background threads and virtualized DOM trees let you inspect 25 MB JSON trees, flatten 50 MB spreadsheets, and merge 750 MB PDFs without browser freezes."
-            />
-
-            <FeatureCard
-              icon={<Wrench className="h-5 w-5" />}
-              title="Institutional-Grade Depth"
-              description="From 80% LTV PMI cancellation and 3,000-path Monte Carlo simulations to 19-dialect SQL linting and 5-pass target-KB image compression."
-            />
-          </div>
+            );
+          })}
         </div>
       </section>
 
-      {/* How it works */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:items-center">
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-wider text-blue-600">
-              How it works
-            </p>
+      {/* 3. Compact Name-Only Index of All 44 Tools by Category */}
+      <section
+        id="tool-library"
+        aria-labelledby="all-tools-heading"
+        className="border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]"
+      >
+        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
+          <h2
+            id="all-tools-heading"
+            className="text-xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-2xl"
+          >
+            All {publishedTools.length} Tools
+          </h2>
 
-            <h2 className="mt-2 text-3xl font-bold tracking-tight">
-              Three simple steps
-            </h2>
+          <div className="mt-6 grid grid-cols-1 gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+            {toolsByCategory.map(({ category, label, items }) => (
+              <div key={category.id}>
+                <div className="flex items-baseline justify-between border-b border-[var(--border-subtle)] pb-2">
+                  <Link
+                    href={`/${category.id}`}
+                    className="text-sm font-semibold text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-primary)]"
+                  >
+                    {label}
+                  </Link>
+                  <span className="font-mono text-xs text-[var(--ink-muted)]">
+                    {items.length}
+                  </span>
+                </div>
 
-            <p className="mt-4 max-w-lg leading-7 text-slate-600 dark:text-slate-400">
-              Find the tool you need, enter your data or drop your files,
-              and export clean results immediately with zero sign-up friction.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <StepCard
-              number="01"
-              title="Choose a tool"
-              description="Search by keyword (e.g. JSON, PITI, WebP, QR) or browse by category."
-            />
-
-            <StepCard
-              number="02"
-              title="Process locally"
-              description="Configure options as your browser computes results in real time."
-            />
-
-            <StepCard
-              number="03"
-              title="Export or copy"
-              description="Download watermark-free PDFs, Excel workbooks, ZIPs, SVGs, or copy code."
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* FAQ */}
-      <section className="border-t border-slate-200 dark:border-slate-800">
-        <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <p className="text-sm font-semibold uppercase tracking-wider text-blue-600">
-              FAQ
-            </p>
-
-            <h2 className="mt-2 text-3xl font-bold tracking-tight">
-              Frequently asked questions
-            </h2>
-          </div>
-
-          <div className="mt-10 divide-y divide-slate-200 rounded-2xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-            {HOME_FAQS.map((faq, index) => (
-              <FaqItem
-                key={index}
-                question={faq.question}
-                answer={faq.answer}
-              />
+                <ul className="mt-3 space-y-1.5">
+                  {items.map((tool) => {
+                    const network = isHybridTool(tool);
+                    return (
+                      <li key={tool.id}>
+                        <Link
+                          href={`/${tool.categoryId}/${tool.slug}`}
+                          className="inline-flex min-h-[32px] flex-wrap items-baseline gap-x-2 text-sm text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                        >
+                          <span>{getToolShortName(tool)}</span>
+                          {network && (
+                            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                              Uses network
+                            </span>
+                          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* Final CTA */}
-      <section className="border-t border-slate-200 dark:border-slate-800">
-        <div className="mx-auto max-w-4xl px-4 py-16 text-center sm:px-6 lg:px-8">
-          <div className="mx-auto inline-flex rounded-2xl bg-blue-50 p-3 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
-            <Wrench className="h-6 w-6" />
+      {/* 4. Country Salary Links */}
+      <section
+        aria-labelledby="salary-countries-heading"
+        className="border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+      >
+        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+            <h2
+              id="salary-countries-heading"
+              className="text-xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-2xl"
+            >
+              Country Salary Calculators ({SALARY_COUNTRIES.length})
+            </h2>
+            <Link
+              href="/finance/salary-calculator"
+              className="inline-flex min-h-[44px] items-center gap-1 text-sm font-medium text-[var(--accent-primary)] hover:underline"
+            >
+              Global Salary Hub
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
           </div>
 
-          <h2 className="mt-5 text-3xl font-bold tracking-tight">
-            Find the tool you need
-          </h2>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {REGION_TABS.map((region) => {
+              const active = activeRegion === region;
+              return (
+                <button
+                  key={region}
+                  type="button"
+                  onClick={() => setActiveRegion(region)}
+                  className={`min-h-[40px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                    active
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#0b0f17]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {region === 'All' ? `All (${SALARY_COUNTRIES.length})` : region}
+                </button>
+              );
+            })}
+          </div>
 
-          <p className="mx-auto mt-3 max-w-xl text-slate-600 dark:text-slate-400">
-            Browse the collection or use instant keyword search to get started.
-          </p>
-
-          <button
-            type="button"
-            onClick={() =>
-              document
-                .getElementById('all-tools')
-                ?.scrollIntoView({ behavior: 'smooth' })
-            }
-            className="mt-7 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
-          >
-            Browse all tools
-            <ArrowRight className="h-4 w-4" />
-          </button>
+          <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+            {filteredCountries.map((country) => (
+              <Link
+                key={country.slug}
+                href={`/finance/salary-calculator/${country.slug}`}
+                className="flex min-h-[48px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs transition-colors hover:border-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              >
+                <span className="text-sm leading-none" aria-hidden="true">
+                  {country.flag}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-[var(--ink-primary)]">
+                    {country.name}
+                  </div>
+                  <div className="truncate font-mono text-[10px] text-[var(--ink-muted)]">
+                    {country.currency}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
         </div>
       </section>
-    </div>
-  );
-}
 
-function FeatureCard({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-950">
-      <div className="inline-flex rounded-xl bg-blue-50 p-2.5 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
-        {icon}
-      </div>
+      {/* 5. Two-Sentence Data Paragraph (Mentions Analytics & Ads) */}
+      <section
+        aria-labelledby="data-handling-heading"
+        className="border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]"
+      >
+        <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+          <h2
+            id="data-handling-heading"
+            className="text-lg font-semibold tracking-tight text-[var(--ink-primary)]"
+          >
+            How Your Data Is Handled
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--ink-secondary)]">
+            {localOnlyCount} of {publishedTools.length} tools run entirely in your browser with no
+            file uploads, while {networkTools.length} tools marked Uses network (
+            {networkToolNames.join(', ')}) send only the query, public URL, or 5-character hash
+            prefix needed for their lookup. The site also loads web analytics and Google AdSense
+            ads—see our{' '}
+            <Link
+              href="/privacy"
+              className="font-medium text-[var(--accent-primary)] underline underline-offset-2"
+            >
+              Privacy Policy
+            </Link>{' '}
+            for details and DevTools verification steps.
+          </p>
+        </div>
+      </section>
 
-      <h3 className="mt-5 font-semibold">{title}</h3>
+      {/* 6. 4 FAQs */}
+      <section
+        aria-labelledby="home-faq-heading"
+        className="border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+      >
+        <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+          <h2
+            id="home-faq-heading"
+            className="text-xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-2xl"
+          >
+            Frequently Asked Questions
+          </h2>
 
-      <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
-        {description}
-      </p>
-    </div>
-  );
-}
-
-function StepCard({
-  number,
-  title,
-  description,
-}: {
-  number: string;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
-      <div className="flex items-center gap-3">
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
-          {number}
-        </span>
-
-        <Check className="h-4 w-4 text-blue-600" />
-      </div>
-
-      <h3 className="mt-5 font-semibold">{title}</h3>
-
-      <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
-        {description}
-      </p>
-    </div>
-  );
-}
-
-function FaqItem({
-  question,
-  answer,
-}: {
-  question: string;
-  answer: string;
-}) {
-  return (
-    <details className="group p-5 sm:p-6">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold marker:hidden">
-        <span>{question}</span>
-
-        <span className="shrink-0 text-xl text-slate-400 transition group-open:rotate-45">
-          +
-        </span>
-      </summary>
-
-      <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600 dark:text-slate-400">
-        {answer}
-      </p>
-    </details>
+          <div className="mt-5 divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)]">
+            {HOME_FAQS.map((faq, index) => (
+              <details key={index} className="group p-5">
+                <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-[var(--ink-primary)] marker:hidden sm:text-base">
+                  <span>{faq.question}</span>
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 font-mono text-base text-[var(--ink-muted)] transition-transform group-open:rotate-45 motion-reduce:transition-none"
+                  >
+                    +
+                  </span>
+                </summary>
+                <p className="mt-3 text-sm leading-6 text-[var(--ink-secondary)]">
+                  {faq.answer}
+                </p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+    </main>
   );
 }
