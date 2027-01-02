@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+﻿import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import Link from 'next/link';
 import {
@@ -16,6 +16,7 @@ import {
 import './globals.css';
 
 import Navbar from '@/components/layout/Navbar';
+import RouteChrome from '@/components/redesign/RouteChrome';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { SITE_URL, DEFAULT_OG_IMAGE } from '@/config/site';
 import { KtMonogram } from '@/components/brand/KivaroLogo';
@@ -32,7 +33,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
 
   title: {
-    default: 'Free Online Tools — PDF, JSON, Finance & SEO | KivaroTools',
+    default: 'Free Online Tools â€” PDF, JSON, Finance & SEO | KivaroTools',
     template: '%s | KivaroTools',
   },
 
@@ -103,14 +104,14 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     siteName: 'KivaroTools',
-    title: 'Free Online Tools — PDF, JSON, Finance & SEO | KivaroTools',
+    title: 'Free Online Tools â€” PDF, JSON, Finance & SEO | KivaroTools',
     description:
       'Use 43 free client-side tools and 22 country salary calculators in your browser. Format JSON & SQL, merge/redact PDFs, convert images, and calculate taxes.',
     url: SITE_URL,
     images: [
       {
         ...DEFAULT_OG_IMAGE,
-        alt: 'KivaroTools — Free Browser-Local Online Tools',
+        alt: 'KivaroTools â€” Free Browser-Local Online Tools',
       },
     ],
   },
@@ -119,7 +120,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     site: '@kivarotools',
     creator: '@kivarotools',
-    title: 'Free Online Tools — PDF, JSON, Finance & SEO | KivaroTools',
+    title: 'Free Online Tools â€” PDF, JSON, Finance & SEO | KivaroTools',
     description:
       'Use 43 free client-side tools and 22 country salary calculators in your browser. Format JSON & SQL, merge/redact PDFs, convert images, and calculate taxes.',
     images: [
@@ -127,7 +128,7 @@ export const metadata: Metadata = {
         url: `${SITE_URL}/og-image.png`,
         width: 1200,
         height: 630,
-        alt: 'KivaroTools — Free Browser-Local Online Tools',
+        alt: 'KivaroTools â€” Free Browser-Local Online Tools',
       },
     ],
   },
@@ -343,7 +344,7 @@ function SiteFooter() {
             </Link>
 
             <p className="mt-2 text-xs font-medium uppercase tracking-widest text-slate-500 dark:text-slate-400">
-              PRIVATE BY DESIGN • BROWSER-LOCAL WEB UTILITIES
+              PRIVATE BY DESIGN â€¢ BROWSER-LOCAL WEB UTILITIES
             </p>
 
             <p className="mt-3 max-w-sm text-sm leading-6 text-slate-500 dark:text-slate-400">
@@ -354,7 +355,7 @@ function SiteFooter() {
 
             <div className="mt-4 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
               <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-500" />
-              Browser-local processing • Optional live URL fetches where noted
+              Browser-local processing â€¢ Optional live URL fetches where noted
             </div>
 
             {/* Official Company Social Profiles */}
@@ -479,7 +480,7 @@ function SiteFooter() {
         {/* Bottom */}
         <div className="flex flex-col gap-3 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between dark:text-slate-400">
           <p>
-            © {new Date().getFullYear()} KivaroTools. All rights reserved.
+            Â© {new Date().getFullYear()} KivaroTools. All rights reserved.
           </p>
 
           <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -544,7 +545,7 @@ gtag('config', 'G-263WZKH2LL');`,
           data-key="twpg3hiqDH4n7rhyfDlD2Q"
           async
         ></script>
-        {/* Google AdSense — placed directly in <head> for instant site verification */}
+        {/* Google AdSense â€” placed directly in <head> for instant site verification */}
         {adsenseId && /^ca-pub-\d{10,20}$/.test(adsenseId.trim()) && (
           <script
             async
@@ -558,15 +559,7 @@ gtag('config', 'G-263WZKH2LL');`,
       >
 
         <ThemeProvider>
-          <div className="flex min-h-screen flex-col">
-            <Navbar />
-
-            <div className="flex-1 w-full min-w-0 overflow-x-clip">
-              {children}
-            </div>
-
-            <SiteFooter />
-          </div>
+          <RouteChrome legacyHeader={<Navbar />} legacyFooter={<SiteFooter />}>{children}</RouteChrome>
         </ThemeProvider>
       </body>
     </html>
