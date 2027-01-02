@@ -1,24 +1,23 @@
-import type { Metadata } from 'next';
+﻿import type { Metadata } from 'next';
 import HomeClient from '@/components/home/HomeClient';
 import { HOME_FAQS } from '@/config/homeFaqs';
 import { SITE_URL, CONTACT_EMAIL, OFFICIAL_SOCIAL_LINKS, DEFAULT_OG_IMAGE } from '@/config/site';
 import { getPublicTools } from '@/config/toolsData';
 import { SALARY_COUNTRIES } from '@/config/salaryCountries';
 
-const TOOL_COUNT = getPublicTools().length;
-const COUNTRY_COUNT = SALARY_COUNTRIES.length;
+const PUBLIC_TOOL_COUNT = getPublicTools().length;
+const SALARY_COUNTRY_COUNT = SALARY_COUNTRIES.length;
+const HOME_DESCRIPTION = `Use ${PUBLIC_TOOL_COUNT} free browser tools and ${SALARY_COUNTRY_COUNT} country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.`;
 
 export const metadata: Metadata = {
   title: 'Free Online Tools — PDF, JSON, Finance & SEO',
-  description:
-    `Use ${TOOL_COUNT} free browser tools and ${COUNTRY_COUNT} country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.`,
+  description: HOME_DESCRIPTION,
   alternates: {
     canonical: SITE_URL,
   },
   openGraph: {
     title: 'Free Online Tools — PDF, JSON, Finance & SEO | KivaroTools',
-    description:
-      `Use ${TOOL_COUNT} free browser tools and ${COUNTRY_COUNT} country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.`,
+    description: HOME_DESCRIPTION,
     url: SITE_URL,
     type: 'website',
     images: [DEFAULT_OG_IMAGE],
@@ -28,8 +27,7 @@ export const metadata: Metadata = {
     site: '@kivarotools',
     creator: '@kivarotools',
     title: 'Free Online Tools — PDF, JSON, Finance & SEO | KivaroTools',
-    description:
-      `Use ${TOOL_COUNT} free browser tools and ${COUNTRY_COUNT} country salary calculators with no signup. Format JSON & SQL, inspect Parquet & SQLite, edit PDFs, and model taxes.`,
+    description: HOME_DESCRIPTION,
     images: [`${SITE_URL}/og-image.png`],
   },
 };
@@ -62,8 +60,7 @@ export default function HomePage() {
       jobTitle: 'Founder & Lead Software Architect',
       url: 'https://www.linkedin.com/in/muhammad-ahmad-b81794291/',
     },
-    disambiguatingDescription:
-      `KivaroTools (https://kivarotools.com) is an independent, free browser-based utility platform founded by software engineer Muhammad Ahmad, providing ${TOOL_COUNT} developer, financial, PDF, media, and SEO tools plus ${COUNTRY_COUNT} country salary calculators with zero user registration. KivaroTools operates independently and is not affiliated with Kivaro Tech, Kivaro AI, or Kivaro Home.`,
+    disambiguatingDescription: `KivaroTools (https://kivarotools.com) is an independent, free browser-based utility platform founded by software engineer Muhammad Ahmad, providing ${publicTools.length} developer, financial, PDF, media, and SEO tools plus ${SALARY_COUNTRY_COUNT} country salary calculators with zero user registration. KivaroTools operates independently and is not affiliated with Kivaro Tech, Kivaro AI, or Kivaro Home.`,
     logo: {
       '@type': 'ImageObject',
       url: `${SITE_URL}/kivaro-logo-512.png`,
