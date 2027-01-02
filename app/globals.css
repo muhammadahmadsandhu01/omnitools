@@ -3,7 +3,7 @@
 
 /* ============================================================
    Global Viewport & Responsive Overflow Safeguards
-   Ensures 100% smooth horizontal containment across 320px–4K screens
+   Ensures 100% smooth horizontal containment across 320pxâ€“4K screens
    ============================================================ */
 html,
 body {
@@ -118,4 +118,25 @@ td,
 /* Hide default disclosure triangle on <summary> elements using custom chevrons */
 summary::-webkit-details-marker {
   display: none;
+}
+/* Hero headline accent with solid blue fallback in light & dark mode */
+.hero-accent-text {
+  color: #1d4ed8;
+}
+.dark .hero-accent-text {
+  color: #60a5fa;
+}
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .hero-accent-text {
+    background-image: linear-gradient(to right, #1d4ed8, #0284c7);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .dark .hero-accent-text {
+    background-image: linear-gradient(to right, #60a5fa, #38bdf8);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
 }

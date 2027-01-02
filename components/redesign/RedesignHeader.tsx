@@ -183,7 +183,7 @@ export default function RedesignHeader() {
               <div key={category.id} className="relative flex items-center">
                 <Link
                   href={href}
-                  className={`inline-flex min-h-[44px] items-center rounded-l-lg pl-3 pr-1.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none ${
+                  className={`inline-flex min-h-[44px] items-center rounded-l-lg pl-2.5 pr-0.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none ${
                     isActive
                       ? 'text-blue-700 dark:text-blue-400'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
@@ -201,7 +201,7 @@ export default function RedesignHeader() {
                   onClick={() =>
                     setOpenDropdown((prev) => (prev === category.id ? null : category.id))
                   }
-                  className={`inline-flex h-11 w-8 items-center justify-center rounded-r-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none ${
+                  className={`inline-flex h-11 w-6 items-center justify-center rounded-r-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 motion-reduce:transition-none ${
                     isDropdownOpen || isActive
                       ? 'text-blue-700 dark:text-blue-400'
                       : 'text-slate-400 hover:text-slate-900 dark:text-slate-500 dark:hover:text-white'

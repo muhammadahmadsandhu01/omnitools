@@ -72,7 +72,7 @@ export default function RedesignToolCard({
         )}
 
         {/* Full description (14px, line-height 1.6, never clamped) */}
-        <p className="mt-2.5 text-sm leading-[1.6] text-slate-600 dark:text-slate-400">
+        <p className="mt-2.5 line-clamp-3 text-sm leading-[1.6] text-slate-600 dark:text-slate-400">
           {description}
         </p>
 

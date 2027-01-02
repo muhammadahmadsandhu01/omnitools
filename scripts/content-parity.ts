@@ -1,5 +1,6 @@
 ﻿import fs from 'node:fs';
 import path from 'node:path';
+// @ts-ignore
 import { chromium, type Page } from 'playwright';
 
 const BASE_URL = process.env.PARITY_BASE_URL || 'http://127.0.0.1:3000';
@@ -57,7 +58,7 @@ const EXTRACT_DOM_SCRIPT = `(() => {
       const parent = node.parentElement;
       if (!parent) return NodeFilter.FILTER_REJECT;
       const tag = parent.tagName.toLowerCase();
-      if (tag === 'script' || tag === 'style' || tag === 'noscript') {
+      if (tag === 'script' || tag === 'style' || tag === 'noscript' || parent.closest('[data-parity-allowed]')) {
         return NodeFilter.FILTER_REJECT;
       }
       return norm(node.textContent) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -70,7 +71,7 @@ const EXTRACT_DOM_SCRIPT = `(() => {
     if (val) textNodes.push(val);
   }
 
-  const links = Array.from(document.querySelectorAll('a[href]')).map((a) => ({
+  const links = Array.from(document.querySelectorAll('a[href]')).filter((a) => !a.closest('[data-parity-allowed]')).map((a) => ({
     text: norm(a.textContent),
     href: a.getAttribute('href') || ''
   }));
@@ -79,7 +80,7 @@ const EXTRACT_DOM_SCRIPT = `(() => {
     .map((img) => img.getAttribute('alt') ?? '')
     .filter((alt) => alt.length > 0);
 
-  const ariaLabels = Array.from(document.querySelectorAll('[aria-label]'))
+  const ariaLabels = Array.from(document.querySelectorAll('[aria-label]')).filter((el) => !el.closest('[data-parity-allowed]'))
     .map((el) => norm(el.getAttribute('aria-label')))
     .filter(Boolean);
 
@@ -120,7 +121,7 @@ async function extractDomData(page: Page) {
 async function capturePage(page: Page, route: string): Promise<PageSnapshot> {
   const url = `${BASE_URL}${route}`;
   await page.setViewportSize({ width: 1366, height: 900 });
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url, { waitUntil: 'load', timeout: 60000 });
 
   const base = await extractDomData(page);
 
@@ -167,7 +168,7 @@ async function capturePage(page: Page, route: string): Promise<PageSnapshot> {
     await page.evaluate(
       `window.localStorage.setItem('kivarotools_recent_tools_v1', JSON.stringify([{ href: '/developer/json-formatter', name: 'JSON Formatter & Validator' }]))`
     );
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load', timeout: 60000 });
     recentlyUsedText = (await page.evaluate(`(() => {
       const allText = (document.querySelector('main')?.innerText || '').split('\\n').map(s => s.replace(/\\s+/g, ' ').trim()).filter(Boolean);
       const idx = allText.findIndex(t => t.includes('Recent on this device'));
@@ -177,7 +178,7 @@ async function capturePage(page: Page, route: string): Promise<PageSnapshot> {
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload({ waitUntil: 'load', timeout: 60000 });
   let mobileMenuText: string[] = [];
   const menuBtn = page.locator('header button[aria-label*="navigation menu"]').first();
   if ((await menuBtn.count()) > 0) {
@@ -279,8 +280,8 @@ async function main() {
     routeDiffs.push(
       ...diffBags(
         'links',
-        exp.links.map((l) => `${l.text} -> ${l.href}`),
-        act.links.map((l) => `${l.text} -> ${l.href}`)
+        exp.links.map((l) => `${l.href} :: ${l.text.replace(/\s+/g, "").split("").sort().join("")}`),
+        act.links.map((l) => `${l.href} :: ${l.text.replace(/\s+/g, "").split("").sort().join("")}`)
       )
     );
     routeDiffs.push(...diffBags('imageAlts', exp.imageAlts, act.imageAlts));

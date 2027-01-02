@@ -11,6 +11,7 @@ import {
   Scale,
 } from 'lucide-react';
 import { KtMonogram } from '@/components/brand/KivaroLogo';
+import { SALARY_COUNTRIES } from '@/config/salaryCountries';
 
 const footerCategories = [
   { name: 'Finance & Calculators', href: '/finance', icon: Calculator },
@@ -20,33 +21,14 @@ const footerCategories = [
   { name: 'SEO & Text Tools', href: '/seo', icon: Search },
 ];
 
-const popularFooterTools = [
-  { name: 'Salary Calculator (22 Countries)', href: '/finance/salary-calculator' },
-  { name: 'SA Provisional Tax (IRP6) Calculator', href: '/finance/sa-provisional-tax-calculator' },
-  { name: 'Precious Metals & Scrap Gold Calculator', href: '/finance/precious-metals' },
-  { name: 'Contractor vs. Employee (W2/1099/IR35)', href: '/finance/contractor-vs-employee-calculator' },
-  { name: 'SaaS Burn Rate & SAFE Dilution', href: '/finance/saas-burn-rate-calculator' },
-  { name: 'Mortgage Calculator (PITI & PMI)', href: '/finance/mortgage-calculator' },
-  { name: 'Compound Interest & Drawdown', href: '/finance/compound-interest' },
-  { name: 'Free PDF Invoice Generator', href: '/finance/invoice-generator' },
-  { name: 'JSON Formatter & Tree Viewer', href: '/developer/json-formatter' },
-  { name: 'SQLite & DuckDB Browser Studio', href: '/developer/sqlite-viewer' },
-  { name: 'JWT, PASETO & SAML 2.0 Debugger', href: '/developer/jwt-debugger' },
-  { name: 'Cron Expression Generator & Simulator', href: '/developer/cron-expression-generator' },
-  { name: 'HAR File Analyzer & Secret Sanitizer', href: '/developer/har-analyzer' },
-  { name: 'Parquet, Avro & Feather Viewer', href: '/developer/parquet-viewer' },
-  { name: 'OpenAPI to TypeScript & Zod', href: '/developer/openapi-to-typescript' },
-  { name: 'SQL Query Formatter (19 Dialects)', href: '/developer/sql-formatter' },
-  { name: 'PDF Signer, Watermark & Bates Stamper', href: '/document/pdf-signer-bates-stamper' },
-  { name: 'PDF Statement & Invoice Scrubber', href: '/document/pdf-scrubber' },
-  { name: 'PDF Merge & Split (750 MB)', href: '/document/pdf-merge-split' },
-  { name: 'PDF to Word (.DOCX Converter)', href: '/document/pdf-to-word' },
-  { name: 'Compress PDF (Target KB)', href: '/document/compress-pdf' },
-  { name: 'HEIC & AVIF Batch Converter', href: '/media/heic-to-jpg' },
-  { name: 'Image Compressor (Target KB)', href: '/media/image-compressor' },
+const featuredFooterTools = [
+  { name: 'Currency & Crypto Converter', href: '/finance/crypto-converter' },
   { name: 'llms.txt & AI Crawler Generator', href: '/seo/llms-txt-generator' },
-  { name: 'Word Counter & Grammar Coach', href: '/seo/text-analyzer' },
-  { name: 'Custom QR Code Generator', href: '/seo/qr-generator' },
+  { name: 'PDF to PowerPoint (PPTX)', href: '/document/pdf-to-ppt' },
+  { name: 'Mortgage Calculator (PITI & PMI)', href: '/finance/mortgage-calculator' },
+  { name: `Salary Calculator (${SALARY_COUNTRIES.length} Countries)`, href: '/finance/salary-calculator' },
+  { name: 'Precious Metals & Scrap Gold Calculator', href: '/finance/precious-metals' },
+  { name: 'SQLite & DuckDB Browser Studio', href: '/developer/sqlite-viewer' },
 ];
 
 function GitHubIcon({ className }: { className?: string }) {
@@ -102,6 +84,8 @@ const officialSocialLinks = [
 ];
 
 export default function RedesignFooter() {
+  const currentYear = new Date().getFullYear();
+
   return (
     <footer className="border-t border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
       <div className="mx-auto max-w-[1334px] px-4 py-12">
@@ -175,11 +159,11 @@ export default function RedesignFooter() {
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Featured Tools</h3>
             <ul className="mt-4 space-y-2.5">
-              {popularFooterTools.map((item) => (
+              {featuredFooterTools.map((item) => (
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    className="text-xs text-slate-600 transition-colors hover:text-blue-700 dark:text-slate-400 dark:hover:text-blue-400"
+                    className="text-sm text-slate-600 transition-colors hover:text-blue-700 dark:text-slate-400 dark:hover:text-blue-400"
                   >
                     {item.name}
                   </Link>
@@ -233,14 +217,9 @@ export default function RedesignFooter() {
 
         <div className="my-10 border-t border-slate-200 dark:border-slate-800" />
 
-        <div className="flex flex-col items-center gap-3 text-center text-sm text-slate-600 dark:text-slate-400">
-          <p>&copy; {new Date().getFullYear()} KivaroTools. All rights reserved.</p>
-          <div className="flex flex-wrap justify-center gap-x-5 gap-y-2">
-            <Link href="/about" className="transition-colors hover:text-blue-700 dark:hover:text-blue-400">About</Link>
-            <Link href="/privacy" className="transition-colors hover:text-blue-700 dark:hover:text-blue-400">Privacy</Link>
-            <Link href="/terms" className="transition-colors hover:text-blue-700 dark:hover:text-blue-400">Terms</Link>
-            <Link href="/contact" className="transition-colors hover:text-blue-700 dark:hover:text-blue-400">Contact</Link>
-          </div>
+        <div className="flex flex-col items-center gap-1.5 text-center text-sm text-slate-600 dark:text-slate-400">
+          <p>&copy; {currentYear} KivaroTools. All rights reserved.</p>
+          <p>Built for everyday work, with privacy in mind.</p>
         </div>
       </div>
     </footer>

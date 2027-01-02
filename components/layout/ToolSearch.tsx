@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -50,6 +50,7 @@ export default function ToolSearch({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const publishedToolCount = useMemo(() => tools.filter((t) => t.status === 'published' && !t.hidden).length, []);
   const normalizedQuery = query.trim().toLowerCase();
 
   // Global Ctrl+K / Cmd+K shortcut to focus search
@@ -342,7 +343,7 @@ export default function ToolSearch({
               ))}
 
               <div className="mt-1 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
-                Use ↑ ↓ to navigate · Enter to open · Esc to close
+                Use â†‘ â†“ to navigate Â· Enter to open Â· Esc to close
               </div>
             </>
           ) : (
