@@ -55,7 +55,7 @@ export default function FinanceCategoryClient() {
     );
 
     const financeArchitecturePillars = useMemo(
-        () => getFinanceArchitecturePillars(financeTools),
+        () => getFinanceArchitecturePillars(),
         [financeTools]
     );
 

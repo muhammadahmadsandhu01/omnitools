@@ -34,6 +34,7 @@ function recordRecentTool(href: string, name: string) {
 }
 
 interface ToolSearchProps {
+    size?: 'sm' | 'md' | 'lg';
   className?: string;
   onNavigate?: () => void;
 }
