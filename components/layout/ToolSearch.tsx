@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -35,6 +35,8 @@ function recordRecentTool(href: string, name: string) {
 
 interface ToolSearchProps {
     size?: 'sm' | 'md' | 'lg';
+    placeholder?: string;
+    enableShortcut?: boolean;
   className?: string;
   onNavigate?: () => void;
 }
